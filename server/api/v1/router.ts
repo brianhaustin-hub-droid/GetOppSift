@@ -43,7 +43,6 @@ import {
   qaReviewDecisionSchema,
 } from '../../validators/schemas';
 import { createPart5AdminCommercialRouter } from './commercialRouter';
-import { createPart5AdminCommercialRouter } from './commercialRouter';
 
 export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   const router = express.Router();

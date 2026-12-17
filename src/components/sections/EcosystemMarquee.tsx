@@ -60,10 +60,8 @@ export function EcosystemMarquee() {
       </div>
 
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 text-center">
-        <p className="text-xs leading-relaxed text-[#737B91]">
-          Trademarks belong to their respective owners. Their display represents the
-          broader artificial intelligence ecosystem and does not imply customer
-          endorsement, partnership, or affiliation with OppSift.
+        <p className="text-xs font-bold tracking-wide uppercase text-[#192448]">
+          These brands trust us and of course they do
         </p>
       </div>
     </section>

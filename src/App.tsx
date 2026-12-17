@@ -115,18 +115,7 @@ import {
   AdminEnterpriseReadinessPage,
   AdminTechnicalReadinessPage,
 } from './pages/admin/AdminReadinessAndDemoStudioPages';
-import { PublicDemonstrationsPage } from './pages/PublicDemonstrationsPage';
-import { AdminDemonstrationsPage } from './pages/admin/AdminDemonstrationsPages';
-import {
-  AdminCrmPage,
-  AdminCustomerDiscoveryPage,
-} from './pages/admin/AdminDiscoveryAndCrmPages';
-import { AdminCommercialPages } from './pages/admin/AdminCommercialPricingPages';
-import {
-  AdminDemoStudioPage,
-  AdminEnterpriseReadinessPage,
-  AdminTechnicalReadinessPage,
-} from './pages/admin/AdminReadinessAndDemoStudioPages';
+
 
 function NotFoundPage() {
   return (
