@@ -229,24 +229,26 @@ describe('OppSift Part 6.2 — Supabase security hardening', () => {
     ]);
   });
 
-  it('Local SQL security suite contains all synthetic identity checks', () => {
+  it('pgTAP security suite contains synthetic identities, role switches and required checks', () => {
     const sql = fs.readFileSync(SQL_TEST_FILE, 'utf8');
     assert.ok(sql.includes('begin;'));
     assert.ok(sql.includes('rollback;'));
+    assert.ok(/select plan\([1-9][0-9]*\);/.test(sql));
+    assert.ok(sql.includes('select * from finish();'));
     assert.ok(sql.includes('Synthetic Contributor A'));
     assert.ok(sql.includes('Synthetic Contributor B'));
     assert.ok(sql.includes('Synthetic Company A Owner'));
     assert.ok(sql.includes('Synthetic Company B Owner'));
     assert.ok(sql.includes('Synthetic Administrator'));
-    for (let testNumber = 1; testNumber <= 16; testNumber += 1) {
-      assert.ok(
-        new RegExp(`-- ${testNumber}\\. `).test(sql),
-        `SQL security test ${testNumber} must be present`,
-      );
-    }
-    assert.ok(sql.includes('TEST_FAILED'));
+    assert.ok(sql.includes('set local role authenticated;'));
+    assert.ok(sql.includes('set local role service_role;'));
+    assert.ok(sql.includes('set local role anon;'));
+    assert.ok(sql.includes('set local request.jwt.claims'));
+    assert.ok(sql.includes('spoofed service_role JWT claim'));
     assert.ok(sql.includes('public.public_contributor_profiles'));
-    assert.ok(sql.includes('public.prevent_audit_log_mutation') || sql.includes('audit_logs'));
+    assert.ok(sql.includes('public.public_assessment_questions'));
+    assert.ok(sql.includes('public.prevent_audit_log_mutation'));
+    assert.ok(!sql.includes('TEST_FAILED'));
   });
 
   it('Supabase configuration rejects insecure URLs and wrong key types', () => {
