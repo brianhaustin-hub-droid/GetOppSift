@@ -12,12 +12,12 @@ import type {
 import type { Opportunity } from '../../../src/types/opportunity';
 import {
   AuthenticatedRequest,
-  attachOptionalAuth,
   issueSessionToken,
   requireAuth,
   requireCompanyPermission,
   requireRole,
 } from '../../middleware/auth';
+import { attachAuth } from '../../middleware/supabase-auth';
 import {
   createRateLimiter,
   IS_PROD,
@@ -48,7 +48,7 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   const router = express.Router();
   const store = getPlatformStore(sharedOpportunitiesCatalog);
 
-  router.use(attachOptionalAuth);
+  router.use(attachAuth);
 
   const authRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,

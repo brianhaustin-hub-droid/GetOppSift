@@ -14,10 +14,18 @@ export interface VerifiedSessionClaims {
   teamRole?: CompanyTeamRole;
   isPreviewAccount: boolean;
   exp: number;
+  authSource?: 'preview' | 'supabase';
+}
+
+export interface AuthFailure {
+  status: number;
+  code: string;
+  message: string;
 }
 
 export interface AuthenticatedRequest extends RequestWithContext {
   auth?: VerifiedSessionClaims;
+  authFailure?: AuthFailure;
 }
 
 // Ephemeral per-boot signing key for development preview sessions or process-configured secret
@@ -113,6 +121,14 @@ export function requireAuth(
   res: Response,
   next: NextFunction,
 ) {
+  if (req.authFailure) {
+    res.status(req.authFailure.status).json({
+      ok: false,
+      requestId: req.requestId,
+      error: { code: req.authFailure.code, message: req.authFailure.message },
+    });
+    return;
+  }
   if (!req.auth) {
     res.status(401).json({
       ok: false,
