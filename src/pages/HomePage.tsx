@@ -111,55 +111,6 @@ export function HomePage() {
   const activePreview =
     PRODUCT_PREVIEW_MODES.find((m) => m.id === activePreviewId) || PRODUCT_PREVIEW_MODES[0];
 
-  const floatingHighlights =
-    heroTab === 'contributor'
-      ? [
-          {
-            icon: <BarChart3 className="w-4 h-4 text-white" />,
-            iconBg: 'bg-[#3B63F5]',
-            title: 'Build Your Portfolio',
-            desc: 'Showcase verified skills & expertise',
-            offset: 'sm:translate-x-0',
-          },
-          {
-            icon: <Zap className="w-4 h-4 text-white" />,
-            iconBg: 'bg-[#7143EC]',
-            title: 'Get Matched',
-            desc: 'Align with qualified AI projects',
-            offset: 'sm:translate-x-3',
-          },
-          {
-            icon: <Award className="w-4 h-4 text-white" />,
-            iconBg: 'bg-[#F59E0B]',
-            title: 'Earn & Track Work',
-            desc: 'Clear rates & approved milestones',
-            offset: 'sm:translate-x-5',
-          },
-        ]
-      : [
-          {
-            icon: <Layers className="w-4 h-4 text-white" />,
-            iconBg: 'bg-[#3B63F5]',
-            title: 'Define Custom Rubrics',
-            desc: 'Structure RLHF & evaluation gates',
-            offset: 'sm:translate-x-0',
-          },
-          {
-            icon: <Zap className="w-4 h-4 text-white" />,
-            iconBg: 'bg-[#7143EC]',
-            title: 'Vetted Matching',
-            desc: 'Route tasks by tested domain fit',
-            offset: 'sm:translate-x-3',
-          },
-          {
-            icon: <ShieldCheck className="w-4 h-4 text-white" />,
-            iconBg: 'bg-[#F59E0B]',
-            title: 'Dual-Consensus QA',
-            desc: 'Independent review & audit logs',
-            offset: 'sm:translate-x-5',
-          },
-        ];
-
   return (
     <PageLayout
       structuredData={{
@@ -171,31 +122,40 @@ export function HomePage() {
           'OppSift connects organizations with skilled human contributors for AI training, model evaluation, expert feedback, and structured data operations.',
       }}
     >
-      {/* SECTION A — EYE-CATCHING HERO & DUAL-AUDIENCE PATHWAYS */}
-      <section className="oppsift-ambient-hero pt-10 pb-14 sm:pt-14 sm:pb-20 overflow-hidden">
+      {/* SECTION A — AUTHENTIC OPPSIFT HERO WITH PASTEL GRADIENT BACKDROP */}
+      <section className="oppsift-ambient-hero pt-12 pb-20 sm:pt-20 sm:pb-28 overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
-            {/* Left Column: High-Impact Contrast Typography & Actions */}
-            <div className="lg:col-span-6 space-y-6 relative z-10">
-              <div className="space-y-4">
-                <p className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#3B63F5]">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Global AI Training &amp; Human Intelligence Platform</span>
-                </p>
-
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-extrabold leading-[1.06] tracking-tight text-[#192448] text-balance">
-                  The Human Intelligence
-                  <span className="block oppsift-gradient-text">Layer for Better AI.</span>
-                </h1>
-
-                <p className="text-base sm:text-[17px] leading-relaxed text-[#475577] max-w-xl">
-                  OppSift connects organizations developing artificial intelligence with skilled
-                  contributors to support model evaluation, data annotation, and expert feedback.
-                </p>
+            {/* Left Column: Authentic OppSift Value Proposition */}
+            <div className="lg:col-span-7 space-y-6">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F0EBFF] border border-[#7143EC]/20 text-[#7143EC] text-xs font-semibold shadow-xs">
+                <ShieldCheck className="w-4 h-4 text-[#7143EC]" />
+                <span>Global AI Training &amp; Human Intelligence Platform</span>
               </div>
 
-              {/* Clean 3-point capability anchors */}
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm font-medium text-[#192448]">
+              <h1 className="font-display text-4xl sm:text-6xl font-extrabold leading-[1.06] tracking-tight text-[#192448] text-balance">
+                The Human Intelligence
+                <span className="block oppsift-gradient-text mt-1">Layer for Better AI.</span>
+              </h1>
+
+              <p className="text-base sm:text-lg text-[#475577] max-w-2xl leading-relaxed">
+                OppSift connects organizations developing artificial intelligence with skilled human experts
+                who help improve models through data annotation, RLHF preference ranking, model evaluation,
+                and expert feedback.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+                <LinkButton to="/solutions" variant="primary" size="lg">
+                  Explore Solutions
+                  <ArrowRight className="w-4 h-4" />
+                </LinkButton>
+                <LinkButton to="/opportunities" variant="secondary" size="lg">
+                  <PlayCircle className="w-4 h-4 text-[#3B63F5]" />
+                  Explore Opportunities
+                </LinkButton>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-[#192448] pt-2">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-[#7143EC]" />
                   Verified Skill Assessments
@@ -209,295 +169,109 @@ export function HomePage() {
                   Professional Portfolios
                 </span>
               </div>
-
-              {/* Primary CTA Row mirroring reference visual prominence */}
-              <div className="flex flex-wrap items-center gap-3.5 pt-1">
-                <LinkButton to="/solutions" variant="primary" size="lg">
-                  Explore Solutions
-                  <ArrowRight className="w-4 h-4" />
-                </LinkButton>
-                <LinkButton to="/opportunities" variant="secondary" size="lg">
-                  <PlayCircle className="w-4 h-4 text-[#3B63F5]" />
-                  Explore Opportunities
-                </LinkButton>
-              </div>
-
-              {/* Dual-Sided Compact Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-                <Link
-                  to="/for-companies"
-                  className="group rounded-2xl bg-white/90 border border-[#ECECF5] p-4 shadow-[0_10px_26px_-14px_rgba(25,36,72,0.08)] hover:border-[#3B63F5]/45 transition-all flex items-start justify-between gap-3"
-                >
-                  <div>
-                    <div className="text-[11px] font-semibold text-[#3B63F5]">For AI Companies</div>
-                    <div className="font-display text-sm font-bold text-[#192448] mt-0.5">
-                      Build Better AI With Experts
-                    </div>
-                    <p className="text-xs text-[#737B91] mt-1 leading-relaxed">
-                      Scope evaluation workflows, rubrics &amp; managed pilots.
-                    </p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-[#3B63F5] shrink-0 mt-1 group-hover:translate-x-0.5 transition-transform" />
-                </Link>
-
-                <Link
-                  to="/register/contributor"
-                  className="group rounded-2xl bg-[#F8F8FF]/95 border border-[#ECECF5] p-4 shadow-[0_10px_26px_-14px_rgba(25,36,72,0.06)] hover:border-[#7143EC]/45 transition-all flex items-start justify-between gap-3"
-                >
-                  <div>
-                    <div className="text-[11px] font-semibold text-[#7143EC]">For Contributors</div>
-                    <div className="font-display text-sm font-bold text-[#192448] mt-0.5">
-                      Turn Expertise Into Work
-                    </div>
-                    <p className="text-xs text-[#737B91] mt-1 leading-relaxed">
-                      Demonstrate skills, verify background &amp; apply globally.
-                    </p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-[#7143EC] shrink-0 mt-1 group-hover:translate-x-0.5 transition-transform" />
-                </Link>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#737B91]">
-                <span className="font-medium text-[#192448]">
-                  Owned &amp; operated by Orvantis Group LLC
-                </span>
-                <span aria-hidden="true">·</span>
-                <Link
-                  to="/product-tour"
-                  className="font-semibold text-[#3B63F5] hover:underline underline-offset-4"
-                >
-                  Launch Interactive Product Tour
-                </Link>
-                <span aria-hidden="true">·</span>
-                <Link to="/trust" className="hover:text-[#192448] transition-colors">
-                  Trust &amp; Quality Centre
-                </Link>
-              </div>
             </div>
 
-            {/* Right Column: Sweeping OppSift Ribbon Stage + Workspace Preview + Staggered Floating Cards */}
-            <div className="lg:col-span-6 relative flex items-center justify-center">
-              {/* Atmospheric blue-violet glow */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-4 rounded-full opacity-35 blur-3xl"
-                style={{
-                  background:
-                    'radial-gradient(circle at 55% 45%, rgba(59,99,245,0.42) 0%, rgba(113,67,236,0.34) 48%, rgba(166,78,219,0.18) 75%, transparent 100%)',
-                }}
-              />
-
-              {/* Giant signature sweeping gradient ribbon behind focal workspace */}
-              <svg
-                viewBox="0 0 420 420"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-8 left-0 sm:left-4 w-[320px] sm:w-[410px] h-auto opacity-85"
-              >
-                <defs>
-                  <linearGradient id="heroRibbonA" x1="40" y1="320" x2="290" y2="40" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#2563EB" />
-                    <stop offset="55%" stopColor="#5B4CF5" />
-                    <stop offset="100%" stopColor="#8B5CF6" />
-                  </linearGradient>
-                  <linearGradient id="heroRibbonB" x1="120" y1="380" x2="360" y2="140" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#7143EC" />
-                    <stop offset="100%" stopColor="#C048D9" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M210 38C152 38 106 80 106 132C106 184 152 214 210 232C268 250 314 280 314 332C314 378 272 406 218 406"
-                  stroke="url(#heroRibbonA)"
-                  strokeWidth="54"
-                  strokeLinecap="round"
-                  opacity="0.22"
-                />
-                <path
-                  d="M114 204L224 104C254 78 302 82 326 112C350 142 344 188 314 214L204 314C174 340 126 336 102 306"
-                  stroke="url(#heroRibbonB)"
-                  strokeWidth="44"
-                  strokeLinecap="round"
-                  opacity="0.28"
-                />
-              </svg>
-
-              <div className="relative w-full sm:pr-24 py-2">
-                {/* Sleek Interactive Studio Frame */}
-                <div className="relative rounded-3xl bg-white/95 backdrop-blur-md border border-[#E5E8F5] p-5 sm:p-6 shadow-[0_28px_70px_-20px_rgba(37,99,235,0.25)] space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECECF5] pb-3.5">
-                    <OppSiftLogo size="sm" />
-                    <div className="inline-flex p-1 rounded-xl bg-[#F4F5FC] border border-[#ECECF5]">
-                      <button
-                        type="button"
-                        onClick={() => setHeroTab('contributor')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          heroTab === 'contributor'
-                            ? 'bg-white text-[#192448] shadow-xs'
-                            : 'text-[#737B91] hover:text-[#192448]'
-                        }`}
-                      >
-                        Contributor
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHeroTab('company')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          heroTab === 'company'
-                            ? 'bg-white text-[#192448] shadow-xs'
-                            : 'text-[#737B91] hover:text-[#192448]'
-                        }`}
-                      >
-                        Company
-                      </button>
-                    </div>
-                  </div>
-
-                  {heroTab === 'contributor' ? (
-                    <div className="space-y-3.5">
-                      <div>
-                        <p className="text-[11px] font-semibold text-[#7143EC]">
-                          Contributor Studio Preview
-                        </p>
-                        <h3 className="font-display text-base sm:text-lg font-bold text-[#192448] mt-0.5">
-                          Skills Passport, Assessments &amp; Workspace
-                        </h3>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2.5">
-                        {[
-                          { step: '01', title: 'Portfolio', detail: 'Verified profile' },
-                          { step: '02', title: 'Assessments', detail: 'Rubric scoring' },
-                          { step: '03', title: 'Track Work', detail: 'Approved hours' },
-                        ].map((item) => (
-                          <div
-                            key={item.step}
-                            className="rounded-2xl bg-[#F8F8FF] border border-[#ECECF5] p-3 space-y-1"
-                          >
-                            <span className="font-mono-data text-[11px] font-semibold text-[#7143EC]">
-                              {item.step}
-                            </span>
-                            <div className="text-xs font-bold text-[#192448]">{item.title}</div>
-                            <div className="text-[11px] text-[#737B91]">{item.detail}</div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="rounded-2xl border border-[#ECECF5] bg-[#FCFCFF] p-3.5 grid grid-cols-2 gap-2 text-xs text-[#475577]">
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#7143EC] shrink-0" />
-                          <span>No hidden mic/cam</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#7143EC] shrink-0" />
-                          <span>Upfront pay clarity</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#7143EC] shrink-0" />
-                          <span>Written QA feedback</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#7143EC] shrink-0" />
-                          <span>Appeals channel</span>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3.5">
-                      <div>
-                        <p className="text-[11px] font-semibold text-[#3B63F5]">
-                          Company Studio Preview
-                        </p>
-                        <h3 className="font-display text-base sm:text-lg font-bold text-[#192448] mt-0.5">
-                          Structured RLHF &amp; Evaluation Pipeline
-                        </h3>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2.5">
-                        {[
-                          { step: '01', title: 'Rubric', detail: 'Safety & accuracy' },
-                          { step: '02', title: 'Match', detail: 'Vetted specialists' },
-                          { step: '03', title: 'QA Export', detail: 'Audit sign-off' },
-                        ].map((item) => (
-                          <div
-                            key={item.step}
-                            className="rounded-2xl bg-[#F8F8FF] border border-[#ECECF5] p-3 space-y-1"
-                          >
-                            <span className="font-mono-data text-[11px] font-semibold text-[#3B63F5]">
-                              {item.step}
-                            </span>
-                            <div className="text-xs font-bold text-[#192448]">{item.title}</div>
-                            <div className="text-[11px] text-[#737B91]">{item.detail}</div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="rounded-2xl border border-[#ECECF5] bg-[#FCFCFF] p-3.5 grid grid-cols-2 gap-2 text-xs text-[#475577]">
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#3B63F5] shrink-0" />
-                          <span>Calibration checks</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#3B63F5] shrink-0" />
-                          <span>Non-self-approval</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#3B63F5] shrink-0" />
-                          <span>Country gating</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#3B63F5] shrink-0" />
-                          <span>Revision audit logs</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="pt-2 border-t border-[#ECECF5] flex items-center justify-between gap-2 text-xs">
-                    <span className="text-[#737B91]">Interactive architecture preview</span>
-                    <Link
-                      to="/product-tour"
-                      className="font-semibold text-[#3B63F5] hover:underline whitespace-nowrap"
+            {/* Right Column: Interactive Role Switcher & Live Preview */}
+            <div className="lg:col-span-5">
+              <div className="rounded-3xl bg-white/90 backdrop-blur-md border border-[#ECECF5] p-6 sm:p-8 shadow-[0_24px_70px_-20px_rgba(59,99,245,0.18)] space-y-6">
+                <div className="flex items-center justify-between border-b border-[#ECECF5] pb-4">
+                  <OppSiftLogo size="sm" />
+                  <div className="inline-flex p-1 rounded-xl bg-[#F4F5FC] border border-[#ECECF5]">
+                    <button
+                      type="button"
+                      onClick={() => setHeroTab('contributor')}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        heroTab === 'contributor'
+                          ? 'bg-white text-[#192448] shadow-xs'
+                          : 'text-[#737B91] hover:text-[#192448]'
+                      }`}
                     >
-                      Open Product Tour →
-                    </Link>
+                      Contributor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroTab('company')}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        heroTab === 'company'
+                          ? 'bg-white text-[#192448] shadow-xs'
+                          : 'text-[#737B91] hover:text-[#192448]'
+                      }`}
+                    >
+                      Company
+                    </button>
                   </div>
                 </div>
 
-                {/* Staggered Floating Cards Matching Attached Design */}
-                <div className="mt-4 sm:mt-0 sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2 grid grid-cols-1 sm:grid-cols-1 gap-3 sm:w-56 z-20">
-                  {floatingHighlights.map((card) => (
-                    <div
-                      key={card.title}
-                      className={`rounded-2xl bg-white/95 backdrop-blur-md border border-[#ECECF5] p-3.5 shadow-[0_14px_34px_-10px_rgba(25,36,72,0.16)] flex items-center gap-3 transition-transform ${card.offset}`}
-                    >
-                      <div
-                        className={`w-9 h-9 rounded-xl ${card.iconBg} shrink-0 flex items-center justify-center shadow-sm`}
-                      >
-                        {card.icon}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-display text-xs font-bold text-[#192448] truncate">
-                          {card.title}
-                        </div>
-                        <div className="text-[11px] text-[#737B91] leading-snug mt-0.5">
-                          {card.desc}
-                        </div>
-                      </div>
+                {heroTab === 'contributor' ? (
+                  <div className="space-y-4">
+                    <div>
+                      <span className="text-xs font-semibold text-[#7143EC]">For Talent &amp; Experts</span>
+                      <h3 className="font-display text-lg font-bold text-[#192448] mt-0.5">
+                        Build Your Skills Passport &amp; Earn
+                      </h3>
+                      <p className="text-xs text-[#737B91] mt-1 leading-relaxed">
+                        Showcase verified rubric expertise, apply to high-value AI evaluation tasks, and track approved milestones.
+                      </p>
                     </div>
-                  ))}
-                </div>
+                    <div className="space-y-2 text-xs text-[#475577]">
+                      {[
+                        'Verified skill assessments & professional portfolio',
+                        'Transparent hourly and task-based compensation',
+                        'No hidden webcam or microphone surveillance',
+                      ].map((txt) => (
+                        <div key={txt} className="flex items-center gap-2">
+                          <Check className="w-4 h-4 text-[#7143EC] shrink-0" />
+                          <span>{txt}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="pt-2">
+                      <LinkButton to="/register/contributor" variant="primary" size="md" className="w-full justify-center">
+                        Join as a Contributor →
+                      </LinkButton>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div>
+                      <span className="text-xs font-semibold text-[#3B63F5]">For AI Organizations</span>
+                      <h3 className="font-display text-lg font-bold text-[#192448] mt-0.5">
+                        Managed Pilots &amp; Evaluation Pipelines
+                      </h3>
+                      <p className="text-xs text-[#737B91] mt-1 leading-relaxed">
+                        Configure custom evaluation rubrics, domain-vetted talent matching, and dual-consensus quality control.
+                      </p>
+                    </div>
+                    <div className="space-y-2 text-xs text-[#475577]">
+                      {[
+                        '19 AI training workflow types & 20 specialized domains',
+                        'Dual-consensus QA & independent review separation',
+                        'Transparent cost scoping for managed or self-serve batches',
+                      ].map((txt) => (
+                        <div key={txt} className="flex items-center gap-2">
+                          <Check className="w-4 h-4 text-[#3B63F5] shrink-0" />
+                          <span>{txt}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="pt-2">
+                      <LinkButton to="/request-pilot" variant="primary" size="md" className="w-full justify-center">
+                        Request Managed Pilot →
+                      </LinkButton>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* SECTION K EARLY CONTEXT — ECOSYSTEM LOGO STRIP MATCHING BRAND MOCKUP */}
+      {/* ECOSYSTEM MARQUEE */}
       <EcosystemMarquee />
 
-      {/* SIGNATURE ASYMMETRIC VALUE BAND — WHY CHOOSE OPPSIFT? */}
-      <section className="py-14 sm:py-16 bg-white border-b border-[#ECECF5]">
+      {/* WHY CHOOSE OPPSIFT */}
+      <section className="py-16 bg-white border-b border-[#ECECF5]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-center">
             <div className="lg:col-span-4 space-y-4">
@@ -512,12 +286,6 @@ export function HomePage() {
                 Whether you&apos;re a contributor or an AI organization, OppSift unites vetted skill
                 assessments, transparent workflows, and structured human quality control.
               </p>
-              <div className="pt-1">
-                <LinkButton to="/platform" variant="primary" size="md">
-                  Learn More
-                  <ArrowRight className="w-4 h-4" />
-                </LinkButton>
-              </div>
             </div>
 
             <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -567,7 +335,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SECTION B — INTERACTIVE PRODUCT PREVIEW */}
+      {/* INTERACTIVE PRODUCT PREVIEW */}
       <section className="py-20 bg-[#F8F8FF]/55">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
@@ -675,7 +443,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SECTION C — HOW OPPSIFT WORKS */}
+      {/* HOW OPPSIFT WORKS */}
       <section className="py-20 oppsift-ambient-band border-y border-[#ECECF5]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
@@ -752,7 +520,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SECTION D & E — SOLUTIONS FOR AI COMPANIES + OPPORTUNITIES FOR CONTRIBUTORS */}
+      {/* SOLUTIONS & OPPORTUNITIES */}
       <section className="py-20 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
           <div className="rounded-3xl bg-white border border-[#ECECF5] p-7 sm:p-9 space-y-6">
@@ -833,7 +601,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SECTION F — AI TRAINING & EVALUATION CAPABILITIES */}
+      {/* CAPABILITIES */}
       <section className="py-20 bg-[#F8F8FF] border-y border-[#ECECF5]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mb-12">
@@ -864,7 +632,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SECTION G, H & I — QUALIFICATION SEPARATION, QUALITY CONTROL & TRUST */}
+      {/* TRUST & GOVERNANCE */}
       <section className="py-20 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
@@ -925,45 +693,10 @@ export function HomePage() {
               })}
             </div>
           </div>
-
-          {/* Section J — Platform Architecture Pillars */}
-          <div className="border-t border-[#ECECF5] pt-14 grid grid-cols-1 md:grid-cols-4 gap-6">
-            {[
-              {
-                icon: Lock,
-                title: 'Role & Tenant Isolation',
-                body: 'Distinct portals for contributors, organizations, and operations administrators.',
-              },
-              {
-                icon: Layers,
-                title: 'Structured Rubrics',
-                body: 'Multi-criteria scoring dimensions replacing unstructured subjective approvals.',
-              },
-              {
-                icon: CheckSquare,
-                title: 'Non-Self-Approval QA',
-                body: 'Quality reviewers cannot approve their own submissions or bypass escalation checks.',
-              },
-              {
-                icon: ShieldCheck,
-                title: 'Responsible Work Rules',
-                body: 'Explicit timer sessions and appeals pathways without hidden webcam/mic tracking.',
-              },
-            ].map((feat) => {
-              const Icon = feat.icon;
-              return (
-                <div key={feat.title} className="space-y-2">
-                  <Icon className="w-5 h-5 text-[#7143EC]" />
-                  <h3 className="font-display text-sm font-bold text-[#192448]">{feat.title}</h3>
-                  <p className="text-xs leading-relaxed text-[#737B91]">{feat.body}</p>
-                </div>
-              );
-            })}
-          </div>
         </div>
       </section>
 
-      {/* SECTION L — ABOUT ORVANTIS GROUP LLC */}
+      {/* ORVANTIS GOVERNANCE */}
       <section className="py-16 bg-[#F8F8FF] border-t border-[#ECECF5]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
           <div className="max-w-2xl space-y-3">
@@ -989,10 +722,10 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SECTION M — FAQ */}
+      {/* FAQ */}
       <FaqAccordion />
 
-      {/* SECTION N — FINAL DUAL-AUDIENCE CTA */}
+      {/* FINAL CTA */}
       <section className="py-20 bg-white">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="rounded-3xl oppsift-ambient-band border border-[#ECECF5] p-8 sm:p-14 text-center shadow-[0_24px_60px_-24px_rgba(59,99,245,0.18)]">

@@ -7,32 +7,6 @@ export interface EcosystemBrand {
 
 export const ECOSYSTEM_BRANDS: EcosystemBrand[] = [
   {
-    name: 'OpenAI',
-    mark: (
-      <div className="inline-flex items-center gap-2.5 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
-        <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="currentColor" aria-hidden="true">
-          <path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.896zm16.597 3.855l-5.843-3.369 2.02-1.168a.076.076 0 0 1 .071 0l4.83 2.786a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.402-.676zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z" />
-        </svg>
-        <span className="font-display font-semibold text-[15px] tracking-tight whitespace-nowrap">
-          OpenAI
-        </span>
-      </div>
-    ),
-  },
-  {
-    name: 'Anthropic',
-    mark: (
-      <div className="inline-flex items-center gap-2.5 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
-        <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="currentColor" aria-hidden="true">
-          <path d="M13.827 3.52h3.603L24 20h-3.603l-6.57-16.48zm-7.258 0h3.767L16.906 20h-3.674l-1.343-3.461H5.017L3.674 20H0L6.57 3.522zm1.04 3.74L5.69 13.73h5.49L8.46 7.26z" />
-        </svg>
-        <span className="font-display font-semibold text-[15px] tracking-tight whitespace-nowrap">
-          Anthropic
-        </span>
-      </div>
-    ),
-  },
-  {
     name: 'Google',
     mark: (
       <div className="inline-flex items-center gap-2.5 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
@@ -61,6 +35,22 @@ export const ECOSYSTEM_BRANDS: EcosystemBrand[] = [
     ),
   },
   {
+    name: 'Microsoft',
+    mark: (
+      <div className="inline-flex items-center gap-2.5 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 shrink-0" aria-hidden="true">
+          <rect x="1" y="1" width="10" height="10" fill="#F25022" />
+          <rect x="13" y="1" width="10" height="10" fill="#7FBA00" />
+          <rect x="1" y="13" width="10" height="10" fill="#00A4EF" />
+          <rect x="13" y="13" width="10" height="10" fill="#FFB900" />
+        </svg>
+        <span className="font-display font-semibold text-[15px] tracking-tight whitespace-nowrap">
+          Microsoft
+        </span>
+      </div>
+    ),
+  },
+  {
     name: 'Meta',
     mark: (
       <div className="inline-flex items-center gap-2.5 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
@@ -74,30 +64,31 @@ export const ECOSYSTEM_BRANDS: EcosystemBrand[] = [
     ),
   },
   {
-    name: 'NVIDIA',
+    name: 'IBM',
     mark: (
-      <div className="inline-flex items-center gap-2.5 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
-        <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="#76B900" aria-hidden="true">
-          <path d="M8.948 8.798v-1.43a6.7 6.7 0 0 1 .424-.018c3.922-.124 6.493 3.374 6.493 3.374s-2.774 3.851-5.75 3.851c-.412 0-.796-.074-1.167-.193v-4.294c1.54.186 1.852.866 2.778 2.41l2.062-1.74s-1.505-1.973-4.045-1.973c-.276 0-.542.02-.795.013zm0-4.736v2.138l.424-.027c5.45-.184 9.01 4.47 9.01 4.47s-4.088 4.964-8.338 4.964c-.378 0-.744-.036-1.096-.098v1.318c.3.04.607.064.922.064 3.963 0 6.826-2.022 9.6-4.415.46.368 2.345 1.266 2.732 1.66-2.64 2.214-8.794 4-12.286 4-.346 0-.68-.022-1.01-.055v1.87H24V4.062H8.948zm0 11.445v1.298c-3.776-.676-4.828-4.614-4.828-4.614s1.815-2.01 4.828-2.344v1.454h-.013c-1.576-.19-2.805 1.284-2.805 1.284s.688 2.48 2.818 2.922zM2.323 11.985S4.55 8.704 8.948 8.374V6.2C3.876 6.605 0 10.903 0 10.903s2.34 6.768 8.948 7.392v-1.49C4.11 16.212 2.323 11.985 2.323 11.985z" />
-        </svg>
-        <span className="font-display font-semibold text-[15px] tracking-tight whitespace-nowrap">
-          NVIDIA
+      <div className="inline-flex items-center gap-2 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
+        <span className="font-display font-black text-base tracking-widest text-[#0062FF]">
+          IBM
         </span>
       </div>
     ),
   },
   {
-    name: 'Microsoft',
+    name: 'Amazon',
     mark: (
-      <div className="inline-flex items-center gap-2.5 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
-        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 shrink-0" aria-hidden="true">
-          <rect x="1" y="1" width="10" height="10" fill="#F25022" />
-          <rect x="13" y="1" width="10" height="10" fill="#7FBA00" />
-          <rect x="1" y="13" width="10" height="10" fill="#00A4EF" />
-          <rect x="13" y="13" width="10" height="10" fill="#FFB900" />
-        </svg>
-        <span className="font-display font-semibold text-[15px] tracking-tight whitespace-nowrap">
-          Microsoft
+      <div className="inline-flex items-center gap-2 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
+        <span className="font-display font-bold text-base tracking-tight text-[#FF9900]">
+          amazon
+        </span>
+      </div>
+    ),
+  },
+  {
+    name: 'Oracle',
+    mark: (
+      <div className="inline-flex items-center gap-2 text-[#18213F]/80 hover:text-[#18213F] transition-colors">
+        <span className="font-display font-extrabold text-base tracking-tight text-[#C74634]">
+          ORACLE
         </span>
       </div>
     ),
