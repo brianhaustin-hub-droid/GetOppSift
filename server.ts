@@ -1,14 +1,15 @@
+import './server/env';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
 import express from 'express';
 import { createOppSiftBaseApp } from './server/createApp';
 import { IS_PROD } from './server/middleware/security';
+import { logPreviewConfigurationStatus } from './server/env';
 import { logSupabaseConfigurationStatus } from './server/config/supabase';
 import { Opportunity } from './src/types/opportunity';
 
-dotenv.config();
+logPreviewConfigurationStatus();
 logSupabaseConfigurationStatus();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,7 +42,9 @@ async function startServer() {
   app.use('/api', apiErrorHandler);
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`OppSift server listening on http://0.0.0.0:${PORT}`);
+    console.log(
+      `OppSift server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'non-production'})`,
+    );
   });
 }
 

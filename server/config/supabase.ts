@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { IS_PROD } from '../env';
 
 /**
  * Server-only Supabase configuration.
@@ -37,7 +39,8 @@ const REQUIRED_KEYS = [
   'SUPABASE_SECRET_KEY',
 ] as const;
 
-const PLACEHOLDER_PATTERN = /^(your_|<|replace|placeholder|example)/i;
+const PLACEHOLDER_PATTERN =
+  /^(your_|<|replace|placeholder|example|change[_ -]?me)/i;
 
 function cleanEnvValue(value: string | undefined): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -45,6 +48,115 @@ function cleanEnvValue(value: string | undefined): string {
 
 function isPlaceholder(value: string): boolean {
   return PLACEHOLDER_PATTERN.test(value);
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '[::1]'
+  );
+}
+
+function validateSupabaseUrl(url: string, problems: SupabaseConfigProblem[]): void {
+  if (!url) {
+    problems.push({
+      key: 'SUPABASE_URL',
+      message: 'SUPABASE_URL is missing.',
+    });
+    return;
+  }
+  if (isPlaceholder(url)) {
+    problems.push({
+      key: 'SUPABASE_URL',
+      message: 'SUPABASE_URL still holds a placeholder value.',
+    });
+    return;
+  }
+  if (/\s/.test(url)) {
+    problems.push({
+      key: 'SUPABASE_URL',
+      message: 'SUPABASE_URL must not contain whitespace.',
+    });
+    return;
+  }
+
+  try {
+    const parsed = new URL(url);
+    if (parsed.username || parsed.password) {
+      problems.push({
+        key: 'SUPABASE_URL',
+        message: 'SUPABASE_URL must not contain embedded credentials.',
+      });
+      return;
+    }
+    if (parsed.protocol === 'https:') {
+      // Allowed.
+    } else if (parsed.protocol === 'http:') {
+      if (IS_PROD || !isLocalHostname(parsed.hostname)) {
+        problems.push({
+          key: 'SUPABASE_URL',
+          message:
+            'SUPABASE_URL must use https://. http:// is allowed only for localhost in non-production environments.',
+        });
+        return;
+      }
+    } else {
+      problems.push({
+        key: 'SUPABASE_URL',
+        message: 'SUPABASE_URL must use https://.',
+      });
+      return;
+    }
+    if ((parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
+      problems.push({
+        key: 'SUPABASE_URL',
+        message: 'SUPABASE_URL must be the project origin without a path, query or fragment.',
+      });
+    }
+  } catch {
+    problems.push({
+      key: 'SUPABASE_URL',
+      message: 'SUPABASE_URL is not a valid URL.',
+    });
+  }
+}
+
+function validateKey(
+  value: string,
+  keyName: string,
+  expectedPrefix: string,
+  problems: SupabaseConfigProblem[],
+): void {
+  if (!value) {
+    problems.push({
+      key: keyName,
+      message: `${keyName} is missing.`,
+    });
+    return;
+  }
+  if (isPlaceholder(value)) {
+    problems.push({
+      key: keyName,
+      message: `${keyName} still holds a placeholder value.`,
+    });
+    return;
+  }
+  if (!value.startsWith(expectedPrefix)) {
+    problems.push({
+      key: keyName,
+      message: `${keyName} must be a Supabase key that starts with ${expectedPrefix}.`,
+    });
+    return;
+  }
+  if (value.length < 24) {
+    problems.push({
+      key: keyName,
+      message: `${keyName} is too short to be a valid Supabase key.`,
+    });
+  }
 }
 
 export function readSupabaseEnvConfig(): SupabaseServerConfig {
@@ -60,47 +172,19 @@ export function getSupabaseConfigStatus(): SupabaseConfigStatus {
   const missingKeys: string[] = [];
   const invalidKeys: SupabaseConfigProblem[] = [];
 
-  if (!cfg.url) {
-    missingKeys.push('SUPABASE_URL');
-  } else if (isPlaceholder(cfg.url)) {
-    invalidKeys.push({
-      key: 'SUPABASE_URL',
-      message: 'SUPABASE_URL still holds a placeholder value.',
-    });
-  } else {
-    try {
-      const parsed = new URL(cfg.url);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        invalidKeys.push({
-          key: 'SUPABASE_URL',
-          message: 'SUPABASE_URL must use http:// or https://.',
-        });
-      }
-    } catch {
-      invalidKeys.push({
-        key: 'SUPABASE_URL',
-        message: 'SUPABASE_URL is not a valid URL.',
-      });
-    }
-  }
+  validateSupabaseUrl(cfg.url, invalidKeys);
+  if (!cfg.url) missingKeys.push('SUPABASE_URL');
 
-  if (!cfg.publishableKey) {
-    missingKeys.push('SUPABASE_PUBLISHABLE_KEY');
-  } else if (isPlaceholder(cfg.publishableKey)) {
-    invalidKeys.push({
-      key: 'SUPABASE_PUBLISHABLE_KEY',
-      message: 'SUPABASE_PUBLISHABLE_KEY still holds a placeholder value.',
-    });
-  }
+  validateKey(
+    cfg.publishableKey,
+    'SUPABASE_PUBLISHABLE_KEY',
+    'sb_publishable_',
+    invalidKeys,
+  );
+  if (!cfg.publishableKey) missingKeys.push('SUPABASE_PUBLISHABLE_KEY');
 
-  if (!cfg.secretKey) {
-    missingKeys.push('SUPABASE_SECRET_KEY');
-  } else if (isPlaceholder(cfg.secretKey)) {
-    invalidKeys.push({
-      key: 'SUPABASE_SECRET_KEY',
-      message: 'SUPABASE_SECRET_KEY still holds a placeholder value.',
-    });
-  }
+  validateKey(cfg.secretKey, 'SUPABASE_SECRET_KEY', 'sb_secret_', invalidKeys);
+  if (!cfg.secretKey) missingKeys.push('SUPABASE_SECRET_KEY');
 
   if (cfg.publishableKey && cfg.secretKey && cfg.publishableKey === cfg.secretKey) {
     invalidKeys.push({
@@ -109,12 +193,18 @@ export function getSupabaseConfigStatus(): SupabaseConfigStatus {
     });
   }
 
+  // A missing key produces both a missing and an invalid entry above; report
+  // missing keys only once.
+  const dedupedInvalid = invalidKeys.filter(
+    (problem) => !problem.message.endsWith(' is missing.'),
+  );
+
   return {
-    configured: missingKeys.length === 0 && invalidKeys.length === 0,
+    configured: missingKeys.length === 0 && dedupedInvalid.length === 0,
     source: 'environment',
     requiredKeys: [...REQUIRED_KEYS],
     missingKeys,
-    invalidKeys,
+    invalidKeys: dedupedInvalid,
   };
 }
 
@@ -128,12 +218,15 @@ export function isSupabaseConfigured(): boolean {
 
 /**
  * Log a clear, secret-free configuration warning at server startup.
- * The server stays usable for development-only in-memory preview flows.
+ * Configuration presence does not prove live connectivity or valid remote keys.
  */
 export function logSupabaseConfigurationStatus(): SupabaseConfigStatus {
   const status = getSupabaseConfigStatus();
   if (status.configured) {
-    console.log('Supabase backend configuration detected (server-side keys validated).');
+    console.log(
+      'Supabase backend configuration is present and syntactically valid. ' +
+        'Connectivity and remote key validity are not tested by this check.',
+    );
     return status;
   }
 
@@ -143,22 +236,23 @@ export function logSupabaseConfigurationStatus(): SupabaseConfigStatus {
   ];
   console.warn(
     `Supabase backend is not configured. ${problems.join('; ')}. ` +
-      'Production Supabase Auth and database features are disabled until valid credentials are set.',
+      'Supabase Auth and database features are disabled until valid credentials are set.',
   );
   return status;
 }
 
 interface CachedClient {
-  stamp: string;
+  fingerprint: string;
   client: SupabaseClient;
 }
 
 let cachedAdminClient: CachedClient | null = null;
 let cachedPublishableClient: CachedClient | null = null;
 
-function buildStamp(cfg: SupabaseServerConfig): string {
-  // Cache key uses a non-reversible hash so secrets are not kept in plain strings.
-  return `${cfg.url}|${cfg.publishableKey.length}|${cfg.secretKey.length}|${cfg.secretKey.slice(-4)}`;
+function fingerprintFor(url: string, key: string): string {
+  // Keep only a SHA-256 fingerprint in the cache metadata. Never include key
+  // fragments, lengths or suffixes in a stamp.
+  return crypto.createHash('sha256').update(`${url}\n${key}`).digest('hex');
 }
 
 function createServerSupabaseClient(key: string): SupabaseClient {
@@ -184,10 +278,10 @@ function createServerSupabaseClient(key: string): SupabaseClient {
 export function getSupabasePublishableServerClient(): SupabaseClient | null {
   if (!isSupabaseConfigured()) return null;
   const cfg = readSupabaseEnvConfig();
-  const stamp = buildStamp(cfg);
-  if (!cachedPublishableClient || cachedPublishableClient.stamp !== stamp) {
+  const fingerprint = fingerprintFor(cfg.url, cfg.publishableKey);
+  if (!cachedPublishableClient || cachedPublishableClient.fingerprint !== fingerprint) {
     cachedPublishableClient = {
-      stamp,
+      fingerprint,
       client: createServerSupabaseClient(cfg.publishableKey),
     };
   }
@@ -196,15 +290,16 @@ export function getSupabasePublishableServerClient(): SupabaseClient | null {
 
 /**
  * Secret-key administrative client. This key bypasses Row Level Security.
- * Express must enforce authorization before using this client.
+ * Express must enforce authentication and authorization before using this
+ * client. It must never be used with a browser-provided token or role.
  */
 export function getSupabaseAdminClient(): SupabaseClient | null {
   if (!isSupabaseConfigured()) return null;
   const cfg = readSupabaseEnvConfig();
-  const stamp = `${buildStamp(cfg)}|admin`;
-  if (!cachedAdminClient || cachedAdminClient.stamp !== stamp) {
+  const fingerprint = fingerprintFor(cfg.url, cfg.secretKey);
+  if (!cachedAdminClient || cachedAdminClient.fingerprint !== fingerprint) {
     cachedAdminClient = {
-      stamp,
+      fingerprint,
       client: createServerSupabaseClient(cfg.secretKey),
     };
   }
@@ -213,12 +308,22 @@ export function getSupabaseAdminClient(): SupabaseClient | null {
 
 /**
  * User-scoped Supabase client. Database requests made with this client carry
- * the caller's access token and therefore respect Row Level Security policies.
+ * the caller's Supabase access token (through the custom accessToken provider)
+ * and use only the publishable key, so Row Level Security evaluates requests
+ * as that authenticated user. It never uses the server secret key.
  */
 export function createSupabaseUserClient(accessToken: string): SupabaseClient | null {
-  if (!isSupabaseConfigured() || !accessToken) return null;
+  if (!isSupabaseConfigured()) return null;
+  const token = typeof accessToken === 'string' ? accessToken.trim() : '';
+  if (!token || /[\r\n\s]/.test(token) || !/^[A-Za-z0-9._~+/=-]+$/.test(token)) {
+    return null;
+  }
+
   const cfg = readSupabaseEnvConfig();
   return createClient(cfg.url, cfg.publishableKey, {
+    // supabase-js uses this provider for PostgREST Authorization headers.
+    // Using it also blocks accidental use of this client's auth namespace.
+    accessToken: async () => token,
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -226,7 +331,6 @@ export function createSupabaseUserClient(accessToken: string): SupabaseClient | 
     },
     global: {
       headers: {
-        Authorization: `Bearer ${accessToken}`,
         'X-OppSift-Client': 'express-server-user-scoped',
       },
     },

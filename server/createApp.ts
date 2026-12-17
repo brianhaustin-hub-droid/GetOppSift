@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { createApiV1Router } from './api/v1/router';
-import { IS_PROD, apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
+import { apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
 import { getPart5CommercialStore } from './repositories/part5CommercialStore';
 import { getSupabaseConfigStatus } from './config/supabase';
+import { isPreviewAuthEnabled } from './env';
 import { Opportunity } from '../src/types/opportunity';
 
 interface StoredEnquiry {
@@ -37,7 +38,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       status: 'ok',
       operatingEntity: 'Orvantis Group LLC',
       apiVersion: 'v1',
-      previewEnabled: !IS_PROD,
+      previewEnabled: isPreviewAuthEnabled(),
       identityProviderConfigured: Boolean(process.env.IDENTITY_VERIFICATION_API_KEY),
       supabaseConfigured: supabaseStatus.configured,
       supabaseRequiredKeys: supabaseStatus.requiredKeys,
