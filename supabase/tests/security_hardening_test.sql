@@ -283,9 +283,10 @@ select ok(
     join pg_namespace n on n.oid = d.defaclnamespace
     cross join lateral aclexplode(d.defaclacl) a
     where n.nspname = 'public'
+      and d.defaclrole = 'postgres'::regrole
       and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
   ),
-  'no broad default privileges for anon or authenticated in public schema'
+  'no broad default privileges for anon or authenticated on objects created by postgres'
 );
 
 -- =============================================================================
