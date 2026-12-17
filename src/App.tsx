@@ -115,6 +115,7 @@ import {
   AdminEnterpriseReadinessPage,
   AdminTechnicalReadinessPage,
 } from './pages/admin/AdminReadinessAndDemoStudioPages';
+import { AdminSupabasePage } from './pages/admin/AdminSupabasePage';
 
 
 function NotFoundPage() {
@@ -1214,6 +1215,14 @@ export default function App() {
                   }
                 />
 
+                <Route
+                  path="/admin/supabase"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminSupabasePage />
+                    </AdminRouteGuard>
+                  }
+                />
                 <Route
                   path="/admin/enterprise-readiness"
                   element={
