@@ -106,11 +106,12 @@ Existing frontend public variables (not used by the server):
 | Variable | Purpose |
 | --- | --- |
 | `VITE_SUPABASE_URL` | Public URL for the existing admin Supabase page |
-| `VITE_SUPABASE_ANON_KEY` | Public anon/publishable key for the existing frontend helper |
+| `VITE_SUPABASE_ANON_KEY` | Public anon/publishable key currently read by the unchanged frontend helper |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Browser-safe publishable key reserved for the upcoming frontend auth migration; the unchanged frontend does not read it yet |
 
 Never put `SUPABASE_SECRET_KEY` in a `VITE_` variable. Never commit real values. `.env.example` contains placeholders only.
 
-Existing frontend risk (not modified in this phase): the unchanged admin Supabase screen can save a user-entered key in browser `localStorage` and does not block a secret key from being pasted. Record this for a separate approved frontend security task.
+Existing frontend risk (not modified in this phase): the unchanged admin Supabase screen reads `VITE_SUPABASE_ANON_KEY`, not `VITE_SUPABASE_PUBLISHABLE_KEY`. It can save a user-entered key in browser `localStorage` and does not block a secret key from being pasted. Record this for a separate approved frontend security task.
 
 ## 8. Local development configuration
 
@@ -253,13 +254,98 @@ These are not activated in Part 6 and must not report fake success:
 
 Existing interfaces remain in place and mark these as unconfigured.
 
+## 14. Staging connection (Part 7, Chunk 1)
+
+Part 7 connects the existing Express backend configuration to the Supabase staging project. This chunk does **not** apply remote migrations, seed data, create/delete records, or change frontend authentication or any file in `src/`.
+
+### Staging environment configuration
+
+Project runtime variables must be supplied by the environment (for example, Freebuff Project settings → Secrets). Express loads environment variables through `server/env.ts` (`dotenv` reads `.env` only for local development) and validates them in `server/config/supabase.ts`. The ignored `.env.local` file is not read by the Express server. Do not create a repository file containing real credentials.
+
+| Variable | Owner | Requirement |
+| --- | --- | --- |
+| `SUPABASE_URL` | Server | Staging project origin, `https://<project-ref>.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | Server | Publishable key (`sb_publishable_...`) for Auth token verification |
+| `SUPABASE_SECRET_KEY` | Server only | Secret key (`sb_secret_...`); bypasses RLS; never exposed to Vite or the browser |
+| `VITE_SUPABASE_URL` | Frontend build | Browser-safe staging project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Frontend build | Browser-safe staging publishable key, reserved for the next frontend authentication chunk |
+
+`VITE_SUPABASE_ANON_KEY` is the legacy frontend variable currently read by `src/lib/supabaseClient.ts`. It remains documented in `.env.example` until the frontend migration. `VITE_SUPABASE_PUBLISHABLE_KEY` is the staging-compatible name and is already present in `.env.example` as a placeholder. Never define `VITE_SUPABASE_SECRET_KEY`.
+
+### Client separation and server-only secret handling
+
+The existing architecture is reused without duplicate clients:
+
+- `getSupabasePublishableServerClient()` uses the publishable key and verifies Supabase Auth access tokens.
+- `createSupabaseUserClient(accessToken)` uses the publishable key plus the caller's access token, so PostgREST applies Row Level Security as that user.
+- `getSupabaseAdminClient()` uses the secret key exclusively on the server for privileged operations. Express must verify the Supabase token and load roles/memberships from trusted database rows before using it. The admin client is never selected from a browser role or token, and the secret key is never sent to the frontend.
+- Development preview tokens (`typ: "OSPT"`) remain limited to non-production environments. Production disables preview authentication.
+- The server config rejects missing values, placeholders, non-HTTPS remote URLs, wrong key prefixes and equal publishable/secret keys, and returns no clients until configuration is valid.
+
+### Connectivity status
+
+Run the read-only diagnostic:
+
+```bash
+bun run supabase:check
+```
+
+It reports these stages without printing values:
+
+1. `credentials_missing` or `credentials_invalid` — no network call is made.
+2. `endpoint_unreachable` — the configured project did not answer `GET /auth/v1/health`.
+3. `authentication_unreachable` — the endpoint answered, but the Auth health response was not healthy.
+4. `database_schema_not_installed` — Auth is reachable, but at least one required table (`app_users`, `user_roles`, `contributor_profiles`, `organizations`, `organization_members`, `company_projects`) is missing.
+5. `database_access_unverified` — the server secret-key client could not complete the read-only schema probe.
+6. `connected` — endpoint, Auth health, required table existence and database access were verified.
+
+The check sends only a GET to `/auth/v1/health` with the publishable key, then uses the existing secret-key server client for read-only `select('*').limit(0)` probes. It does not create, update or delete rows. The report always sets `readOnly: true` and `liveUserAuthenticationTested: false`; `connected` does not prove that a real Supabase user can sign in or that RLS works for a live user.
+
+**Status at the end of Part 7 Chunk 1 (2026-12-17):** `credentials_missing`. The execution environment contained `SUPABASE_SECRET_KEY` only. `bun run supabase:check` reported missing server names `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; the frontend names `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` were also missing from the environment. Network, Auth, schema and database-access verification did not run because required credentials were incomplete. The existing Express health endpoint returned HTTP 200 with `supabaseConfigured: false` and the same two missing server key names. No staging record was read, created, changed or deleted.
+
+### Frontend configuration boundary and required next-chunk changes
+
+Inspection of the unchanged frontend found:
+
+- `src/lib/supabaseClient.ts` reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. It does not read `VITE_SUPABASE_PUBLISHABLE_KEY` and does not reference `SUPABASE_SECRET_KEY`.
+- `src/lib/supabaseClient.ts` lets browser `localStorage` override the URL and key (`oppsift_supabase_url`, `oppsift_supabase_key`). The admin screen can therefore accept a pasted key, including a secret key. This remains an open frontend risk because `src/` is unchanged in this chunk.
+- `src/components/SupabaseIntegrationModal.tsx` labels the field "Anon / Public Key" and mentions `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+- `vite.config.ts` keeps the default `VITE_` environment prefix, so non-`VITE_` variables such as `SUPABASE_SECRET_KEY` are not inserted into frontend bundles. The production build (19 files in `dist/`) was scanned without printing values: the actual secret value, the `SUPABASE_SECRET_KEY` variable name and the server key value from the ignored `.env.local` did not appear. The literal prefix `sb_secret_` does appear inside the bundled `@supabase/supabase-js` library key-format check; it is not a credential.
+
+Exact changes required in the approved frontend authentication chunk:
+
+1. Update `src/lib/supabaseClient.ts` to read `VITE_SUPABASE_PUBLISHABLE_KEY` (with a temporary `VITE_SUPABASE_ANON_KEY` fallback only if explicitly approved), update the missing-variable name, and reject values that do not start with `sb_publishable_` or legacy public anon format.
+2. Remove the arbitrary `localStorage` secret-entry override or restrict browser overrides to a validated public publishable value. Do not allow a secret key to be saved in the browser.
+3. Update `src/components/SupabaseIntegrationModal.tsx` to use the publishable-key label and text, and remove any flow that invites users to paste server keys.
+4. Update `tests` and `.env.example` expectations for `VITE_SUPABASE_PUBLISHABLE_KEY`, then decide whether to keep or remove the legacy `VITE_SUPABASE_ANON_KEY` name.
+5. Migrate `src/lib/firebase.ts`, `src/services/authService.ts` and `src/hooks/useAuth.tsx` from Firebase Auth/Firestore to Supabase Auth in a separate approved chunk. Send the Supabase access token to the Express API and use `/api/v1/auth/me` for trusted role and organization claims. Remove Firebase packages, variables and project files only after the frontend migration is verified.
+6. Keep all `VITE_` variables browser-safe. Never add `VITE_SUPABASE_SECRET_KEY` or expose `SUPABASE_SECRET_KEY` to Vite. Re-run the production build and secret scan after the frontend change.
+
+### Remaining manual configuration
+
+1. Add the missing runtime secret names in Freebuff Project settings → Secrets: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (and confirm `SUPABASE_SECRET_KEY` is present). Names must match exactly and have no surrounding whitespace.
+2. Confirm the secrets are project secrets, not site-only secrets, so shell commands can read them. Re-run `bun run supabase:check` in a fresh turn after they appear.
+3. In the next approved database chunk, apply the four unchanged migrations (`202612170001` through `202612170004`) to staging, then re-run the connectivity check to verify schema and database access.
+4. In the next approved auth chunk, configure the Supabase Auth Email provider, Site URL and redirect URLs, and test with a real staging test user. Do not use a production administrator account for testing.
+5. Review the admin Supabase page and local-storage configuration before exposing it to real users.
+
+### Known limitations
+
+- Staging connectivity is **not verified** because four required variable names were missing from the execution environment. Do not treat this branch as a live Supabase connection.
+- No live Supabase user authentication flow was tested. Do not claim login works until a real staging user completes it.
+- Remote migrations were not applied in this chunk; the staging schema may not exist yet.
+- The connectivity check is a diagnostic only. It checks Auth health and read-only existence/access for six tables; it does not test RLS authorization, full migration parity, storage, email delivery or every application feature.
+- The frontend still uses the legacy variable name `VITE_SUPABASE_ANON_KEY` and retains the `localStorage` override until the separately approved frontend authentication chunk.
+- The existing `tests/supabase-rls.runtime.test.ts` runtime RLS checks remain skipped when project credentials are incomplete, and live Express authentication features remain unconnected beyond the existing foundation.
+
 ## Verification commands
 
 ```bash
 bun install
 bun run lint            # TypeScript check
 bun run build           # Frontend Vite build (unchanged frontend)
-bun run test            # node:test suites (Part 5 + Part 6 + Part 6.2)
+bun run test            # node:test suites (Part 5 + Part 6 + Part 6.2 + Part 7)
+bun run supabase:check  # Read-only staging connectivity diagnostic (exits non-zero unless connected)
 ```
 
 Optional local database security tests (requires local Docker/Supabase CLI; never run against production):
