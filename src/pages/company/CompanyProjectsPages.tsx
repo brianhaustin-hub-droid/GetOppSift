@@ -1,0 +1,581 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, CheckCircle2, FolderKanban, Layers, PlusCircle } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { LinkButton } from '../../components/buttons/Button';
+import { CompanyShell } from '../../components/company/CompanyShell';
+import { StatusTag } from '../../components/contributor/StatusTag';
+import { EmptyState, LoadingState } from '../../components/feedback/FeedbackStates';
+import { usePlatformSession } from '../../hooks/usePlatformSession';
+import { useToast } from '../../hooks/useToast';
+import { platformApiFetch } from '../../services/platformApi';
+import { CompanyProject, CompanyTaskBatch } from '../../types/platformExtended';
+
+const PROJECT_WORKFLOW_STAGES = [
+  '1. Draft',
+  '2. Submitted for Review',
+  '3. Guidelines & Calibration',
+  '4. Onboarding Contributors',
+  '5. Active Production',
+  '6. First-Pass QA',
+  '7. Consensus / Escalation',
+  '8. Revision Cycle',
+  '9. Final Deliverable Export',
+  '10. Completed & Reconciled',
+];
+
+function stageIndexForProject(project: CompanyProject): number {
+  switch (project.status) {
+    case 'draft':
+      return 0;
+    case 'submitted':
+      return 1;
+    case 'under_review':
+      return 2;
+    case 'active':
+      return 4;
+    case 'paused':
+      return 5;
+    case 'completed':
+      return 9;
+    default:
+      return 0;
+  }
+}
+
+export function CompanyProjectsListPage() {
+  const { previewToken } = usePlatformSession();
+  const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState<CompanyProject[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      const res = await platformApiFetch<{ projects: CompanyProject[] }>(
+        '/api/v1/companies/projects',
+        { token: previewToken },
+      );
+      if (!cancelled) {
+        setProjects(res.data?.projects || []);
+        setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewToken]);
+
+  return (
+    <CompanyShell
+      title="Company Projects"
+      breadcrumbs={[{ label: 'Company', href: '/company/dashboard' }, { label: 'Projects' }]}
+      actions={
+        <LinkButton to="/company/projects/new" variant="primary" size="sm">
+          <PlusCircle className="w-4 h-4" />
+          New Project Studio
+        </LinkButton>
+      }
+    >
+      {loading ? (
+        <LoadingState label="Loading organization projects..." />
+      ) : projects.length === 0 ? (
+        <EmptyState
+          icon={<FolderKanban className="w-6 h-6" />}
+          title="No projects configured yet"
+          description="Use the 11-step Project Creation Studio to define AI evaluation workflows, quality sampling, and contributor eligibility."
+          action={
+            <LinkButton to="/company/projects/new" variant="primary" size="sm">
+              Launch Project Creation Studio
+            </LinkButton>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {projects.map((p) => (
+            <div
+              key={p.id}
+              className="rounded-2xl bg-white border border-[#ECECF5] p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            >
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-lg font-bold text-[#192448]">{p.title}</h2>
+                  <StatusTag label={p.status.replace(/_/g, ' ')} tone="lavender" />
+                </div>
+                <p className="text-sm text-[#737B91] max-w-2xl">{p.shortDescription}</p>
+                <div className="text-xs text-[#4C5570]">
+                  {p.workflowType} · {p.domains.join(', ')} · {p.qualityMode.replace(/_/g, ' ')} ({p.samplingPercentage}% sampling)
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <LinkButton to={`/company/workspace/${p.id}`} variant="secondary" size="sm">
+                  Workspace &amp; Stages
+                </LinkButton>
+                <LinkButton to={`/company/projects/${p.id}`} variant="primary" size="sm">
+                  Inspect Project
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </LinkButton>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </CompanyShell>
+  );
+}
+
+export function CompanyProjectDetailPage({
+  mode = 'detail',
+}: {
+  mode?: 'detail' | 'edit' | 'settings';
+}) {
+  const { projectId = '' } = useParams();
+  const { previewToken } = usePlatformSession();
+  const { pushToast } = useToast();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [project, setProject] = useState<CompanyProject | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editQualityMode, setEditQualityMode] =
+    useState<CompanyProject['qualityMode']>('double_review');
+  const [editSamplingPct, setEditSamplingPct] = useState(25);
+  const [editVisibility, setEditVisibility] =
+    useState<CompanyProject['visibility']>('public');
+  const [editStatus, setEditStatus] = useState<'draft' | 'submitted' | 'paused'>('draft');
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      const res = await platformApiFetch<{ projects: CompanyProject[] }>(
+        '/api/v1/companies/projects',
+        { token: previewToken },
+      );
+      if (!cancelled) {
+        const found = (res.data?.projects || []).find((p) => p.id === projectId) || null;
+        setProject(found);
+        if (found) {
+          setEditTitle(found.title);
+          setEditDesc(found.shortDescription);
+          setEditQualityMode(found.qualityMode);
+          setEditSamplingPct(found.samplingPercentage);
+          setEditVisibility(found.visibility);
+          setEditStatus(
+            found.status === 'submitted' || found.status === 'paused' ? found.status : 'draft',
+          );
+        }
+        setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewToken, projectId]);
+
+  const handleSaveProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project) return;
+    setSaving(true);
+    const res = await platformApiFetch<{ project: CompanyProject }>(
+      `/api/v1/companies/projects/${project.id}`,
+      {
+        method: 'PATCH',
+        token: previewToken,
+        body: {
+          title: editTitle,
+          shortDescription: editDesc,
+          qualityMode: editQualityMode,
+          samplingPercentage: Number(editSamplingPct),
+          visibility: editVisibility,
+          status: editStatus,
+        },
+      },
+    );
+    setSaving(false);
+    if (res.ok && res.data?.project) {
+      setProject(res.data.project);
+      pushToast({ tone: 'success', title: 'Project configuration saved' });
+    } else {
+      pushToast({
+        tone: 'error',
+        title: 'Unable to update project',
+        description: res.error?.message,
+      });
+    }
+  };
+
+  return (
+    <CompanyShell
+      title={
+        mode === 'edit'
+          ? 'Edit Project Specification'
+          : mode === 'settings'
+            ? 'Project Governance Settings'
+            : project?.title || 'Project Details'
+      }
+      breadcrumbs={[
+        { label: 'Company', href: '/company/dashboard' },
+        { label: 'Projects', href: '/company/projects' },
+        { label: project?.title || projectId },
+      ]}
+      actions={
+        project ? (
+          <div className="flex flex-wrap gap-2">
+            {mode === 'detail' && (
+              <LinkButton to={`/company/projects/${project.id}/edit`} variant="secondary" size="sm">
+                Edit Specification
+              </LinkButton>
+            )}
+            <LinkButton to={`/company/workspace/${project.id}`} variant="secondary" size="sm">
+              Open Project Workspace
+            </LinkButton>
+            <LinkButton to={`/company/quality/${project.id}`} variant="primary" size="sm">
+              QA Reviews
+            </LinkButton>
+          </div>
+        ) : undefined
+      }
+    >
+      {loading ? (
+        <LoadingState label="Loading project specification..." />
+      ) : !project ? (
+        <EmptyState
+          icon={<FolderKanban className="w-6 h-6" />}
+          title="Project not found"
+          description="The requested project was not found inside your organization workspace."
+        />
+      ) : (
+        <div className="space-y-6">
+          {(mode === 'edit' || mode === 'settings') && (
+            <form
+              onSubmit={handleSaveProject}
+              className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-[#192448]">
+                  {mode === 'settings' ? 'Governance & Quality Settings' : 'Update Project Details'}
+                </h2>
+                <StatusTag label={project.status.replace(/_/g, ' ')} tone="lavender" />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-[#4C5570] mb-1">
+                    Project Title
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-sm text-[#192448]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#4C5570] mb-1">
+                    Lifecycle Status
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) =>
+                      setEditStatus(e.target.value as 'draft' | 'submitted' | 'paused')
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-sm text-[#192448] bg-white"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="submitted">Submitted for Review</option>
+                    <option value="paused">Paused</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#4C5570] mb-1">
+                  Short Description &amp; Acceptance Criteria
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={10}
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-sm text-[#192448]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-[#4C5570] mb-1">
+                    Quality Review Mode
+                  </label>
+                  <select
+                    value={editQualityMode}
+                    onChange={(e) =>
+                      setEditQualityMode(e.target.value as CompanyProject['qualityMode'])
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-sm text-[#192448] bg-white"
+                  >
+                    <option value="single_review">Single Review</option>
+                    <option value="double_review">Double Review</option>
+                    <option value="consensus">Consensus Review</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#4C5570] mb-1">
+                    QA Sampling (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={100}
+                    value={editSamplingPct}
+                    onChange={(e) => setEditSamplingPct(Number(e.target.value) || 25)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-sm text-[#192448]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#4C5570] mb-1">
+                    Talent Visibility
+                  </label>
+                  <select
+                    value={editVisibility}
+                    onChange={(e) =>
+                      setEditVisibility(e.target.value as CompanyProject['visibility'])
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-sm text-[#192448] bg-white"
+                  >
+                    <option value="public">Public Eligible Contributors</option>
+                    <option value="qualified_pool">Qualified Pool</option>
+                    <option value="invite_only">Invite Only</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <LinkButton to={`/company/projects/${project.id}`} variant="secondary" size="sm">
+                  Back to Overview
+                </LinkButton>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-xl oppsift-primary-gradient text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {saving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-semibold text-[#3B63F5]">{project.workflowType}</span>
+                <h2 className="font-display text-xl font-bold text-[#192448]">{project.title}</h2>
+              </div>
+              <StatusTag label={project.status.replace(/_/g, ' ')} tone="lavender" />
+            </div>
+            <p className="text-sm text-[#4C5570] leading-relaxed">{project.shortDescription}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#ECECF5] text-xs">
+              <div>
+                <span className="text-[#737B91] block">Required Skills</span>
+                <span className="font-semibold text-[#192448]">
+                  {project.requiredSkills.join(', ') || 'None specified'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[#737B91] block">Quality Control Mode</span>
+                <span className="font-semibold text-[#192448]">
+                  {project.qualityMode.replace(/_/g, ' ')} ({project.samplingPercentage}%)
+                </span>
+              </div>
+              <div>
+                <span className="text-[#737B91] block">Compensation Model</span>
+                <span className="font-semibold text-[#192448]">
+                  {project.compensationModel.replace(/_/g, ' ')} · {project.currency}{' '}
+                  {project.rateAmount ?? 'TBD'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[#737B91] block">Calculated Cap</span>
+                <span className="font-semibold text-[#192448]">
+                  {project.calculatedBudgetCap !== null
+                    ? `${project.currency} ${project.calculatedBudgetCap.toLocaleString()}`
+                    : 'Not fixed'}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <h3 className="font-display text-base font-bold text-[#192448]">
+              Rubric Criteria &amp; Milestones
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              {project.rubricCriteria.map((c) => (
+                <StatusTag key={c} label={c} tone="info" />
+              ))}
+            </div>
+            <div className="space-y-2 pt-2">
+              {project.milestones.map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3.5 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <div className="font-semibold text-[#192448]">{m.title}</div>
+                    <div className="text-[#737B91]">{m.deliverableSummary} · Due {m.dueDate}</div>
+                  </div>
+                  <StatusTag label={m.status} tone="neutral" />
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </CompanyShell>
+  );
+}
+
+export function CompanyWorkspaceAndTasksPage({
+  view = 'workspace',
+}: {
+  view?: 'workspace' | 'tasks' | 'deliverables';
+}) {
+  const { projectId } = useParams();
+  const { previewToken } = usePlatformSession();
+  const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState<CompanyProject[]>([]);
+  const [batches, setBatches] = useState<CompanyTaskBatch[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      const [projRes, workRes] = await Promise.all([
+        platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', {
+          token: previewToken,
+        }),
+        platformApiFetch<{ batches: CompanyTaskBatch[] }>('/api/v1/companies/workspace', {
+          token: previewToken,
+        }),
+      ]);
+      if (!cancelled) {
+        setProjects(projRes.data?.projects || []);
+        setBatches(workRes.data?.batches || []);
+        setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewToken]);
+
+  const selectedProject = projectId
+    ? projects.find((p) => p.id === projectId) || projects[0] || null
+    : projects[0] || null;
+
+  const activeStageIdx = selectedProject ? stageIndexForProject(selectedProject) : 0;
+
+  return (
+    <CompanyShell
+      title={
+        view === 'deliverables'
+          ? 'Deliverables & Sign-Off'
+          : view === 'tasks'
+            ? 'Task Allocation & Batches'
+            : 'Project Workflow Workspace'
+      }
+      breadcrumbs={[
+        { label: 'Company', href: '/company/dashboard' },
+        { label: view === 'deliverables' ? 'Deliverables' : 'Workspace' },
+      ]}
+    >
+      {loading ? (
+        <LoadingState label="Loading project workflow workspace..." />
+      ) : !selectedProject ? (
+        <EmptyState
+          icon={<Layers className="w-6 h-6" />}
+          title="No active project workspace"
+          description="Create a project first to inspect workflow stages, task batches, and deliverable queues."
+          action={
+            <LinkButton to="/company/projects/new" variant="primary" size="sm">
+              Create Project
+            </LinkButton>
+          }
+        />
+      ) : (
+        <div className="space-y-6">
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold text-[#3B63F5]">
+                  10-Stage Operational Lifecycle
+                </span>
+                <h2 className="font-display text-lg font-bold text-[#192448]">
+                  {selectedProject.title}
+                </h2>
+              </div>
+              <StatusTag label={selectedProject.status.replace(/_/g, ' ')} tone="lavender" />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {PROJECT_WORKFLOW_STAGES.map((label, idx) => {
+                const reached = idx <= activeStageIdx;
+                return (
+                  <div
+                    key={label}
+                    className={`rounded-xl border p-3 text-xs space-y-1 ${
+                      reached
+                        ? 'bg-[#F0EBFF]/60 border-[#7143EC]/30 text-[#192448] font-semibold'
+                        : 'bg-[#F8F8FF] border-[#ECECF5] text-[#737B91]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span>{label}</span>
+                      {reached && <CheckCircle2 className="w-3.5 h-3.5 text-[#7143EC] shrink-0" />}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-[#192448]">
+                Task Batches &amp; Deliverable Progress
+              </h3>
+              <Link to="/company/quality" className="text-xs font-semibold text-[#3B63F5] hover:underline">
+                Review Deliverables in QA
+              </Link>
+            </div>
+            {batches.length === 0 ? (
+              <p className="text-sm text-[#737B91]">No task batches generated for this project yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {batches.map((b) => (
+                  <div
+                    key={b.id}
+                    className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="text-sm font-bold text-[#192448]">{b.title}</div>
+                      <div className="text-xs text-[#737B91]">
+                        {b.completedItems} completed · {b.inReviewItems} in QA · {b.totalItems} total items
+                      </div>
+                    </div>
+                    <StatusTag label={b.status.replace(/_/g, ' ')} tone="info" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </CompanyShell>
+  );
+}

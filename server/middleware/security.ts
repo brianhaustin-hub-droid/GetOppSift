@@ -1,0 +1,159 @@
+import crypto from 'node:crypto';
+import type { NextFunction, Request, Response } from 'express';
+
+export const IS_PROD = process.env.NODE_ENV === 'production';
+
+export interface RequestWithContext extends Request {
+  requestId?: string;
+}
+
+export function requestContextMiddleware(
+  req: RequestWithContext,
+  res: Response,
+  next: NextFunction,
+) {
+  const incomingId =
+    typeof req.headers['x-request-id'] === 'string' &&
+    /^[a-zA-Z0-9_-]{8,64}$/.test(req.headers['x-request-id'])
+      ? req.headers['x-request-id']
+      : `req_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+  req.requestId = incomingId;
+  res.setHeader('X-Request-Id', incomingId);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  const start = Date.now();
+  res.on('finish', () => {
+    if (req.path.startsWith('/api')) {
+      const durationMs = Date.now() - start;
+      // Log safe structural metadata without secrets or authorization headers
+      console.log(
+        JSON.stringify({
+          level: 'info',
+          requestId: incomingId,
+          method: req.method,
+          path: req.path,
+          status: res.statusCode,
+          durationMs,
+        }),
+      );
+    }
+  });
+
+  next();
+}
+
+export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunction) {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  const allowedOrigins = new Set<string>();
+
+  if (process.env.APP_URL) {
+    try {
+      allowedOrigins.add(new URL(process.env.APP_URL).origin);
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  if (!IS_PROD) {
+    allowedOrigins.add('http://localhost:3000');
+    allowedOrigins.add('http://127.0.0.1:3000');
+    allowedOrigins.add('http://0.0.0.0:3000');
+  }
+
+  if (origin && allowedOrigins.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Request-Id, Idempotency-Key',
+    );
+  }
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+}
+
+interface RateBucket {
+  count: number;
+  resetAt: number;
+}
+
+const rateBuckets = new Map<string, RateBucket>();
+
+export function createRateLimiter(options: {
+  windowMs: number;
+  maxRequests: number;
+  keyPrefix: string;
+}) {
+  return (req: RequestWithContext, res: Response, next: NextFunction) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${options.keyPrefix}:${ip}`;
+    const now = Date.now();
+    const bucket = rateBuckets.get(key);
+
+    if (!bucket || now > bucket.resetAt) {
+      rateBuckets.set(key, { count: 1, resetAt: now + options.windowMs });
+      next();
+      return;
+    }
+
+    if (bucket.count >= options.maxRequests) {
+      res.status(429).json({
+        ok: false,
+        requestId: req.requestId,
+        error: {
+          code: 'rate_limit_exceeded',
+          message: 'Too many requests. Please wait briefly before retrying.',
+        },
+      });
+      return;
+    }
+
+    bucket.count += 1;
+    next();
+  };
+}
+
+export function requireNonProductionPreview(
+  req: RequestWithContext,
+  res: Response,
+  next: NextFunction,
+) {
+  if (IS_PROD) {
+    res.status(404).json({
+      ok: false,
+      requestId: req.requestId,
+      error: {
+        code: 'not_found',
+        message: 'Preview endpoints are disabled in production builds.',
+      },
+    });
+    return;
+  }
+  next();
+}
+
+export function apiErrorHandler(
+  err: unknown,
+  req: RequestWithContext,
+  res: Response,
+  _next: NextFunction,
+) {
+  const message =
+    err instanceof Error && !IS_PROD
+      ? err.message
+      : 'An unexpected server error occurred.';
+  res.status(500).json({
+    ok: false,
+    requestId: req.requestId,
+    error: {
+      code: 'internal_error',
+      message,
+    },
+  });
+}

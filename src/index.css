@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light only;
+  --oppsift-ink: #192448;
+  --oppsift-blue: #3B63F5;
+  --oppsift-violet: #7143EC;
+  --oppsift-purple: #A64EDB;
+  --oppsift-bg: #FFFFFF;
+  --oppsift-surface: #F8F8FF;
+  --oppsift-border: #ECECF5;
+  --oppsift-muted: #737B91;
+  --oppsift-lavender: #F0EBFF;
+}
+
+@layer base {
+  html {
+    font-family: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--oppsift-ink);
+    background-color: var(--oppsift-bg);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, h5, h6, .font-display {
+    font-family: "Plus Jakarta Sans", "DM Sans", system-ui, sans-serif;
+    letter-spacing: -0.025em;
+  }
+
+  .font-mono-data {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Selective gradient headline span matching OppSift visual identity */
+.oppsift-gradient-text {
+  background: linear-gradient(115deg, #3B63F5 0%, #7143EC 52%, #A64EDB 82%, #EC4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.oppsift-primary-gradient {
+  background: linear-gradient(135deg, #3B63F5 0%, #7143EC 65%, #A64EDB 100%);
+}
+
+.oppsift-primary-gradient:hover {
+  background: linear-gradient(135deg, #3156E4 0%, #6235DB 65%, #9540CB 100%);
+}
+
+/* Subtle ambient light-theme backdrop */
+.oppsift-ambient-hero {
+  background:
+    radial-gradient(ellipse 55% 45% at 15% 15%, rgba(64, 85, 245, 0.08) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 50% at 85% 20%, rgba(113, 60, 235, 0.09) 0%, transparent 70%),
+    radial-gradient(ellipse 45% 40% at 70% 85%, rgba(236, 72, 153, 0.06) 0%, transparent 75%),
+    #FFFFFF;
+}
+
+.oppsift-ambient-band {
+  background:
+    radial-gradient(ellipse 60% 60% at 20% 50%, rgba(240, 235, 255, 0.75) 0%, transparent 75%),
+    radial-gradient(ellipse 50% 60% at 85% 50%, rgba(236, 72, 153, 0.05) 0%, transparent 70%),
+    #F8F8FF;
+}
+
+/* Continuous left-to-right marquee */
+@keyframes oppsift-marquee-ltr {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+.oppsift-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: oppsift-marquee-ltr 34s linear infinite;
+}
+
+.oppsift-marquee-wrapper:hover .oppsift-marquee-track,
+.oppsift-marquee-wrapper:focus-within .oppsift-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .oppsift-marquee-track {
+    animation: none;
+    transform: none;
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: center;
+  }
+  .oppsift-marquee-duplicate {
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #192448 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
