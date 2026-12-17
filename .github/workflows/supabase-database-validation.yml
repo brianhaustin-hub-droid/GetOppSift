@@ -71,7 +71,7 @@ jobs:
           node - <<'NODE'
           const fs = require('fs');
           const text = fs.existsSync('/tmp/dbstart.log') ? fs.readFileSync('/tmp/dbstart.log', 'utf8') : 'no startup log';
-          const excerpt = text.slice(-7000).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+          const excerpt = text.slice(-2000).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
           console.log(`::error title=Supabase database start failure::${excerpt}`);
           NODE
 
