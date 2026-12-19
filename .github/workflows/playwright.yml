@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: playwright-e2e-${{ github.ref }}
@@ -43,10 +44,28 @@ jobs:
 
       - name: Run Playwright demo-mode tests
         id: e2e
-        run: bun run test:e2e
+        run: |
+          set -o pipefail
+          bun run test:e2e 2>&1 | tee /tmp/playwright.log
         env:
           CI: 'true'
           NODE_ENV: development
+
+      - name: Open issue with failure log
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const log = fs.readFileSync('/tmp/playwright.log', 'utf8').slice(-12000);
+            const body = '````\n' + log + '\n````';
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: 'Playwright E2E failure (debug)',
+              body,
+            });
 
       - name: Upload Playwright HTML report
         if: always()
