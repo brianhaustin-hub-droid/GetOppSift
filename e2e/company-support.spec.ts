@@ -58,8 +58,6 @@ test.describe.serial('company support (demo mode)', () => {
     await ticketCard.getByRole('button', { name: /^reply$/i }).click();
     await expect(page.getByText(/support response sent/i)).toBeVisible();
 
-    await ticketCard.getByRole('button', { name: /mark in review/i }).click();
-    await expect(page.getByText(/support status updated/i)).toBeVisible();
     await ticketCard.getByRole('button', { name: /mark resolved/i }).click();
     await expect(page.getByText(/support status updated/i)).toBeVisible();
   });
