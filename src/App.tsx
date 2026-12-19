@@ -110,6 +110,7 @@ import {
   AdminCustomerDiscoveryPage,
 } from './pages/admin/AdminDiscoveryAndCrmPages';
 import { AdminCommercialPages } from './pages/admin/AdminCommercialPricingPages';
+import { AdminContactSubmissionsPage } from './pages/admin/AdminContactSubmissionsPage';
 import {
   AdminDemoStudioPage,
   AdminEnterpriseReadinessPage,
@@ -1211,6 +1212,15 @@ export default function App() {
                   element={
                     <AdminRouteGuard>
                       <AdminCommercialPages tab="quotation_detail" />
+                    </AdminRouteGuard>
+                  }
+                />
+
+                <Route
+                  path="/admin/contact-submissions"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminContactSubmissionsPage />
                     </AdminRouteGuard>
                   }
                 />

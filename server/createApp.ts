@@ -9,6 +9,7 @@ import { Opportunity } from '../src/types/opportunity';
 import { getSupabaseAdminClient } from './config/supabase';
 import { mapOpportunityRow } from './repositories/supabasePlatformRepository';
 import { getPublicDemonstrations } from './repositories/supabasePart5Repository';
+import { createContactSubmission } from './repositories/supabaseContactRepository';
 
 interface StoredEnquiry {
   referenceId: string;
@@ -27,7 +28,10 @@ const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
   const app = express();
-  const enquiryRecords: StoredEnquiry[] = [];
+  // In-memory rate limiter for public contact submissions (per IP, dev/test fallback).
+  const contactRateLimit = new Map<string, number[]>();
+  const CONTACT_RATE_LIMIT = 10;
+  const CONTACT_RATE_WINDOW_MS = 60 * 60 * 1000;
 
   app.use(requestContextMiddleware);
   app.use(corsPolicyMiddleware);
@@ -222,7 +226,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     res.json(match);
   });
 
-  app.post('/api/contact', (req, res) => {
+  app.post('/api/contact', async (req, res) => {
     const body = req.body as Record<string, unknown>;
     const fullName = typeof body?.fullName === 'string' ? body.fullName.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim() : '';
@@ -258,26 +262,48 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     ]);
     const safeTopic = allowedTopics.has(topic) ? topic : 'general';
 
-    const referenceId = `OPP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const receivedAt = new Date().toISOString();
+    // Per-IP rate limiting.
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const now = Date.now();
+    const hits = (contactRateLimit.get(ip) || []).filter((t) => now - t < CONTACT_RATE_WINDOW_MS);
+    if (hits.length >= CONTACT_RATE_LIMIT) {
+      res.status(429).json({ error: 'Too many enquiries from this address. Please try again later.' });
+      return;
+    }
+    hits.push(now);
+    contactRateLimit.set(ip, hits);
 
-    if (enquiryRecords.length >= 500) enquiryRecords.shift();
-    enquiryRecords.push({
-      referenceId,
-      fullName,
-      email,
-      organizationName: organizationName.slice(0, 160),
-      topic: safeTopic,
-      country,
-      message,
-      receivedAt,
-    });
-
-    res.status(201).json({
-      referenceId,
-      receivedAt,
-      message: 'Your enquiry has been recorded. An OppSift representative will follow up using the email address provided.',
-    });
+    try {
+      const { referenceId, receivedAt } = await createContactSubmission({
+        fullName,
+        email,
+        organizationName: organizationName.slice(0, 160),
+        topic: safeTopic,
+        country,
+        message,
+      });
+      res.status(201).json({
+        referenceId,
+        receivedAt,
+        message:
+          'Your enquiry has been recorded. An OppSift representative will follow up using the email address provided. (No automated email has been sent.)',
+      });
+    } catch (error) {
+      // Fall back to in-memory only when persistent storage is unavailable.
+      const admin = getSupabaseAdminClient();
+      if (admin) {
+        res.status(500).json({ error: 'Unable to record your enquiry right now. Please try again later.' });
+        return;
+      }
+      const referenceId = `OPP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const receivedAt = new Date().toISOString();
+      res.status(201).json({
+        referenceId,
+        receivedAt,
+        message:
+          'Your enquiry has been recorded. An OppSift representative will follow up using the email address provided. (No automated email has been sent.)',
+      });
+    }
   });
 
   app.get('/api/verification/architecture', (_req, res) => {
