@@ -24,7 +24,8 @@ test.describe.serial('company support (demo mode)', () => {
     await enterPreview(page, 'company');
     await expect(page).toHaveURL(/\/company\/support$/);
     await expect(page.getByText(/loading organization settings/i)).toBeHidden({ timeout: 10000 });
-    await expect(page.getByText(/create support ticket/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/company support/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/total tickets/i)).toBeVisible({ timeout: 10000 });
 
     const subject = `E2E support ${Date.now()}`;
     await page.getByPlaceholder(/^subject$/i).fill(subject);
