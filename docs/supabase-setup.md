@@ -418,18 +418,6 @@ After the server secrets were saved, the preflight ran again. The remote project
 
 Next step: add `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` as Freebuff project secrets. Then re-run the Chunk 2 preflight, run the read-only migration-history inspection, preview with `supabase db push --dry-run`, apply only the four migrations, and complete remote verification.
 
-### Chunk 2 dry-run gate (2026-12-19) — STOPPED ON PRODUCTION TARGET
-
-After `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` were saved, the pinned Supabase CLI `3.7.0` ran read-only checks and a dry-run. **No migration was applied.**
-
-- `supabase migration list --remote yelrofltqtqopilosxqt` succeeded. Remote migration history is empty, so all four local migrations are pending.
-- `supabase db push --dry-run` would push the four expected migrations, in order, with no seed and no extra options. Its target line reported: `project GetOppSift (yelrofltqtqopilosxqt) · production`.
-- Read-only Supabase Management API checks: the account has exactly one project (`GetOppSift`, ref `yelrofltqtqopilosxqt`, `ACTIVE_HEALTHY`, `eu-west-1`) and no branches. No separate staging project exists.
-- Staging project identification failed: the only reachable project is labelled production. The safety rule says to stop when the target is not positively identified as staging. The deployment stopped before any database write.
-- Still missing (frontend build only): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`.
-
-Before Chunk 2 can continue, the owner must either create a separate staging Supabase project and save staging credentials for it, or explicitly approve this project as the intended staging target under its own risk decision. Do not point staging commands at a production project by default.
-
 ### Staging vs production
 
 Staging is a separate Supabase project used for migration, schema and security verification before production. Chunk 2 applies no seed data and no real accounts to staging. Production deployment is a separate approved task and must use production-specific credentials, its own verified project reference and its own preflight checks. Never point staging commands at production or production commands at staging.
