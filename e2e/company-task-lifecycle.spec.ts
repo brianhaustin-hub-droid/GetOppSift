@@ -113,10 +113,11 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
 
     const card = page.locator('div.rounded-xl').filter({ hasText: title }).first();
     await card.getByRole('button', { name: /edit/i }).click();
-    const titleInput = card.locator('input').first();
+    const editCard = page.locator('div.rounded-xl').filter({ has: page.getByRole('button', { name: /save/i }) }).first();
+    const titleInput = editCard.locator('input').first();
     const updatedTitle = `${title} Updated`;
     await titleInput.fill(updatedTitle);
-    await card.getByRole('button', { name: /save/i }).click();
+    await editCard.getByRole('button', { name: /save/i }).click();
 
     await expect(page.getByText(updatedTitle)).toBeVisible();
   });

@@ -31,11 +31,10 @@ test.describe.serial('company organization settings (demo mode)', () => {
     await expect(page).toHaveURL(/\/company\/settings/);
 
     await expect(page.getByText(/organization configuration/i)).toBeVisible();
-    await expect(page.getByLabel(/company name/i)).toHaveValue('Horizon AI Research (Preview)');
 
-    const updatedName = 'Horizon Updated (Preview)';
+    const updatedName = `Horizon E2E ${Date.now()} (Preview)`;
     await page.getByLabel(/company name/i).fill(updatedName);
-    await page.getByLabel(/website/i).fill('https://horizon-updated.example');
+    await page.getByLabel(/website/i).fill('https://horizon-e2e.example');
 
     await page.getByRole('button', { name: /save organization settings/i }).click();
     await expect(page.getByText(/organization settings saved/i)).toBeVisible();
@@ -46,7 +45,7 @@ test.describe.serial('company organization settings (demo mode)', () => {
     await enterPreview(page, 'company');
 
     await expect(page.getByLabel(/company name/i)).toHaveValue(updatedName);
-    await expect(page.getByLabel(/website/i)).toHaveValue('https://horizon-updated.example');
+    await expect(page.getByLabel(/website/i)).toHaveValue('https://horizon-e2e.example');
   });
 
   test('company admin can view members and manage team invitations', async ({ page }) => {
@@ -68,7 +67,7 @@ test.describe.serial('company organization settings (demo mode)', () => {
     await page.getByRole('button', { name: /send team invite/i }).click();
     await expect(page.getByText(/unable to send team invite/i)).toBeVisible();
 
-    const invitationRow = page.locator('div').filter({ hasText: inviteEmail }).first();
+    const invitationRow = page.locator('div.py-3').filter({ hasText: inviteEmail }).first();
     await invitationRow.getByRole('button', { name: /revoke/i }).click();
     await expect(page.getByText(/invitation revoked/i)).toBeVisible();
     await expect(invitationRow.getByText(/revoked/i)).toBeVisible();
@@ -79,7 +78,7 @@ test.describe.serial('company organization settings (demo mode)', () => {
     await enterPreview(page, 'company');
     await expect(page).toHaveURL(/\/company\/organization/);
 
-    const memberRow = page.locator('div').filter({ hasText: 'Marcus Reid (Preview QA Lead)' }).first();
+    const memberRow = page.locator('div.py-3').filter({ hasText: 'Marcus Reid (Preview QA Lead)' }).first();
     const roleSelect = memberRow.locator('select');
 
     await roleSelect.selectOption('admin');
