@@ -240,6 +240,9 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
     return createProductionBoundaryAdapter();
   }
 
+  let submissions: TaskSubmission[] = [];
+  let timeSessions: TimeSession[] = [];
+
   let profile: ContributorProfile = {
     uid: 'dev-preview-contributor',
     legalName: 'Preview Contributor',
@@ -644,8 +647,6 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
     },
   };
 
-  let submissions: TaskSubmission[] = [];
-  let timeSessions: TimeSession[] = [];
   const earningsLedger: EarningEntry[] = [];
   const payouts: PayoutRecord[] = [];
   let notifications: NotificationItem[] = [
@@ -857,8 +858,8 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
         return ok(updated);
       },
     },
-    submissions: {
-      listSubmissions: async () => ok([...submissions]),
+      submissions: {
+        listSubmissions: async () => ok([...submissions]),
       saveTaskDraft: async (taskId, responsePayload) => {
         const task = practiceTasks.find((t) => t.id === taskId);
         const existing = submissions.find((s) => s.taskId === taskId);

@@ -53,7 +53,7 @@ test.describe.serial('company organization settings (demo mode)', () => {
     await enterPreview(page, 'company');
     await expect(page).toHaveURL(/\/company\/organization/);
 
-    await expect(page.getByText('Claire Bennett (Preview)')).toBeVisible();
+    await expect(page.getByText('Claire Bennett (Preview)').first()).toBeVisible();
     await expect(page.getByText('Marcus Reid (Preview QA Lead)')).toBeVisible();
 
     const inviteEmail = `invite-${Date.now()}@example.com`;
