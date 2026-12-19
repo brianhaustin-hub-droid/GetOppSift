@@ -1,8 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { IS_PROD, isPreviewAuthEnabled } from '../env';
 
-export { IS_PROD };
+export const IS_PROD = process.env.NODE_ENV === 'production';
 
 export interface RequestWithContext extends Request {
   requestId?: string;
@@ -68,7 +67,7 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Request-Id, Idempotency-Key, X-OppSift-Organization-Id',
+      'Content-Type, Authorization, X-Request-Id, Idempotency-Key',
     );
   }
 
@@ -125,13 +124,13 @@ export function requireNonProductionPreview(
   res: Response,
   next: NextFunction,
 ) {
-  if (!isPreviewAuthEnabled()) {
+  if (IS_PROD) {
     res.status(404).json({
       ok: false,
       requestId: req.requestId,
       error: {
         code: 'not_found',
-        message: 'Preview endpoints are disabled in this environment.',
+        message: 'Preview endpoints are disabled in production builds.',
       },
     });
     return;

@@ -1,14 +1,9 @@
 import type { NextFunction, Response } from 'express';
-import {
-  verifySessionToken,
-  type AuthenticatedRequest,
-  type VerifiedSessionClaims,
-} from './auth';
+import { verifySessionToken, type AuthenticatedRequest } from './auth';
 import {
   resolveSupabaseIdentity,
   verifySupabaseAccessToken,
 } from '../services/supabase/supabaseAuthService';
-import { selectOrganizationContext } from '../services/supabase/membershipContext';
 
 function isPreviewTokenFormat(token: string): boolean {
   const parts = token.split('.');
@@ -122,37 +117,7 @@ export async function attachAuth(
       return;
     }
 
-    const membershipHeader = req.headers['x-oppsift-organization-id'];
-    let selectedClaims: Omit<VerifiedSessionClaims, 'exp' | 'authSource'> = {
-      ...identity.claims,
-    };
-
-    if (membershipHeader !== undefined) {
-      const requestedOrganizationId = Array.isArray(membershipHeader)
-        ? ''
-        : membershipHeader;
-      const selection = selectOrganizationContext(
-        identity.claims.organizationMemberships || [],
-        requestedOrganizationId,
-      );
-      if (!selection.ok || !selection.membership) {
-        req.authFailure = {
-          status: 403,
-          code: 'organization_membership_forbidden',
-          message: 'You are not an active member of the requested organization.',
-        };
-        next();
-        return;
-      }
-      selectedClaims = {
-        ...selectedClaims,
-        organizationId: selection.membership.organizationId,
-        organizationName: selection.membership.organizationName,
-        teamRole: selection.membership.teamRole,
-      };
-    }
-
-    req.auth = { ...selectedClaims, exp: 0, authSource: 'supabase' };
+    req.auth = { ...identity.claims, exp: 0, authSource: 'supabase' };
     next();
   } catch {
     req.authFailure = {

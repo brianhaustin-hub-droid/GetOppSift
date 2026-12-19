@@ -308,9 +308,6 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         organizationId: req.auth!.organizationId,
         organizationName: req.auth!.organizationName,
         teamRole: req.auth!.teamRole,
-        ...(req.auth!.organizationMemberships
-          ? { organizationMemberships: req.auth!.organizationMemberships }
-          : {}),
         isPreviewAccount: req.auth!.isPreviewAccount,
       },
     });

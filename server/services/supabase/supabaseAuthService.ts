@@ -77,17 +77,9 @@ function toClaims(
     displayName: profile.displayName,
     role: resolveAccountRole(profile),
     countryCode: profile.countryCode,
-    organizationId: profile.accountType === 'company' ? profile.organizationId : undefined,
-    organizationName: profile.accountType === 'company' ? profile.organizationName : undefined,
+    organizationId: profile.organizationId,
+    organizationName: profile.organizationName,
     teamRole: profile.accountType === 'company' ? profile.teamRole : undefined,
-    organizationMemberships:
-      profile.organizationMemberships.length > 0
-        ? profile.organizationMemberships.map((membership) => ({
-            organizationId: membership.organizationId,
-            organizationName: membership.organizationName,
-            teamRole: membership.teamRole,
-          }))
-        : undefined,
     isPreviewAccount: false,
   };
 }

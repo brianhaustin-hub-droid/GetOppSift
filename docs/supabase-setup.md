@@ -2,9 +2,7 @@
 
 This document explains the Supabase PostgreSQL and Supabase Auth foundation added to the OppSift backend.
 
-The existing OppSift React/Vite frontend was not modified in Part 6 or Part 6.2. Express remains the principal business API. The browser never receives the Supabase secret key.
-
-Part 6.2 security hardening is applied in `supabase/migrations/202612170003_security_hardening.sql`. See `docs/supabase-security-hardening.md` for the security design, trigger rationale, views, retention rules and SQL tests.
+The existing OppSift React/Vite frontend was not modified in Part 6. Express remains the principal business API. The browser never receives the Supabase secret key.
 
 ---
 
@@ -110,8 +108,6 @@ Existing frontend public variables (not used by the server):
 
 Never put `SUPABASE_SECRET_KEY` in a `VITE_` variable. Never commit real values. `.env.example` contains placeholders only.
 
-Existing frontend risk (not modified in this phase): the unchanged admin Supabase screen can save a user-entered key in browser `localStorage` and does not block a secret key from being pasted. Record this for a separate approved frontend security task.
-
 ## 8. Local development configuration
 
 1. Copy `.env.example` to `.env`.
@@ -124,15 +120,14 @@ bun install
 bun run dev
 ```
 
-`bun run dev` sets `NODE_ENV=development` and starts the existing Express server with Vite middleware on port 3000. Preview login (`/api/v1/auth/preview/login`) works only in an explicit non-production preview environment (`NODE_ENV=development`, `NODE_ENV=test`, or `OPPSIFT_ENABLE_DEV_PREVIEW=true` outside production). Production mode always disables preview auth. A placeholder or weak `SESSION_SIGNING_SECRET` disables preview auth; leave it empty to use an ephemeral random per-boot key.
+`bun run dev` starts the existing Express server with Vite middleware on port 3000. Preview login (`/api/v1/auth/preview/login`) works only when `NODE_ENV` is not `production`.
 
 ## 9. Apply database migrations
 
 Migrations are version-controlled in `supabase/migrations/`:
 
 1. `202612170001_initial_schema.sql` — foundational tables, constraints, indexes, `updated_at` triggers, and the `auth.users` provisioning trigger.
-2. `202612170002_rls_policies.sql` — Row Level Security on every table, authorization helper functions, initial guard triggers, and anonymous-access revocation.
-3. `202612170003_security_hardening.sql` — corrected RLS writes, safe public views, hardened `SECURITY DEFINER`/`SECURITY INVOKER` triggers, retention constraints, consistency constraints, audit-log append-only protection, and explicit grants.
+2. `202612170002_rls_policies.sql` — Row Level Security on every table, authorization helper functions, self-escalation guard triggers, and anonymous-access revocation.
 
 Apply them with the Supabase CLI (recommended):
 
@@ -157,7 +152,7 @@ Verify:
 supabase migration list
 ```
 
-Do not run destructive migrations against a remote project without explicit approval. The migrations in this repository create or replace objects and replace some constraints; they do not drop tables or delete application data. Migration 003 adds restrictive foreign keys that prevent deleting protected financial and business history.
+Do not run destructive migrations against a remote project without explicit approval. The migrations in this repository only create or replace objects; they do not drop application data.
 
 ## 10. How to test Supabase Auth
 
@@ -206,24 +201,20 @@ Every application table has `ENABLE ROW LEVEL SECURITY`. Policies use these help
 
 Main guarantees:
 
-- **Contributors** read only their own private profiles, skills, verification records, assessments, submissions, time sessions, earnings, payouts, notifications and support tickets. Public portfolio data is readable only through the restricted `public_contributor_profiles` view, which excludes legal names, onboarding state, consent records, counters and internal flags. Private rows are not readable by other contributors.
+- **Contributors** read only their own private profiles, skills, verification records, assessments, submissions, time sessions, earnings, payouts, notifications and support tickets. Public portfolio rows are readable by authenticated users; private rows are not.
 - **Companies** read only their own organization, members, invitations, projects, datasets, tasks, submissions, QA reviews and invoices (invoices require `owner`, `admin` or `billing_manager`).
 - **Administrators** read only what policies explicitly allow (`is_admin()`), and only when a trusted `user_roles` row exists.
-- **No self-promotion:** `user_roles` and `organization_members` have read-only policies; writes require the server secret key. `SECURITY INVOKER` guard triggers block client INSERT and UPDATE changes to privileged `app_users` columns and server-owned `contributor_profiles` fields such as `verified_badges` and counters.
-- **Browser writes are minimal:** direct client INSERT/UPDATE policies for assessment attempts/results, task assignments, task submissions and time sessions were removed. These workflows are server-controlled until persistent repositories are connected. Notification recipients may update only the `read` column. Support tickets and disputes can be created in safe initial states only; status changes are server-controlled.
+- **No self-promotion:** `user_roles` and `organization_members` have read-only policies; writes require the server secret key. A guard trigger blocks client updates to privileged `app_users` columns and server-owned `verified_badges`.
 - **Financial records** (`earnings`, `payouts`, `invoices`) are restricted to the owner, authorized billing roles, or administrators.
 - **Part 5 commercial/CRM/investor tables** are administrator-read only.
 - **No self-approval:** `qa_reviews` has a database constraint preventing `reviewer_id = contributor_id`.
-- **Anonymous access** to application tables and functions is revoked. Public pages continue to use the Express API.
-- **Audit logs** are append-only for application roles; `service_role` can select and insert only, and triggers block update, delete and truncate.
-- **Financial/business retention:** restrictive foreign keys prevent cascading deletion of earnings, payouts, time sessions, submissions, QA reviews, deliverables, invoices, projects, organizations, assessment records and verification records while history exists.
+- **Anonymous access** to application tables is revoked (`revoke all ... from anon`). Public pages continue to use the Express API.
 
 The secret key bypasses RLS. Express enforces authorization (role, organization and tenant checks) before any secret-key operation. RLS is not the protection layer for secret-key calls.
 
 ### Testing RLS
 
-- Always-run tests check static coverage: every table enables RLS and has at least one policy, privilege tables have no client write policies, and migration 003 contains the hardening controls. `tests/supabase-security-hardening.test.ts` also checks configuration, user-scoped client headers, membership selection and production preview fail-closed behavior.
-- `supabase/tests/security_hardening_test.sql` contains the full synthetic-identity SQL suite for the 16 Part 6.2 attack scenarios (Contributor A/B, Company A/B, administrator). Run it against a local Supabase/PostgreSQL database with `psql -v ON_ERROR_STOP=1 -f supabase/tests/security_hardening_test.sql`. It rolls back all synthetic data. If local PostgreSQL/Docker/Supabase CLI is unavailable, report these tests as blocked, not passed.
+- Always-run tests check static coverage: every table enables RLS and has at least one policy, and privilege tables have no client write policies.
 - `tests/supabase-rls.runtime.test.ts` runs read-only anonymous-access checks against a configured project. Without credentials these tests are skipped and reported as blocked.
 - Cross-user, cross-organization, contributor, company and administrator authorization checks against the Express API run in `tests/part5-e2e.test.ts` and `tests/supabase-foundation.test.ts`.
 
@@ -256,13 +247,7 @@ Existing interfaces remain in place and mark these as unconfigured.
 bun install
 bun run lint            # TypeScript check
 bun run build           # Frontend Vite build (unchanged frontend)
-bun run test            # node:test suites (Part 5 + Part 6 + Part 6.2)
-```
-
-Optional local database security tests (requires local PostgreSQL/Supabase; never run against production):
-
-```bash
-psql -v ON_ERROR_STOP=1 -f supabase/tests/security_hardening_test.sql
+bun run test            # node:test suites (Part 5 + Part 6)
 ```
 
 To start the server and check health:

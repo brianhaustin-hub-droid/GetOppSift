@@ -1,12 +1,6 @@
 import type { CompanyTeamRole, PlatformAccountRole } from '../../src/types/platformExtended';
 import { getSupabaseAdminClient } from '../config/supabase';
 
-export interface TrustedOrganizationMembership {
-  organizationId: string;
-  organizationName?: string;
-  teamRole: CompanyTeamRole;
-}
-
 export interface TrustedIdentityProfile {
   userId: string;
   email: string;
@@ -16,7 +10,6 @@ export interface TrustedIdentityProfile {
   organizationId?: string;
   organizationName?: string;
   teamRole?: CompanyTeamRole;
-  organizationMemberships: TrustedOrganizationMembership[];
   roles: string[];
   isPreviewAccount: boolean;
   isSynthetic: boolean;
@@ -44,7 +37,6 @@ interface MembershipRow {
   organization_id: string;
   role: string;
   status: string;
-  joined_at: string | null;
   organizations: { name: string | null } | { name: string | null }[] | null;
 }
 
@@ -87,34 +79,23 @@ export async function loadTrustedIdentity(
       return { ok: false, code: 'identity_lookup_failed' };
     }
 
-    // Load every active membership in a deterministic order. Never pick the
-    // first database row as an implicit active organization.
     const { data: membershipRows, error: membershipError } = await admin
       .from('organization_members')
-      .select('organization_id,role,status,joined_at,organizations(name)')
+      .select('organization_id,role,status,organizations(name)')
       .eq('user_id', authUserId)
       .eq('status', 'active')
-      .order('joined_at', { ascending: true })
-      .order('organization_id', { ascending: true })
+      .limit(1)
       .returns<MembershipRow[]>();
 
     if (membershipError) {
       return { ok: false, code: 'identity_lookup_failed' };
     }
 
-    const memberships: TrustedOrganizationMembership[] = (membershipRows || []).map((row) => {
-      const joinedOrg = row.organizations;
-      const organizationName = Array.isArray(joinedOrg)
-        ? joinedOrg[0]?.name || undefined
-        : joinedOrg?.name || undefined;
-      return {
-        organizationId: row.organization_id,
-        organizationName,
-        teamRole: row.role as CompanyTeamRole,
-      };
-    });
-
-    const singleMembership = memberships.length === 1 ? memberships[0] : undefined;
+    const membership = membershipRows && membershipRows.length > 0 ? membershipRows[0] : null;
+    const joinedOrg = membership?.organizations;
+    const organizationName = Array.isArray(joinedOrg)
+      ? joinedOrg[0]?.name || undefined
+      : joinedOrg?.name || undefined;
 
     return {
       ok: true,
@@ -124,12 +105,9 @@ export async function loadTrustedIdentity(
         displayName: userRow.display_name || 'OppSift Member',
         accountType: userRow.account_type === 'company' ? 'company' : 'contributor',
         countryCode: userRow.country_code || '',
-        // A single membership is unambiguous. Multiple memberships require an
-        // explicit organization selection validated against this list.
-        organizationId: singleMembership?.organizationId,
-        organizationName: singleMembership?.organizationName,
-        teamRole: singleMembership?.teamRole,
-        organizationMemberships: memberships,
+        organizationId: membership?.organization_id,
+        organizationName,
+        teamRole: membership?.role as CompanyTeamRole | undefined,
         roles: (roleRows || []).map((r) => r.role),
         isPreviewAccount: Boolean(userRow.is_preview_account),
         isSynthetic: Boolean(userRow.is_synthetic),
