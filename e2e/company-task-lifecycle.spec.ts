@@ -61,7 +61,7 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
 
     const card = page.locator('div.rounded-xl').filter({ hasText: title }).first();
     await card.getByRole('button', { name: /publish/i }).click();
-    await expect(card.getByText(/published/i)).toBeVisible();
+    await expect(card.getByText(/^published$/i)).toBeVisible();
 
     await card.getByRole('button', { name: /assign contributor/i }).click();
     await card.getByRole('button', { name: /search/i }).click();
@@ -94,10 +94,10 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
 
     await expect(page.getByText(/evaluate http idempotency model responses/i)).toBeVisible();
     const card = page
-      .locator('div')
+      .locator('div.rounded-2xl')
       .filter({ hasText: /evaluate http idempotency model responses/i })
       .first();
     await card.getByRole('button', { name: /approve deliverable/i }).click();
-    await expect(card.getByText(/approved/i)).toBeVisible();
+    await expect(card.getByText(/^approved$/i)).toBeVisible();
   });
 });
