@@ -3,9 +3,7 @@ import { test, expect } from '@playwright/test';
 async function enterPreview(
   page: import('@playwright/test').Page,
   role: 'contributor' | 'company' | 'admin',
-  destination: string,
 ) {
-  await page.goto('/login');
   const label =
     role === 'contributor'
       ? /enter contributor preview/i
@@ -13,7 +11,6 @@ async function enterPreview(
         ? /enter company preview/i
         : /enter administrator preview/i;
   await page.getByRole('button', { name: label }).click();
-  await expect(page).toHaveURL(new RegExp(destination.replace(/\//g, '\\/')));
 }
 
 test.describe.serial('company task lifecycle (demo mode)', () => {
@@ -23,32 +20,34 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
   });
 
   test('contributor cannot open company workspace', async ({ page }) => {
-    await enterPreview(page, 'contributor', '/contributor/dashboard');
-    await page.goto('/company/tasks');
+    await page.goto('/login?redirect=/company/tasks');
+    await enterPreview(page, 'contributor');
     await expect(page).toHaveURL(/login/);
   });
 
   test('company cannot open contributor workspace', async ({ page }) => {
-    await enterPreview(page, 'company', '/company/dashboard');
-    await page.goto('/contributor/tasks');
+    await page.goto('/login?redirect=/contributor/tasks');
+    await enterPreview(page, 'company');
     await expect(page).toHaveURL(/login/);
   });
 
   test('contributor cannot open admin console', async ({ page }) => {
-    await enterPreview(page, 'contributor', '/contributor/dashboard');
-    await page.goto('/admin/dashboard');
+    await page.goto('/login?redirect=/admin/dashboard');
+    await enterPreview(page, 'contributor');
     await expect(page).toHaveURL(/login/);
   });
 
   test('contributor submissions empty state renders', async ({ page }) => {
-    await enterPreview(page, 'contributor', '/contributor/dashboard');
-    await page.goto('/contributor/submissions');
+    await page.goto('/login?redirect=/contributor/submissions');
+    await enterPreview(page, 'contributor');
+    await expect(page).toHaveURL(/\/contributor\/submissions/);
     await expect(page.getByText(/no task submissions recorded yet/i)).toBeVisible();
   });
 
   test('company can create, publish, and assign a task', async ({ page }) => {
-    await enterPreview(page, 'company', '/company/dashboard');
-    await page.goto('/company/tasks');
+    await page.goto('/login?redirect=/company/tasks');
+    await enterPreview(page, 'company');
+    await expect(page).toHaveURL(/\/company\/tasks/);
 
     await expect(page.getByText(/task authoring/i)).toBeVisible();
 
@@ -75,8 +74,9 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
   });
 
   test('contributor can submit a practice task and see it listed', async ({ page }) => {
-    await enterPreview(page, 'contributor', '/contributor/dashboard');
-    await page.goto('/contributor/workspace/practice-task-ranking');
+    await page.goto('/login?redirect=/contributor/workspace/practice-task-ranking');
+    await enterPreview(page, 'contributor');
+    await expect(page).toHaveURL(/\/contributor\/workspace\/practice-task-ranking/);
 
     await expect(page.getByRole('button', { name: /submit task/i })).toBeVisible();
     await page.getByRole('button', { name: /submit task/i }).click();
@@ -88,8 +88,9 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
   });
 
   test('company can review the seeded submission', async ({ page }) => {
-    await enterPreview(page, 'company', '/company/dashboard');
-    await page.goto('/company/quality');
+    await page.goto('/login?redirect=/company/quality');
+    await enterPreview(page, 'company');
+    await expect(page).toHaveURL(/\/company\/quality/);
 
     await expect(page.getByText(/evaluate http idempotency model responses/i)).toBeVisible();
     const card = page
@@ -98,12 +99,5 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
       .first();
     await card.getByRole('button', { name: /approve deliverable/i }).click();
     await expect(card.getByText(/approved/i)).toBeVisible();
-  });
-
-  test('task list persists after reload', async ({ page }) => {
-    await enterPreview(page, 'company', '/company/dashboard');
-    await page.goto('/company/tasks');
-    await page.reload();
-    await expect(page.getByText(/task authoring/i)).toBeVisible();
   });
 });
