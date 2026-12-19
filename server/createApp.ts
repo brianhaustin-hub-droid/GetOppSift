@@ -8,7 +8,6 @@ import { isPreviewAuthEnabled } from './env';
 import { Opportunity } from '../src/types/opportunity';
 import { getSupabaseAdminClient } from './config/supabase';
 import { mapOpportunityRow } from './repositories/supabasePlatformRepository';
-import { getPublicDemonstrations } from './repositories/supabasePart5Repository';
 
 interface StoredEnquiry {
   referenceId: string;
@@ -50,58 +49,29 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
   });
 
   // Public synthetic demonstrations (strictly excludes any private admin/CRM/financial data)
-  app.get('/api/demonstrations', async (_req, res) => {
-    let syntheticPilot: Record<string, unknown> | null = null;
-    let deliverables: unknown[] | null = null;
-    try {
-      const persistent = getSupabaseAdminClient() ? await getPublicDemonstrations() : null;
-      if (persistent) {
-        const p = persistent.syntheticPilot;
-        syntheticPilot = {
-          id: p.id,
-          bannerLabel: p.bannerLabel,
-          title: p.title,
-          useCaseCategory: p.useCaseCategory,
-          modality: p.modality,
-          targetTaskCount: p.targetTaskCount,
-          completedTaskCount: p.completedTaskCount,
-          qaMode: p.qaMode,
-          reviewerAgreementPct: p.reviewerAgreementPct,
-          revisionCount: p.revisionCount,
-          deliverableFormat: p.deliverableFormat,
-          closeoutSummary: p.closeoutSummary,
-        };
-        deliverables = persistent.deliverables;
-      }
-    } catch {
-      // Fall back to the built-in synthetic demonstration catalogue.
-    }
-    if (!syntheticPilot || !deliverables) {
-      const part5 = getPart5CommercialStore();
-      const fallbackPilot = part5.managedPilots.find((p) => p.isSyntheticDemo) || null;
-      syntheticPilot = fallbackPilot
-        ? {
-            id: fallbackPilot.id,
-            bannerLabel: fallbackPilot.bannerLabel,
-            title: fallbackPilot.title,
-            useCaseCategory: fallbackPilot.useCaseCategory,
-            modality: fallbackPilot.modality,
-            targetTaskCount: fallbackPilot.targetTaskCount,
-            completedTaskCount: fallbackPilot.completedTaskCount,
-            qaMode: fallbackPilot.qaMode,
-            reviewerAgreementPct: fallbackPilot.reviewerAgreementPct,
-            revisionCount: fallbackPilot.revisionCount,
-            deliverableFormat: fallbackPilot.deliverableFormat,
-            closeoutSummary: fallbackPilot.closeoutSummary,
-          }
-        : null;
-      deliverables = part5.sampleDeliverables;
-    }
+  app.get('/api/demonstrations', (_req, res) => {
+    const part5 = getPart5CommercialStore();
+    const syntheticPilot = part5.managedPilots.find((p) => p.isSyntheticDemo) || null;
     res.json({
       ok: true,
       banner: 'OPPSIFT DEMONSTRATION MATERIAL — SYNTHETIC DATA',
-      syntheticPilot,
-      deliverables,
+      syntheticPilot: syntheticPilot
+        ? {
+            id: syntheticPilot.id,
+            bannerLabel: syntheticPilot.bannerLabel,
+            title: syntheticPilot.title,
+            useCaseCategory: syntheticPilot.useCaseCategory,
+            modality: syntheticPilot.modality,
+            targetTaskCount: syntheticPilot.targetTaskCount,
+            completedTaskCount: syntheticPilot.completedTaskCount,
+            qaMode: syntheticPilot.qaMode,
+            reviewerAgreementPct: syntheticPilot.reviewerAgreementPct,
+            revisionCount: syntheticPilot.revisionCount,
+            deliverableFormat: syntheticPilot.deliverableFormat,
+            closeoutSummary: syntheticPilot.closeoutSummary,
+          }
+        : null,
+      deliverables: part5.sampleDeliverables,
     });
   });
 

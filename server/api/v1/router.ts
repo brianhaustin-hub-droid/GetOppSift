@@ -43,7 +43,6 @@ import {
   qaReviewDecisionSchema,
 } from '../../validators/schemas';
 import { createPart5AdminCommercialRouter } from './commercialRouter';
-import { createChunk5PersistentRouter } from './chunk5Router';
 import { createPersistentSupabaseRouter } from './persistentRouter';
 
 export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
@@ -54,7 +53,6 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
 
   // Persistent Supabase-backed workflows for verified Supabase sessions.
   // Development preview sessions fall through to the existing preview routes.
-  router.use(createChunk5PersistentRouter());
   router.use(createPersistentSupabaseRouter());
 
   const authRateLimiter = createRateLimiter({

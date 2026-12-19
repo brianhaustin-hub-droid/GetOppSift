@@ -229,7 +229,6 @@ describe('OppSift Part 6.2 — Supabase security hardening', () => {
       '202612170004_default_privileges.sql',
       '202612190005_chunk4_workflows.sql',
       '202612190006_chunk4_grants.sql',
-      '202612190007_chunk5_workflows.sql',
     ]);
   });
 

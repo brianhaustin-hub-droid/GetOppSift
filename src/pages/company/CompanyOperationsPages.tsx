@@ -16,7 +16,6 @@ import { Button } from '../../components/buttons/Button';
 import { CompanyShell } from '../../components/company/CompanyShell';
 import { StatusTag } from '../../components/contributor/StatusTag';
 import { EmptyState, LoadingState } from '../../components/feedback/FeedbackStates';
-import { useAuth } from '../../hooks/useAuth';
 import { usePlatformSession } from '../../hooks/usePlatformSession';
 import { useToast } from '../../hooks/useToast';
 import { platformApiFetch } from '../../services/platformApi';
@@ -439,7 +438,6 @@ export function CompanyBillingPages({
   tab?: 'overview' | 'invoices' | 'transactions' | 'settings';
 }) {
   const { sessionToken } = usePlatformSession();
-  const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [billing, setBilling] = useState<{
     currency: string;
@@ -448,26 +446,6 @@ export function CompanyBillingPages({
     totalEstimatedBudgetCap: number;
     invoices: CompanyInvoice[];
   } | null>(null);
-  const [billingEmail, setBillingEmail] = useState('');
-  const [billingCurrency, setBillingCurrency] = useState('USD');
-  const [billingNotes, setBillingNotes] = useState('');
-  const [savingBilling, setSavingBilling] = useState(false);
-
-  async function handleSaveBilling(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingBilling(true);
-    const res = await platformApiFetch('/api/v1/companies/billing/settings', {
-      method: 'PATCH',
-      token: sessionToken,
-      body: { billingContactEmail: billingEmail, billingCurrency, invoiceNotes: billingNotes },
-    });
-    setSavingBilling(false);
-    if (res.ok) {
-      pushToast({ tone: 'success', title: 'Billing settings saved' });
-    } else {
-      pushToast({ tone: 'error', title: 'Unable to save billing settings', description: res.error?.message });
-    }
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -478,8 +456,6 @@ export function CompanyBillingPages({
       );
       if (!cancelled) {
         setBilling(res.data?.billingSummary || null);
-        setBillingEmail(res.data?.billingSummary?.billingContactEmail || '');
-        setBillingCurrency(res.data?.billingSummary?.currency || 'USD');
         setLoading(false);
       }
     }
@@ -530,19 +506,6 @@ export function CompanyBillingPages({
             </div>
           </div>
 
-          {tab === 'settings' && (
-            <form onSubmit={handleSaveBilling} className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
-              <h2 className="font-display text-base font-bold text-[#192448]">Billing Settings &amp; Invoice Metadata</h2>
-              <p className="text-xs text-[#737B91]">These settings prepare invoice metadata only. Payment processing stays disabled.</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1"><span className="text-xs font-semibold">Billing Contact Email</span><input type="email" required value={billingEmail} onChange={(e) => setBillingEmail(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
-                <label className="space-y-1"><span className="text-xs font-semibold">Billing Currency</span><select value={billingCurrency} onChange={(e) => setBillingCurrency(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm"><option>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>AUD</option></select></label>
-              </div>
-              <label className="block space-y-1"><span className="text-xs font-semibold">Invoice Notes / Purchase Order Instructions</span><textarea rows={2} value={billingNotes} onChange={(e) => setBillingNotes(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
-              <Button type="submit" variant="primary" size="sm" loading={savingBilling}>Save Billing Settings</Button>
-            </form>
-          )}
-
           <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
             <h2 className="font-display text-base font-bold text-[#192448] flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-[#3B63F5]" />
@@ -572,94 +535,16 @@ export function CompanyOrgPages({
   section?: 'organization' | 'team' | 'invitations' | 'notifications' | 'support' | 'settings';
 }) {
   const { sessionToken } = usePlatformSession();
-  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [org, setOrg] = useState<CompanyOrganization | null>(null);
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [teamInvites, setTeamInvites] = useState<CompanyTeamInvitation[]>([]);
   const [notifications, setNotifications] = useState<CompanyNotificationItem[]>([]);
-  const [supportTickets, setSupportTickets] = useState<Array<{ id: string; referenceNumber: string; subject: string; status: string; description: string; responses: Array<{ id: string; author: string; body: string }> }>>([]);
-  const [supportSubject, setSupportSubject] = useState('');
-  const [supportDescription, setSupportDescription] = useState('');
-  const [supportReply, setSupportReply] = useState<Record<string, string>>({});
-  const [settingsForm, setSettingsForm] = useState({ legalEntityName: '', industry: '', website: '', securityNotes: '' });
-  const [savingSettings, setSavingSettings] = useState(false);
 
   const { pushToast } = useToast();
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'admin' | 'project_manager' | 'reviewer' | 'billing_manager' | 'viewer'>('project_manager');
   const [inviting, setInviting] = useState(false);
-
-  async function handleCreateSupport(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await platformApiFetch<{ ticket: typeof supportTickets[number] }>('/api/v1/companies/support', {
-      method: 'POST',
-      token: sessionToken,
-      body: { subject: supportSubject, category: 'general', description: supportDescription },
-    });
-    if (res.ok && res.data?.ticket) {
-      setSupportTickets((prev) => [res.data!.ticket, ...prev]);
-      setSupportSubject('');
-      setSupportDescription('');
-      pushToast({ tone: 'success', title: 'Support ticket submitted' });
-    } else {
-      pushToast({ tone: 'error', title: 'Unable to submit ticket', description: res.error?.message });
-    }
-  }
-
-  async function handleSupportReply(ticketId: string) {
-    const body = (supportReply[ticketId] || '').trim();
-    if (body.length < 1) return;
-    const res = await platformApiFetch<{ ticket: typeof supportTickets[number] }>('/api/v1/companies/support/' + ticketId + '/replies', {
-      method: 'POST',
-      token: sessionToken,
-      body: { body },
-    });
-    if (res.ok && res.data?.ticket) {
-      setSupportTickets((prev) => prev.map((t) => (t.id === ticketId ? res.data!.ticket : t)));
-      setSupportReply((prev) => ({ ...prev, [ticketId]: '' }));
-    } else {
-      pushToast({ tone: 'error', title: 'Reply failed', description: res.error?.message });
-    }
-  }
-
-  async function handleSaveSettings(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingSettings(true);
-    const res = await platformApiFetch<{ organization: CompanyOrganization }>('/api/v1/companies/settings', {
-      method: 'PATCH',
-      token: sessionToken,
-      body: settingsForm,
-    });
-    setSavingSettings(false);
-    if (res.ok && res.data?.organization) {
-      setOrg(res.data.organization);
-      pushToast({ tone: 'success', title: 'Organization settings saved' });
-    } else {
-      pushToast({ tone: 'error', title: 'Unable to save settings', description: res.error?.message });
-    }
-  }
-
-  async function handleMemberUpdate(memberId: string, patch: Record<string, string>) {
-    const res = await platformApiFetch<{ member: OrganizationMember }>('/api/v1/companies/team/members/' + memberId, { method: 'PATCH', token: sessionToken, body: patch });
-    if (res.ok && res.data?.member) {
-      setMembers((prev) => prev.map((m) => (m.id === memberId ? res.data!.member : m)));
-      pushToast({ tone: 'success', title: 'Team member updated' });
-    } else {
-      pushToast({ tone: 'error', title: 'Unable to update member', description: res.error?.message });
-    }
-  }
-
-  async function handleInviteAction(invitationId: string, action: 'revoke' | 'accept') {
-    const res = await platformApiFetch('/api/v1/companies/team/invitations/' + invitationId + '/' + action, { method: 'POST', token: sessionToken });
-    if (res.ok) {
-      pushToast({ tone: 'success', title: action === 'accept' ? 'Invitation accepted' : 'Invitation revoked' });
-      if (action === 'accept') window.location.reload();
-      else setTeamInvites((prev) => prev.map((i) => (i.id === invitationId ? { ...i, status: 'revoked' } : i)));
-    } else {
-      pushToast({ tone: 'error', title: 'Invitation action failed', description: res.error?.message });
-    }
-  }
 
   async function handleTeamInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -689,7 +574,7 @@ export function CompanyOrgPages({
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const [orgRes, notifRes, supRes] = await Promise.all([
+      const [orgRes, notifRes] = await Promise.all([
         platformApiFetch<{
           organization: CompanyOrganization;
           members: OrganizationMember[];
@@ -699,16 +584,12 @@ export function CompanyOrgPages({
           '/api/v1/companies/notifications',
           { token: sessionToken },
         ),
-        platformApiFetch<{ tickets: typeof supportTickets }>('/api/v1/companies/support', { token: sessionToken }),
       ]);
       if (!cancelled) {
         setOrg(orgRes.data?.organization || null);
         setMembers(orgRes.data?.members || []);
         setTeamInvites(orgRes.data?.invitations || []);
         setNotifications(notifRes.data?.notifications || []);
-        setSupportTickets(supRes.data?.tickets || []);
-        const loaded = orgRes.data?.organization;
-        if (loaded) setSettingsForm({ legalEntityName: loaded.legalEntityName || '', industry: loaded.industry || '', website: loaded.website || '', securityNotes: loaded.securityNotes || '' });
         setLoading(false);
       }
     }
@@ -757,42 +638,17 @@ export function CompanyOrgPages({
           )}
         </div>
       ) : section === 'support' ? (
-        <div className="space-y-4">
-          <form onSubmit={handleCreateSupport} className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
-            <div className="flex items-center gap-2">
-              <HelpCircle className="w-5 h-5 text-[#3B63F5]" />
-              <h2 className="font-display text-lg font-bold text-[#192448]">Enterprise Account Support</h2>
-            </div>
-            <input type="text" required minLength={3} value={supportSubject} onChange={(e) => setSupportSubject(e.target.value)} placeholder="Subject" className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs" />
-            <textarea required minLength={10} rows={3} value={supportDescription} onChange={(e) => setSupportDescription(e.target.value)} placeholder="Describe the project, calibration, or billing issue..." className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs" />
-            <Button type="submit" variant="primary" size="sm">Submit Support Ticket</Button>
-          </form>
-          <div className="space-y-3">
-            {supportTickets.length === 0 ? (
-              <EmptyState icon={<HelpCircle className="w-6 h-6" />} title="No company support tickets" description="Create a ticket to contact Orvantis operations staff." />
-            ) : supportTickets.map((t) => (
-              <div key={t.id} className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2"><span className="font-bold text-[#192448]">{t.referenceNumber} · {t.subject}</span><StatusTag label={t.status.replace(/_/g, ' ')} tone="lavender" /></div>
-                <p className="text-[#737B91]">{t.description}</p>
-                {(t.responses || []).map((r) => (<div key={r.id} className="rounded-xl bg-[#F8F8FF] p-2"><strong>{r.author}:</strong> {r.body}</div>))}
-                {t.status !== 'resolved' && (<div className="flex gap-2"><input type="text" value={supportReply[t.id] || ''} onChange={(e) => setSupportReply((prev) => ({ ...prev, [t.id]: e.target.value }))} placeholder="Reply to support..." className="flex-1 rounded-xl border border-[#ECECF5] px-3 py-1.5" /><Button variant="secondary" size="sm" onClick={() => handleSupportReply(t.id)}>Reply</Button></div>)}
-              </div>
-            ))}
+        <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+          <div className="flex items-center gap-2">
+            <HelpCircle className="w-5 h-5 text-[#3B63F5]" />
+            <h2 className="font-display text-lg font-bold text-[#192448]">
+              Enterprise Account Support
+            </h2>
           </div>
+          <p className="text-sm text-[#737B91] leading-relaxed">
+            For project calibration, custom evaluation rubrics, or organization verification assistance from Orvantis Group LLC operations staff, use our Contact page or reach out through your assigned operations queue.
+          </p>
         </div>
-      ) : section === 'settings' ? (
-        org ? (
-          <form onSubmit={handleSaveSettings} className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
-            <h2 className="font-display text-lg font-bold text-[#192448]">Organization Configuration</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1"><span className="text-xs font-semibold">Legal Entity Name</span><input type="text" value={settingsForm.legalEntityName} onChange={(e) => setSettingsForm((f) => ({ ...f, legalEntityName: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
-              <label className="space-y-1"><span className="text-xs font-semibold">Industry</span><input type="text" value={settingsForm.industry} onChange={(e) => setSettingsForm((f) => ({ ...f, industry: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
-              <label className="space-y-1"><span className="text-xs font-semibold">Website</span><input type="text" value={settingsForm.website} onChange={(e) => setSettingsForm((f) => ({ ...f, website: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
-              <label className="space-y-1"><span className="text-xs font-semibold">Security / Confidentiality Notes</span><input type="text" value={settingsForm.securityNotes} onChange={(e) => setSettingsForm((f) => ({ ...f, securityNotes: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
-            </div>
-            <Button type="submit" variant="primary" size="sm" loading={savingSettings}>Save Organization Settings</Button>
-          </form>
-        ) : <LoadingState label="Loading organization settings..." />
       ) : (
         <div className="space-y-6">
           {org && (
@@ -859,27 +715,18 @@ export function CompanyOrgPages({
 
             <div className="divide-y divide-[#ECECF5]">
               {members.map((m) => (
-                <div key={m.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div key={m.id} className="py-3 flex items-center justify-between gap-2 text-xs">
                   <div>
                     <div className="font-semibold text-[#192448]">{m.fullName}</div>
                     <div className="text-[#737B91]">{m.email}</div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <select value={m.role} onChange={(e) => handleMemberUpdate(m.id, { role: e.target.value })} className="rounded-lg border border-[#ECECF5] bg-[#F8F8FF] px-2 py-1 text-xs">
-                      {['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer'].map((r) => (<option key={r} value={r}>{r.replace(/_/g, ' ')}</option>))}
-                    </select>
-                    <Button variant="secondary" size="sm" onClick={() => handleMemberUpdate(m.id, { status: m.status === 'suspended' ? 'active' : 'suspended' })}>{m.status === 'suspended' ? 'Reactivate' : 'Suspend'}</Button>
-                  </div>
+                  <StatusTag label={m.role.replace(/_/g, ' ')} tone="info" />
                 </div>
               ))}
               {teamInvites.map((inv) => (
-                <div key={inv.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="text-[#4C5570]">{inv.email} ({inv.status} Invite)</div>
-                  <div className="flex items-center gap-2">
-                    <StatusTag label={inv.role.replace(/_/g, ' ')} tone="warning" />
-                    {inv.status === 'pending' && (<Button variant="secondary" size="sm" onClick={() => handleInviteAction(inv.id, 'revoke')}>Revoke</Button>)}
-                    {inv.status === 'pending' && user?.email?.toLowerCase() === inv.email.toLowerCase() && (<Button variant="primary" size="sm" onClick={() => handleInviteAction(inv.id, 'accept')}>Accept</Button>)}
-                  </div>
+                <div key={inv.id} className="py-3 flex items-center justify-between gap-2 text-xs">
+                  <div className="text-[#4C5570]">{inv.email} (Pending Invite)</div>
+                  <StatusTag label={inv.role.replace(/_/g, ' ')} tone="warning" />
                 </div>
               ))}
             </div>

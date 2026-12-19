@@ -1878,8 +1878,6 @@ export function mapOrganization(row: Row): CompanyOrganization {
     preferredWorkforceSize: String(row.preferred_workforce_size || ''),
     securityNotes: String(row.security_notes || ''),
     confidentialityAccepted: Boolean(row.confidentiality_accepted),
-    settings: row.settings && typeof row.settings === 'object' ? (row.settings as Record<string, unknown>) : {},
-    billingSettings: row.billing_settings && typeof row.billing_settings === 'object' ? (row.billing_settings as Record<string, unknown>) : {},
     isPreviewRecord: false,
     updatedAt: iso(row.updated_at),
   };
@@ -2903,7 +2901,6 @@ export async function listDisputes(): Promise<AdminDisputeRecord[]> {
     partiesSummary: String(r.parties_summary || ''),
     status: String(r.status) as AdminDisputeRecord['status'],
     summary: String(r.summary || ''),
-    resolutionNotes: String(r.resolution_notes || ''),
     updatedAt: iso(r.updated_at),
   }));
 }

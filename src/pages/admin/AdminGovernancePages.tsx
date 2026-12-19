@@ -218,8 +218,6 @@ export function AdminGovernancePages({
   const [settings, setSettings] = useState<AdminPlatformSettings | null>(null);
   const [healthInfo, setHealthInfo] = useState<Record<string, unknown> | null>(null);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
-  const [roleUsers, setRoleUsers] = useState<Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean }>>([]);
-  const [roleFilter, setRoleFilter] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -250,60 +248,6 @@ export function AdminGovernancePages({
       cancelled = true;
     };
   }, [sessionToken, view]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (view !== 'roles') return;
-    async function loadRoles() {
-      const res = await platformApiFetch<{ users: Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean }> }>('/api/v1/admin/roles', { token: sessionToken });
-      if (!cancelled) setRoleUsers(res.data?.users || []);
-    }
-    void loadRoles();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionToken, view]);
-
-  async function handleRoleChange(uid: string, grant: boolean) {
-    const res = await platformApiFetch('/api/v1/admin/roles/' + uid + (grant ? '/grant' : ''), {
-      method: grant ? 'POST' : 'DELETE',
-      token: sessionToken,
-    });
-    if (res.ok) {
-      setRoleUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, isAdmin: grant } : u)));
-      pushToast({ tone: 'success', title: grant ? 'Administrator role granted' : 'Administrator role revoked' });
-    } else {
-      pushToast({ tone: 'error', title: 'Role update refused', description: res.error?.message });
-    }
-  }
-
-  async function handleDisputeStatus(id: string, status: 'investigating' | 'resolved' | 'closed') {
-    const res = await platformApiFetch<{ dispute: AdminDisputeRecord }>('/api/v1/admin/disputes/' + id, {
-      method: 'PATCH',
-      token: sessionToken,
-      body: { status, resolutionNotes: status === 'investigating' ? '' : 'Reviewed and resolved by administrator.' },
-    });
-    if (res.ok && res.data?.dispute) {
-      setDisputes((prev) => prev.map((d) => (d.id === id ? res.data!.dispute : d)));
-      pushToast({ tone: 'success', title: 'Dispute status updated' });
-    } else {
-      pushToast({ tone: 'error', title: 'Dispute update failed', description: res.error?.message });
-    }
-  }
-
-  async function handleSupportStatus(id: string, status: 'in_review' | 'resolved') {
-    const res = await platformApiFetch<{ ticket: SupportTicket }>('/api/v1/admin/support-tickets/' + id + '/status', {
-      method: 'PATCH',
-      token: sessionToken,
-      body: { status },
-    });
-    if (res.ok && res.data?.ticket) {
-      setSupportTickets((prev) => prev.map((t) => (t.id === id ? res.data!.ticket : t)));
-      pushToast({ tone: 'success', title: 'Support status updated' });
-    } else {
-      pushToast({ tone: 'error', title: 'Support status update failed', description: res.error?.message });
-    }
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -374,11 +318,6 @@ export function AdminGovernancePages({
                   <StatusTag label={d.status} tone="warning" />
                 </div>
                 <p className="text-xs text-[#737B91]">{d.summary}</p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {d.status === 'open' && <Button variant="secondary" size="sm" onClick={() => handleDisputeStatus(d.id, 'investigating')}>Start Investigation</Button>}
-                  {(d.status === 'open' || d.status === 'investigating') && <Button variant="primary" size="sm" onClick={() => handleDisputeStatus(d.id, 'resolved')}>Resolve</Button>}
-                  {d.status === 'resolved' && <Button variant="secondary" size="sm" onClick={() => handleDisputeStatus(d.id, 'closed')}>Close</Button>}
-                </div>
               </div>
             ))}
           </div>
@@ -406,10 +345,6 @@ export function AdminGovernancePages({
                     {ticket.responses.length} reply item(s). Latest: {ticket.responses[ticket.responses.length - 1].body}
                   </p>
                 )}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {['submitted', 'draft_local_preview'].includes(ticket.status) && <Button variant="secondary" size="sm" onClick={() => handleSupportStatus(ticket.id, 'in_review')}>Mark In Review</Button>}
-                  {ticket.status === 'in_review' && <Button variant="primary" size="sm" onClick={() => handleSupportStatus(ticket.id, 'resolved')}>Mark Resolved</Button>}
-                </div>
               </div>
             ))}
           </div>
@@ -433,25 +368,6 @@ export function AdminGovernancePages({
                 <div className="text-[#737B91]">{desc}</div>
               </div>
             ))}
-          </div>
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#192448]">Administrator Role Assignments</h3>
-              <input type="text" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} placeholder="Filter by email or name" className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5 text-xs" />
-            </div>
-            <p className="text-[11px] text-[#737B91]">Only a different administrator can grant or revoke your admin role. Every change is written to the audit log.</p>
-            <div className="divide-y divide-[#ECECF5]">
-              {roleUsers.filter((u) => !roleFilter || (u.email + ' ' + u.displayName).toLowerCase().includes(roleFilter.toLowerCase())).slice(0, 50).map((u) => (
-                <div key={u.uid} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div><div className="font-semibold text-[#192448]">{u.displayName || 'Unnamed user'}</div><div className="text-[#737B91]">{u.email} · {u.accountType}</div></div>
-                  <div className="flex items-center gap-2">
-                    <StatusTag label={u.isAdmin ? 'admin' : 'standard'} tone={u.isAdmin ? 'lavender' : 'neutral'} />
-                    {u.isAdmin ? <Button variant="secondary" size="sm" onClick={() => handleRoleChange(u.uid, false)}>Revoke Admin</Button> : <Button variant="secondary" size="sm" onClick={() => handleRoleChange(u.uid, true)}>Grant Admin</Button>}
-                  </div>
-                </div>
-              ))}
-              {roleUsers.length === 0 && <p className="py-3 text-xs text-[#737B91]">No user accounts found.</p>}
-            </div>
           </div>
         </div>
       ) : view === 'audit_logs' ? (

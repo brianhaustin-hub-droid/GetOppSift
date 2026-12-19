@@ -250,36 +250,18 @@ describe('OppSift Part 6 — Supabase backend foundation', () => {
     ).map((m) => m[1]);
     assert.ok(tables.length >= 40, `expected foundational tables, found ${tables.length}`);
 
-    // Some additive migrations enable RLS and create admin SELECT policies in a
-    // DO block that loops over a table array. Recognise that form explicitly.
-    const dynamicRlsTables = new Set<string>();
-    const rlsLoopPattern = /foreach\s+t\s+in\s+array\s+array\[([^\]]+)\][\s\S]*?end loop;/g;
-    for (const match of combined.matchAll(rlsLoopPattern)) {
-      const block = match[0];
-      const enables = block.includes("'alter table public.%I enable row level security', t");
-      const policy = block.includes("'create policy %I on public.%I for select to authenticated using (public.is_admin())'");
-      if (!enables || !policy) continue;
-      for (const name of match[1].matchAll(/'([a-z_]+)'/g)) dynamicRlsTables.add(name[1]);
-    }
-
     for (const table of tables) {
-      const enablesRlsLiteral = new RegExp(
+      const enablesRls = new RegExp(
         `alter table public\\.${table} enable row level security;`,
       ).test(combined);
-      assert.ok(
-        enablesRlsLiteral || dynamicRlsTables.has(table),
-        `${table} must enable row level security`,
-      );
+      assert.ok(enablesRls, `${table} must enable row level security`);
 
       const policyPattern = new RegExp(
         `create policy [a-z0-9_]+ on public\\.${table}\\b`,
         'g',
       );
       const policyCount = Array.from(combined.matchAll(policyPattern)).length;
-      assert.ok(
-        policyCount >= 1 || dynamicRlsTables.has(table),
-        `${table} must have at least one RLS policy`,
-      );
+      assert.ok(policyCount >= 1, `${table} must have at least one RLS policy`);
     }
   });
 
