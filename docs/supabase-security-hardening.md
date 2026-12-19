@@ -91,7 +91,7 @@ Added in migration 003 where relationships are clear:
 
 Explicit grants are applied after revoking broad table/function defaults. `authenticated` receives SELECT on application tables (still filtered by RLS), plus only the safe write grants listed above. RLS policies do not grant SQL privileges by themselves.
 
-Migration 004 also revokes broad default privileges in schema `public` for the application migration role `postgres`. New tables, views, functions and sequences created by application migrations therefore need explicit grants and do not inherit browser access. Default privileges owned by platform roles such as `supabase_admin` are outside the application migration role's authority and are not altered.
+Migration 004 also revokes broad default privileges in schema `public` for the current migration role and for every role that owns a default ACL entry there. New tables, views, functions and sequences therefore need explicit grants and do not inherit browser access.
 
 ## 7. Preview authentication configuration
 
