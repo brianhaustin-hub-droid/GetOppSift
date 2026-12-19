@@ -489,6 +489,44 @@ Chunk 3 migrated the frontend authentication from Firebase Auth/Firestore to Sup
 6. Business workflows still use the existing in-memory Express API and boundary adapters. Connecting persistent Supabase repositories is a later chunk.
 7. Hosted pgTAP execution remains deferred under the safety note.
 
+## 17. Persistent backend integration (Part 7, Chunk 4)
+
+Chunk 4 connects the existing contributor, company and platform-administration screens to persistent Supabase PostgreSQL records through Express. See `docs/chunk4-implementation-map.md` for the full screen-to-backend inventory, API list, security controls and remaining work.
+
+### What changed
+
+- Added `server/repositories/supabasePlatformRepository.ts` with explicit, authenticated database operations for profiles, skills, verifications, assessments, opportunities, applications, projects, invitations, training, tasks, submissions, QA reviews, time sessions, earnings, payouts, notifications, support tickets, preferences, organizations, memberships, team invitations, company projects, datasets, billing, audit logs, disputes, verifications and platform settings.
+- Added `server/api/v1/persistentRouter.ts` and mounted it before the legacy routes. It handles verified Supabase sessions only; development preview sessions continue to use the existing preview routes.
+- Wired `src/services/productionContributorAdapter.ts` to the real Express API with the Supabase access token. The contributor workspace is no longer an empty boundary adapter after sign-in.
+- Company provisioning: after a company sign-up completes email verification and signs in, the frontend asks Express `POST /api/v1/companies/provision`. The server creates the organization and owner membership and updates `app_users.account_type`. Roles are still server-controlled.
+- Public opportunity endpoints read published rows from `opportunities` when any exist; otherwise the existing catalogue remains as fallback. Admin CSV import writes to PostgreSQL.
+- `vite.config.ts` uses the public server origin and publishable key as a fallback when `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` are absent. It only accepts a Supabase URL or localhost and a `sb_publishable_` key. A secret key is never read.
+- Added `tests/persistent-workflows.test.ts` (opt-in live test with temporary synthetic identities and cleanup).
+
+### Migrations applied
+
+- `202612190005_chunk4_workflows.sql` — additive tables `saved_opportunities`, `opportunity_applications`, `project_training_progress`, `contributor_preferences`, with RLS and select-own policies. No browser write policies.
+- `202612190006_chunk4_grants.sql` — explicit grants: `service_role` CRUD, `authenticated` SELECT only.
+
+Both were previewed with `db push --dry-run` and applied with pinned CLI `3.7.0` to the existing project `yelrofltqtqopilosxqt`. No reset, seed, drop, repair or force option was used. All six migrations now match local and remote history.
+
+### Verification
+
+- `bun run lint`: passed.
+- `bun run test`: 40 tests, 40 passed, 0 failed, 0 skipped.
+- Live persistence run: 4 tests, 4 passed, 0 failed, 0 skipped. Synthetic users and application rows were removed afterwards; touched table counts returned to 0.
+- `bun run build`: passed. Bundle scan: 0 secret value leaks, no `SUPABASE_SECRET_KEY`, no Firebase.
+
+### Google OAuth status
+
+Google OAuth is still disabled on the existing Supabase project. No Google client ID or secret exists in the environment, so no Google setting was changed. To enable it: create a Google Cloud OAuth Web client with redirect URI `https://yelrofltqtqopilosxqt.supabase.co/auth/v1/callback`, put the client ID/secret in Supabase Dashboard → Authentication → Providers → Google, configure Site URL and redirect URLs, then test a Google sign-in through `/api/v1/auth/me`. Do not put Google credentials in chat or repository files.
+
+### Not connected yet
+
+- Part 5 commercial, CRM, discovery, managed-pilot, financial-scenario, funding-readiness, enterprise-readiness, governance and demo screens still use the in-memory Part 5 store.
+- Company task-batch/task authoring, company support/settings tabs, admin role management, assessment publishing/review decisions and single-opportunity authoring need dedicated APIs and UI wiring.
+- External identity verification, payment processing, payout rails, cloud file storage and hosted pgTAP remain unconfigured or deferred.
+
 ## Verification commands
 
 ```bash

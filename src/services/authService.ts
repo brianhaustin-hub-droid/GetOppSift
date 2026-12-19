@@ -137,6 +137,10 @@ export function mapSupabaseUser(user: SupabaseUser): AuthUser {
     displayName: fullName || email.split('@')[0] || 'OppSift Member',
     emailVerified: Boolean(user.email_confirmed_at || user.confirmed_at),
     authProviders: readAuthProviders(user),
+    requestedCompanyName:
+      metadata.requested_account_type === 'company' && typeof metadata.organization_name === 'string'
+        ? metadata.organization_name.trim()
+        : undefined,
   };
 }
 
@@ -184,8 +188,39 @@ async function fetchTrustedProfile(
       },
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as TrustedAccountResponse;
-    const account = data.account;
+    let data = (await res.json()) as TrustedAccountResponse;
+    let account = data.account;
+
+    // Company sign-ups start as contributor rows by database policy. Once the
+    // user has a real Supabase session, the server may provision an organization
+    // and owner membership from the requested company name. This is a trusted
+    // server action; the browser never assigns roles.
+    const meta = (user as AuthUser & { requestedCompanyName?: string }).requestedCompanyName;
+    if (
+      data.ok &&
+      account?.role === 'contributor' &&
+      user.emailVerified &&
+      meta
+    ) {
+      const provision = await fetch('/api/v1/companies/provision', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ organizationName: meta, country: '' }),
+      });
+      if (provision.ok) {
+        const refreshed = await fetch('/api/v1/auth/me', {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${session.access_token}` },
+        });
+        if (refreshed.ok) {
+          data = (await refreshed.json()) as TrustedAccountResponse;
+          account = data.account;
+        }
+      }
+    }
     if (!data.ok || !account || typeof account.uid !== 'string') return null;
     const role =
       account.role === 'admin' || account.role === 'company' ? account.role : 'contributor';

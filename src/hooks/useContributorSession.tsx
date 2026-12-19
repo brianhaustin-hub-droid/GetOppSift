@@ -36,6 +36,7 @@ export function ContributorSessionProvider({ children }: { children: React.React
     canUseDevPreview,
     previewAccount,
     isPreviewActive: platformPreviewActive,
+    sessionToken,
     enterPreviewAs,
     exitPreviewSession,
   } = usePlatformSession();
@@ -69,8 +70,8 @@ export function ContributorSessionProvider({ children }: { children: React.React
     if (import.meta.env.DEV && isPreviewActive && devAdapter) {
       return devAdapter;
     }
-    return createProductionBoundaryAdapter(user?.uid || '', user?.email || '');
-  }, [isPreviewActive, devAdapter, user?.uid, user?.email]);
+    return createProductionBoundaryAdapter(user?.uid || '', user?.email || '', sessionToken);
+  }, [isPreviewActive, devAdapter, user?.uid, user?.email, sessionToken]);
 
   const enterDevPreview = useCallback(() => {
     if (!import.meta.env.DEV) return;
