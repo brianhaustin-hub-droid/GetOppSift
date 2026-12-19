@@ -17,8 +17,8 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 5'] } },
   ],
   webServer: {
-    command: 'npm run dev',
-    url: 'http://127.0.0.1:3000/login',
+    command: 'bun run dev',
+    url: 'http://127.0.0.1:3000/api/health',
     reuseExistingServer: true,
     timeout: 120_000,
   },
