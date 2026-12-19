@@ -1167,6 +1167,22 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/admin/crm/contacts"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="contacts" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/crm/notes"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="notes" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
                   path="/admin/crm/opportunities"
                   element={
                     <AdminRouteGuard>
@@ -1428,6 +1444,22 @@ export default function App() {
                   element={
                     <AdminRouteGuard>
                       <AdminCrmPage tab="organizations" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/crm/contacts"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="contacts" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/crm/notes"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="notes" />
                     </AdminRouteGuard>
                   }
                 />

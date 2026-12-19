@@ -16,7 +16,9 @@ import { useToast } from '../../hooks/useToast';
 import { platformApiFetch } from '../../services/platformApi';
 import {
   CRM_PIPELINE_STAGES,
+  CrmContact,
   CrmFollowUp,
+  CrmNote,
   CrmOpportunity,
   CrmOrganization,
   CustomerInterviewRecord,
@@ -454,7 +456,7 @@ export function AdminCustomerDiscoveryPage({
 export function AdminCrmPage({
   tab = 'opportunities',
 }: {
-  tab?: 'organizations' | 'opportunities' | 'followups';
+  tab?: 'organizations' | 'contacts' | 'opportunities' | 'notes' | 'followups';
 }) {
   const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
@@ -480,6 +482,21 @@ export function AdminCrmPage({
     dueDate: '',
     taskSummary: '',
   });
+  const [contactForm, setContactForm] = useState({
+    organizationId: '',
+    fullName: '',
+    roleTitle: '',
+    email: '',
+    channel: '',
+  });
+  const [noteForm, setNoteForm] = useState({
+    organizationId: '',
+    opportunityId: '',
+    noteType: 'internal_note' as CrmNote['noteType'],
+    noteText: '',
+  });
+  const [notes, setNotes] = useState<CrmNote[]>([]);
+  const [notesLoading, setNotesLoading] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -494,9 +511,21 @@ export function AdminCrmPage({
           ...f,
           organizationId: f.organizationId || res.data!.workspace.crmOrganizations[0].id,
         }));
+        setContactForm((f) => ({
+          ...f,
+          organizationId: f.organizationId || res.data!.workspace.crmOrganizations[0].id,
+        }));
+        setNoteForm((f) => ({
+          ...f,
+          organizationId: f.organizationId || res.data!.workspace.crmOrganizations[0].id,
+        }));
       }
       if (res.data.workspace.crmOpportunities[0]) {
         setFuForm((f) => ({
+          ...f,
+          opportunityId: f.opportunityId || res.data!.workspace.crmOpportunities[0].id,
+        }));
+        setNoteForm((f) => ({
           ...f,
           opportunityId: f.opportunityId || res.data!.workspace.crmOpportunities[0].id,
         }));
@@ -505,10 +534,25 @@ export function AdminCrmPage({
     setLoading(false);
   };
 
+  const loadNotes = async () => {
+    setNotesLoading(true);
+    const res = await platformApiFetch<{ notes: CrmNote[] }>(
+      '/api/v1/admin/part5/crm/notes',
+      { token: sessionToken },
+    );
+    if (res.ok && res.data?.notes) setNotes(res.data.notes);
+    setNotesLoading(false);
+  };
+
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionToken]);
+
+  useEffect(() => {
+    if (tab === 'notes') void loadNotes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, sessionToken]);
 
   const handleAddOrg = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -591,6 +635,39 @@ export function AdminCrmPage({
     }
   };
 
+  const handleAddContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await platformApiFetch<{ contact: CrmContact }>(
+      '/api/v1/admin/part5/crm/contacts',
+      { method: 'POST', token: sessionToken, body: contactForm },
+    );
+    if (res.ok && res.data?.contact) {
+      const c = res.data.contact;
+      setWs((prev) =>
+        prev ? { ...prev, crmContacts: [c, ...prev.crmContacts] } : prev,
+      );
+      setContactForm((f) => ({ ...f, fullName: '', roleTitle: '', email: '', channel: '' }));
+      pushToast({ tone: 'success', title: 'CRM contact saved' });
+    } else {
+      pushToast({ tone: 'error', title: 'Unable to add contact', description: res.error?.message });
+    }
+  };
+
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await platformApiFetch<{ note: CrmNote }>(
+      '/api/v1/admin/part5/crm/notes',
+      { method: 'POST', token: sessionToken, body: noteForm },
+    );
+    if (res.ok && res.data?.note) {
+      setNotes((prev) => [res.data!.note, ...prev]);
+      setNoteForm((f) => ({ ...f, noteText: '' }));
+      pushToast({ tone: 'success', title: 'CRM note recorded' });
+    } else {
+      pushToast({ tone: 'error', title: 'Unable to add note', description: res.error?.message });
+    }
+  };
+
   return (
     <AdminShell
       title="Enterprise & Design-Partner CRM"
@@ -600,6 +677,8 @@ export function AdminCrmPage({
         {[
           { key: 'opportunities', label: '14-Stage Pipeline', to: '/admin/crm' },
           { key: 'organizations', label: 'Organizations', to: '/admin/crm/organizations' },
+          { key: 'contacts', label: 'Contacts', to: '/admin/crm/contacts' },
+          { key: 'notes', label: 'Notes & History', to: '/admin/crm/notes' },
           { key: 'followups', label: 'In-App Follow-Ups', to: '/admin/crm/followups' },
         ].map((n) => (
           <NavLink
@@ -872,6 +951,190 @@ export function AdminCrmPage({
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'contacts' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <form
+                onSubmit={handleAddContact}
+                className="lg:col-span-5 rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3"
+              >
+                <h2 className="font-display text-base font-bold text-[#192448]">
+                  Add CRM Contact
+                </h2>
+                <select
+                  value={contactForm.organizationId}
+                  onChange={(e) => setContactForm((f) => ({ ...f, organizationId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white"
+                >
+                  <option value="">Select CRM Organization...</option>
+                  {ws.crmOrganizations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  placeholder="Full name"
+                  value={contactForm.fullName}
+                  onChange={(e) => setContactForm((f) => ({ ...f, fullName: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Role title"
+                  value={contactForm.roleTitle}
+                  onChange={(e) => setContactForm((f) => ({ ...f, roleTitle: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs"
+                />
+                <input
+                  type="email"
+                  placeholder="Email (optional)"
+                  value={contactForm.email}
+                  onChange={(e) => setContactForm((f) => ({ ...f, email: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Channel (e.g. email, LinkedIn)"
+                  value={contactForm.channel}
+                  onChange={(e) => setContactForm((f) => ({ ...f, channel: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  className="w-full"
+                  disabled={ws.crmOrganizations.length === 0}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Save Contact
+                </Button>
+              </form>
+              <div className="lg:col-span-7 space-y-3">
+                {ws.crmContacts.length === 0 ? (
+                  <div className="rounded-2xl bg-white border border-[#ECECF5] p-8 text-center text-xs text-[#737B91]">
+                    No CRM contacts recorded yet.
+                  </div>
+                ) : (
+                  ws.crmContacts.map((c) => (
+                    <div key={c.id} className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">
+                      <div className="text-sm font-bold text-[#192448]">{c.fullName}</div>
+                      <div className="text-xs text-[#737B91]">
+                        {c.roleTitle ? `${c.roleTitle} · ` : ''}
+                        {c.email || 'no email'}
+                        {c.channel ? ` · ${c.channel}` : ''}
+                      </div>
+                      <div className="text-[11px] text-[#737B91]">
+                        Org: {ws.crmOrganizations.find((o) => o.id === c.organizationId)?.name || c.organizationId}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'notes' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <form
+                onSubmit={handleAddNote}
+                className="lg:col-span-5 rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3"
+              >
+                <h2 className="font-display text-base font-bold text-[#192448]">
+                  Record Note / Finding / History
+                </h2>
+                <select
+                  value={noteForm.organizationId}
+                  onChange={(e) => setNoteForm((f) => ({ ...f, organizationId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white"
+                >
+                  <option value="">Link to organization (optional)</option>
+                  {ws.crmOrganizations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={noteForm.opportunityId}
+                  onChange={(e) => setNoteForm((f) => ({ ...f, opportunityId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white"
+                >
+                  <option value="">Link to opportunity (optional)</option>
+                  {ws.crmOpportunities.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.title}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={noteForm.noteType}
+                  onChange={(e) => setNoteForm((f) => ({ ...f, noteType: e.target.value as CrmNote['noteType'] }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white"
+                >
+                  <option value="internal_note">Internal note</option>
+                  <option value="finding">Finding</option>
+                  <option value="relationship_history">Relationship history</option>
+                </select>
+                <textarea
+                  required
+                  minLength={3}
+                  placeholder="Note text"
+                  value={noteForm.noteText}
+                  onChange={(e) => setNoteForm((f) => ({ ...f, noteText: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs min-h-[90px]"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  className="w-full"
+                  disabled={!noteForm.organizationId && !noteForm.opportunityId}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Record Note
+                </Button>
+              </form>
+              <div className="lg:col-span-7 space-y-3">
+                {notesLoading ? (
+                  <LoadingState label="Loading notes..." />
+                ) : notes.length === 0 ? (
+                  <div className="rounded-2xl bg-white border border-[#ECECF5] p-8 text-center text-xs text-[#737B91]">
+                    No CRM notes recorded yet.
+                  </div>
+                ) : (
+                  notes.map((n) => (
+                    <div key={n.id} className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[#3B63F5]">
+                          {n.noteType.replace('_', ' ')}
+                        </span>
+                        <span className="text-[10px] text-[#737B91]">
+                          {new Date(n.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#475577] whitespace-pre-wrap">{n.noteText}</p>
+                      <div className="text-[11px] text-[#737B91]">
+                        {n.organizationId
+                          ? `Org: ${ws.crmOrganizations.find((o) => o.id === n.organizationId)?.name || n.organizationId}`
+                          : ''}
+                        {n.opportunityId
+                          ? ` · Opp: ${ws.crmOpportunities.find((o) => o.id === n.opportunityId)?.title || n.opportunityId}`
+                          : ''}
+                      </div>
+                    </div>
+                  ))
+                )}
+                <Button variant="secondary" size="sm" onClick={() => void loadNotes()}>
+                  Refresh Notes
+                </Button>
               </div>
             </div>
           )}
