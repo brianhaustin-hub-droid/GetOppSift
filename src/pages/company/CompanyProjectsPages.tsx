@@ -8,7 +8,7 @@ import { EmptyState, LoadingState } from '../../components/feedback/FeedbackStat
 import { usePlatformSession } from '../../hooks/usePlatformSession';
 import { useToast } from '../../hooks/useToast';
 import { platformApiFetch } from '../../services/platformApi';
-import { CompanyProject, CompanyTaskBatch } from '../../types/platformExtended';
+import { CompanyProject, CompanyTaskBatch, ContributorMatchCandidate } from '../../types/platformExtended';
 
 const PROJECT_WORKFLOW_STAGES = [
   '1. Draft',
@@ -455,7 +455,22 @@ export function CompanyWorkspaceAndTasksPage({
   const [batchItems, setBatchItems] = useState(10);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskBatchId, setTaskBatchId] = useState('');
+  const [taskInstructions, setTaskInstructions] = useState('');
+  const [taskSkills, setTaskSkills] = useState('');
+  const [taskDeadline, setTaskDeadline] = useState('');
+  const [taskEstimatedMinutes, setTaskEstimatedMinutes] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // contributor assignment
+  const [assignTaskId, setAssignTaskId] = useState<string | null>(null);
+  const [assignSearch, setAssignSearch] = useState('');
+  const [assignCandidates, setAssignCandidates] = useState<ContributorMatchCandidate[]>([]);
+  const [assignContributorId, setAssignContributorId] = useState('');
+  const [assignLoading, setAssignLoading] = useState(false);
+
+  // edit task
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
 
   async function load() {
     setLoading(true);
@@ -502,18 +517,78 @@ export function CompanyWorkspaceAndTasksPage({
     e.preventDefault();
     if (taskTitle.trim().length < 3) return;
     setSaving(true);
+    const instructions = taskInstructions.trim() ? [taskInstructions.trim()] : [];
+    const skills = taskSkills.split(',').map((s) => s.trim()).filter(Boolean);
     const res = await platformApiFetch<{ task: { id: string } }>('/api/v1/companies/tasks', {
       method: 'POST',
       token: sessionToken,
-      body: { projectId, batchId: taskBatchId || null, title: taskTitle.trim() },
+      body: {
+        projectId,
+        batchId: taskBatchId || null,
+        title: taskTitle.trim(),
+        instructions,
+        requiredSkills: skills,
+        deadlineAt: taskDeadline ? new Date(taskDeadline).toISOString() : null,
+        estimatedMinutes: taskEstimatedMinutes ? Number(taskEstimatedMinutes) : null,
+      },
     });
     setSaving(false);
     if (res.ok && res.data?.task) {
       pushToast({ tone: 'success', title: 'Draft task created' });
       setTaskTitle('');
+      setTaskInstructions('');
+      setTaskSkills('');
+      setTaskDeadline('');
+      setTaskEstimatedMinutes('');
       await load();
     } else {
       pushToast({ tone: 'error', title: 'Unable to create task', description: res.error?.message });
+    }
+  }
+
+  async function handleAssignContributor(taskId: string) {
+    if (!assignContributorId) return;
+    setAssignLoading(true);
+    const res = await platformApiFetch('/api/v1/companies/tasks/' + taskId + '/assign', {
+      method: 'POST',
+      token: sessionToken,
+      body: { contributorId: assignContributorId },
+    });
+    setAssignLoading(false);
+    if (res.ok) {
+      pushToast({ tone: 'success', title: 'Contributor assigned' });
+      setAssignTaskId(null);
+      setAssignContributorId('');
+      await load();
+    } else {
+      pushToast({ tone: 'error', title: 'Assignment failed', description: res.error?.message });
+    }
+  }
+
+  async function openAssign(taskId: string, projectId: string) {
+    setAssignTaskId(taskId);
+    setAssignContributorId('');
+    setAssignSearch('');
+    const res = await platformApiFetch<{ candidates: ContributorMatchCandidate[] }>(
+      '/api/v1/companies/talent?projectId=' + projectId + (assignSearch ? '&q=' + encodeURIComponent(assignSearch) : ''),
+      { token: sessionToken },
+    );
+    setAssignCandidates(res.data?.candidates || []);
+  }
+
+  async function handleEditTask(taskId: string) {
+    if (editTitle.trim().length < 3) return;
+    const res = await platformApiFetch('/api/v1/companies/tasks/' + taskId, {
+      method: 'PATCH',
+      token: sessionToken,
+      body: { title: editTitle.trim() },
+    });
+    if (res.ok) {
+      pushToast({ tone: 'success', title: 'Task updated' });
+      setEditingTaskId(null);
+      await load();
+    } else {
+      pushToast({ tone: 'error', title: 'Task update failed', description: res.error?.message });
     }
   }
 
@@ -646,7 +721,7 @@ export function CompanyWorkspaceAndTasksPage({
           <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
             <h3 className="font-display text-base font-bold text-[#192448]">Task Authoring &amp; Publishing</h3>
             <form onSubmit={(e) => handleCreateTask(e, selectedProject.id)} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-              <label className="sm:col-span-5 space-y-1">
+              <label className="sm:col-span-4 space-y-1">
                 <span className="text-xs font-semibold text-[#192448]">Draft Task Title</span>
                 <input type="text" required minLength={3} value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Task title" className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
               </label>
@@ -657,22 +732,71 @@ export function CompanyWorkspaceAndTasksPage({
                   {batches.filter((b) => b.projectId === selectedProject.id).map((b) => (<option key={b.id} value={b.id}>{b.title}</option>))}
                 </select>
               </label>
-              <Button type="submit" variant="primary" size="sm" loading={saving} className="sm:col-span-3">Add Draft Task</Button>
+              <label className="sm:col-span-4 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">Deadline</span>
+                <input type="date" value={taskDeadline} onChange={(e) => setTaskDeadline(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
+              </label>
+              <label className="sm:col-span-6 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">Instructions</span>
+                <textarea value={taskInstructions} onChange={(e) => setTaskInstructions(e.target.value)} placeholder="Task instructions" className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs min-h-[60px]" />
+              </label>
+              <label className="sm:col-span-3 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">Required Skills (comma)</span>
+                <input type="text" value={taskSkills} onChange={(e) => setTaskSkills(e.target.value)} placeholder="skill a, skill b" className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
+              </label>
+              <label className="sm:col-span-3 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">Est. Minutes</span>
+                <input type="number" min={1} value={taskEstimatedMinutes} onChange={(e) => setTaskEstimatedMinutes(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
+              </label>
+              <Button type="submit" variant="primary" size="sm" loading={saving} className="sm:col-span-12">Add Draft Task</Button>
             </form>
             {tasks.filter((t) => t.projectId === selectedProject.id).length === 0 ? (
               <p className="text-sm text-[#737B91]">No tasks authored for this project yet.</p>
             ) : (
               <div className="space-y-2">
                 {tasks.filter((t) => t.projectId === selectedProject.id).map((t) => (
-                  <div key={t.id} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-bold text-[#192448]">{t.title}</div>
-                      <StatusTag label={t.status} tone="lavender" />
+                  <div key={t.id} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        {editingTaskId === t.id ? (
+                          <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="rounded-xl border border-[#ECECF5] bg-white px-2 py-1 text-xs" />
+                        ) : (
+                          <div className="text-sm font-bold text-[#192448]">{t.title}</div>
+                        )}
+                        <StatusTag label={t.status} tone="lavender" />
+                      </div>
+                      <div className="flex gap-2">
+                        {editingTaskId === t.id ? (
+                          <>
+                            <Button variant="primary" size="sm" onClick={() => handleEditTask(t.id)}>Save</Button>
+                            <Button variant="secondary" size="sm" onClick={() => setEditingTaskId(null)}>Cancel</Button>
+                          </>
+                        ) : (
+                          <Button variant="secondary" size="sm" onClick={() => { setEditingTaskId(t.id); setEditTitle(t.title); }}>Edit</Button>
+                        )}
+                        {t.status === 'draft' && (<Button variant="primary" size="sm" onClick={() => updateTaskStatus(t.id, 'published')}>Publish</Button>)}
+                        {t.status !== 'archived' && (<Button variant="secondary" size="sm" onClick={() => updateTaskStatus(t.id, 'archived')}>Archive</Button>)}
+                        {t.status === 'published' && (
+                          <Button variant="secondary" size="sm" onClick={() => openAssign(t.id, t.projectId)}>Assign Contributor</Button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex gap-2">
-                      {t.status === 'draft' && (<Button variant="primary" size="sm" onClick={() => updateTaskStatus(t.id, 'published')}>Publish</Button>)}
-                      {t.status !== 'archived' && (<Button variant="secondary" size="sm" onClick={() => updateTaskStatus(t.id, 'archived')}>Archive</Button>)}
-                    </div>
+                    {assignTaskId === t.id && (
+                      <div className="rounded-xl bg-white border border-[#ECECF5] p-3 space-y-2">
+                        <div className="flex gap-2">
+                          <input value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} placeholder="Search contributors" className="flex-1 rounded-xl border border-[#ECECF5] px-2 py-1 text-xs" />
+                          <Button variant="secondary" size="sm" onClick={() => openAssign(t.id, t.projectId)}>Search</Button>
+                        </div>
+                        <select value={assignContributorId} onChange={(e) => setAssignContributorId(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-white px-2 py-1 text-xs">
+                          <option value="">Select contributor</option>
+                          {assignCandidates.map((c) => (<option key={c.uid} value={c.uid}>{c.displayName} — {c.skills.join(', ')}</option>))}
+                        </select>
+                        <div className="flex gap-2">
+                          <Button variant="primary" size="sm" loading={assignLoading} onClick={() => handleAssignContributor(t.id)}>Assign</Button>
+                          <Button variant="secondary" size="sm" onClick={() => setAssignTaskId(null)}>Cancel</Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
