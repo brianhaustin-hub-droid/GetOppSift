@@ -404,6 +404,20 @@ The deployment stopped before any remote connection or database change because r
 
 Before this chunk can continue, add the missing names from the table above under Freebuff Project settings → Secrets. Names must match exactly. Do not paste values into chat or repository files. In a fresh turn, re-run the Chunk 2 preflight against the verified staging project.
 
+### Chunk 2 re-preflight result (2026-12-19) — DEPLOYMENT CREDENTIALS MISSING
+
+After the server secrets were saved, the preflight ran again. The remote project was contacted for read-only checks only. **No migration was previewed or applied, and no record, user or seed data was created.**
+
+- Application names now present: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`. The URL has the `https://<project-ref>.supabase.co` form with project reference `yelrofltqtqopilosxqt`; the publishable key has the `sb_publishable_` prefix and the secret key has the `sb_secret_` prefix. The publishable and secret keys were accepted by the same project when called against that URL.
+- Application names still missing from the shell: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`. These are browser-build names only. The server and connectivity diagnostic do not need them; the unchanged frontend still uses `VITE_SUPABASE_ANON_KEY`.
+- Deployment names missing from the shell: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`. Without them the pinned Supabase CLI `3.7.0` cannot link the project or push migrations. `SUPABASE_SECRET_KEY` must not be used as a substitute.
+- `bun run supabase:check` returned HTTP 200 from `/auth/v1/health`, then status `database_schema_not_installed` with exit code `1`: the endpoint and Auth service are reachable, and the six required application tables are not installed yet.
+- Read-only remote inspection with the server secret key: the PostgREST root exposes only `/` and the default `/rpc/rls_auto_enable` helper, so there are no application tables and no unexpected exposed tables. Each of the six required tables returned HTTP 404. No application data exists to migrate or preserve.
+- Local migration audit repeated: the four migration files are unchanged from validated commit `a307cdc` and keep the SHA-256 hashes recorded in the Chunk 2 report. CI remains pinned to Supabase CLI `3.7.0`. No local `supabase` binary is installed, so no CLI command was run.
+- Because deployment credentials are missing, Chunk 2 stopped before the remote database was modified. Remote migration history, RLS policies, function security, privileges, retention and hosted pgTAP were not verified because the schema is not deployed yet.
+
+Next step: add `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` as Freebuff project secrets. Then re-run the Chunk 2 preflight, run the read-only migration-history inspection, preview with `supabase db push --dry-run`, apply only the four migrations, and complete remote verification.
+
 ### Staging vs production
 
 Staging is a separate Supabase project used for migration, schema and security verification before production. Chunk 2 applies no seed data and no real accounts to staging. Production deployment is a separate approved task and must use production-specific credentials, its own verified project reference and its own preflight checks. Never point staging commands at production or production commands at staging.
