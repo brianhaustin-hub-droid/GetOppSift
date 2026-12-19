@@ -912,6 +912,158 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     },
   );
 
+  // In-memory preview task authoring (development preview sessions only).
+  router.get(
+    '/companies/tasks',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const orgProjectIds = new Set(
+        Array.from(store.projectsById.values())
+          .filter((p) => p.organizationId === orgId)
+          .map((p) => p.id),
+      );
+      const tasks = Array.from(store.tasksById.values()).filter((t) =>
+        orgProjectIds.has(String(t.projectId)),
+      );
+      res.json({ ok: true, requestId: req.requestId, tasks });
+    },
+  );
+
+  router.post(
+    '/companies/tasks',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const body = req.body as Record<string, unknown>;
+      const title = typeof body?.title === 'string' ? body.title.trim() : '';
+      if (title.length < 3) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Task title is too short.' } });
+        return;
+      }
+      const projectId = typeof body?.projectId === 'string' ? body.projectId : '';
+      const project = store.projectsById.get(projectId);
+      if (!project || project.organizationId !== orgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Project not found in your organization.' } });
+        return;
+      }
+      let batchId = typeof body?.batchId === 'string' && body.batchId ? body.batchId : null;
+      if (batchId) {
+        const batch = store.taskBatchesById.get(batchId);
+        if (!batch || batch.projectId !== project.id) {
+          res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_batch', message: 'Task batch does not belong to this project.' } });
+          return;
+        }
+      } else {
+        const firstBatch = Array.from(store.taskBatchesById.values()).find(
+          (b) => b.projectId === project.id,
+        );
+        batchId = firstBatch ? firstBatch.id : null;
+      }
+      const id = `task-${crypto.randomBytes(4).toString('hex')}`;
+      const instructions = Array.isArray(body?.instructions)
+        ? body.instructions.map((x) => String(x))
+        : typeof body?.instructions === 'string' && body.instructions.trim()
+          ? [String(body.instructions).trim()]
+          : [];
+      const requiredSkills = Array.isArray(body?.requiredSkills)
+        ? body.requiredSkills.map((x) => String(x))
+        : typeof body?.requiredSkills === 'string'
+          ? String(body.requiredSkills).split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
+      const task = {
+        id,
+        projectId: project.id,
+        batchId,
+        title,
+        status: 'draft',
+        requiredSkills,
+        instructions,
+      };
+      store.tasksById.set(id, task);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_task_created',
+        targetType: 'task',
+        targetId: id,
+        summary: `Created draft task "${title}"`,
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, task });
+    },
+  );
+
+  router.patch(
+    '/companies/tasks/:taskId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const task = store.tasksById.get(req.params.taskId);
+      if (!task) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Task not found.' } });
+        return;
+      }
+      const project = store.projectsById.get(String(task.projectId));
+      if (!project || project.organizationId !== orgId) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_tenant', message: 'Unauthorized organization task.' } });
+        return;
+      }
+      const body = req.body as Record<string, unknown>;
+      if (typeof body?.title === 'string' && body.title.trim().length >= 3) {
+        task.title = body.title.trim();
+      }
+      if (typeof body?.status === 'string') {
+        const allowed: Record<string, string[]> = { draft: ['published', 'archived'], published: ['archived'], archived: [] };
+        const current = String(task.status);
+        const next = String(body.status);
+        if (allowed[current]?.includes(next)) {
+          task.status = next;
+        } else {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: `Invalid task transition ${current} -> ${next}.` } });
+          return;
+        }
+      }
+      store.tasksById.set(task.id as string, task);
+      res.json({ ok: true, requestId: req.requestId, task });
+    },
+  );
+
+  router.post(
+    '/companies/tasks/:taskId/assign',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const task = store.tasksById.get(req.params.taskId);
+      if (!task) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Task not found.' } });
+        return;
+      }
+      const project = store.projectsById.get(String(task.projectId));
+      if (!project || project.organizationId !== orgId) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_tenant', message: 'Unauthorized organization task.' } });
+        return;
+      }
+      if (task.status !== 'published') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Only published tasks can be assigned.' } });
+        return;
+      }
+      const body = req.body as Record<string, unknown>;
+      const contributorId = typeof body?.contributorId === 'string' ? body.contributorId : '';
+      const portfolio = store.portfoliosByUid.get(contributorId);
+      if (!portfolio) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'contributor_not_found', message: 'Contributor account not found.' } });
+        return;
+      }
+      res.status(201).json({ ok: true, requestId: req.requestId, assignment: { taskId: task.id, contributorId } });
+    },
+  );
+
   router.get(
     '/companies/workspace',
     requireAuth,
