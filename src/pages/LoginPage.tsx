@@ -194,7 +194,13 @@ export function LoginPage() {
                       title: `Entered ${role} preview`,
                       description: `Signed in as ${account.displayName}.`,
                     });
-                    navigate(destination);
+                    const previewDestination =
+                      searchParams.get('redirect') || destination;
+                    navigate(
+                      previewDestination.startsWith('/')
+                        ? previewDestination
+                        : destination,
+                    );
                   } else {
                     setFormError('Unable to initialize development preview session.');
                   }
