@@ -92,7 +92,7 @@ values
 
 insert into public.tasks (id, project_id, title)
 values
-  ('10000000-0000-4000-8000-000000000302', '10000000-0000-4000-8000-000000000301', 'Synthetic Unauthorized Task'),
+  ('10000000-0000-4000-8000-000000000302', '10000000-0000-4000-8000-000000000102', 'Synthetic Unauthorized Task'),
   ('10000000-0000-4000-8000-000000000305', '10000000-0000-4000-8000-000000000304', 'Synthetic Assigned Task');
 
 insert into public.task_submissions (
