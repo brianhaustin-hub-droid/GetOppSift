@@ -228,7 +228,9 @@ export function ContributorRouteGuard({ children }: { children: React.ReactNode 
     return <Navigate to="/verify-email" replace />;
   }
 
-  if (profile && profile.role === 'company') {
+  // Trusted role comes from /api/v1/auth/me. Accounts without a trusted
+  // contributor or administrator profile cannot open the contributor workspace.
+  if (!profile || profile.role === 'company') {
     return <Navigate to="/platform" replace />;
   }
 

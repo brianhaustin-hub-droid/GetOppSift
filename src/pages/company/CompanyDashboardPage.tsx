@@ -25,7 +25,7 @@ import {
 } from '../../types/platformExtended';
 
 export function CompanyDashboardPage() {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [org, setOrg] = useState<CompanyOrganization | null>(null);
   const [projects, setProjects] = useState<CompanyProject[]>([]);
@@ -39,20 +39,20 @@ export function CompanyDashboardPage() {
       setLoading(true);
       const [orgRes, projRes, workRes, dsRes, notifRes] = await Promise.all([
         platformApiFetch<{ organization: CompanyOrganization }>('/api/v1/companies/organization', {
-          token: previewToken,
+          token: sessionToken,
         }),
         platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', {
-          token: previewToken,
+          token: sessionToken,
         }),
         platformApiFetch<{ qaReviews: CompanyQAReviewItem[] }>('/api/v1/companies/workspace', {
-          token: previewToken,
+          token: sessionToken,
         }),
         platformApiFetch<{ datasets: CompanyDataset[] }>('/api/v1/companies/datasets', {
-          token: previewToken,
+          token: sessionToken,
         }),
         platformApiFetch<{ notifications: CompanyNotificationItem[] }>(
           '/api/v1/companies/notifications',
-          { token: previewToken },
+          { token: sessionToken },
         ),
       ]);
       if (cancelled) return;
@@ -67,7 +67,7 @@ export function CompanyDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const pendingReviews = qaReviews.filter((r) => r.status === 'pending_review');
   const activeOrReviewProjects = projects.filter(

@@ -17,7 +17,7 @@ export type SettingsTabKey = 'account' | 'security' | 'privacy' | 'notifications
 
 export function SettingsPage({ initialTab = 'account' }: { initialTab?: SettingsTabKey }) {
   const { adapter, isPreviewActive } = useContributorSession();
-  const { firebaseConfigured } = useAuth();
+  const { supabaseConfigured } = useAuth();
   const [tab, setTab] = useState<SettingsTabKey>(initialTab);
   const [loading, setLoading] = useState(true);
   const [prefs, setPrefs] = useState<ContributorPreference | null>(null);
@@ -156,11 +156,11 @@ export function SettingsPage({ initialTab = 'account' }: { initialTab?: Settings
                   label={
                     isPreviewActive
                       ? 'Preview session'
-                      : firebaseConfigured
+                      : supabaseConfigured
                         ? 'Active account session'
                         : 'Session verification required'
                   }
-                  tone={isPreviewActive ? 'lavender' : firebaseConfigured ? 'success' : 'neutral'}
+                  tone={isPreviewActive ? 'lavender' : supabaseConfigured ? 'success' : 'neutral'}
                 />
               </div>
               <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 flex items-start gap-2.5 text-xs text-[#4C5570]">

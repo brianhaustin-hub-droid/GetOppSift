@@ -32,7 +32,7 @@ import {
 
 export function CompanyQualityPages() {
   const { projectId } = useParams();
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [reviews, setReviews] = useState<CompanyQAReviewItem[]>([]);
@@ -42,7 +42,7 @@ export function CompanyQualityPages() {
     setLoading(true);
     const res = await platformApiFetch<{ qaReviews: CompanyQAReviewItem[] }>(
       '/api/v1/companies/workspace',
-      { token: previewToken },
+      { token: sessionToken },
     );
     const all = res.data?.qaReviews || [];
     setReviews(projectId ? all.filter((r) => r.projectId === projectId) : all);
@@ -51,7 +51,7 @@ export function CompanyQualityPages() {
 
   useEffect(() => {
     void loadReviews();
-  }, [previewToken, projectId]);
+  }, [sessionToken, projectId]);
 
   async function handleDecision(
     review: CompanyQAReviewItem,
@@ -62,7 +62,7 @@ export function CompanyQualityPages() {
       `/api/v1/companies/quality/${review.id}/decision`,
       {
         method: 'POST',
-        token: previewToken,
+        token: sessionToken,
         body: {
           status,
           reviewerNotes: notes,
@@ -189,7 +189,7 @@ export function CompanyQualityPages() {
 
 export function CompanyDataPages() {
   const { datasetId } = useParams();
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [datasets, setDatasets] = useState<CompanyDataset[]>([]);
@@ -202,7 +202,7 @@ export function CompanyDataPages() {
     setLoading(true);
     const res = await platformApiFetch<{ datasets: CompanyDataset[] }>(
       '/api/v1/companies/datasets',
-      { token: previewToken },
+      { token: sessionToken },
     );
     setDatasets(res.data?.datasets || []);
     setLoading(false);
@@ -210,14 +210,14 @@ export function CompanyDataPages() {
 
   useEffect(() => {
     void loadDatasets();
-  }, [previewToken]);
+  }, [sessionToken]);
 
   async function handleRegisterDataset(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
     const res = await platformApiFetch<{ dataset: CompanyDataset }>('/api/v1/companies/datasets', {
       method: 'POST',
-      token: previewToken,
+      token: sessionToken,
       body: {
         name: name.trim(),
         projectId: null,
@@ -326,7 +326,7 @@ export function CompanyDataPages() {
 }
 
 export function CompanyAnalyticsPage() {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<CompanyProject[]>([]);
   const [reviews, setReviews] = useState<CompanyQAReviewItem[]>([]);
@@ -336,10 +336,10 @@ export function CompanyAnalyticsPage() {
     async function load() {
       const [projRes, workRes] = await Promise.all([
         platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', {
-          token: previewToken,
+          token: sessionToken,
         }),
         platformApiFetch<{ qaReviews: CompanyQAReviewItem[] }>('/api/v1/companies/workspace', {
-          token: previewToken,
+          token: sessionToken,
         }),
       ]);
       if (!cancelled) {
@@ -352,7 +352,7 @@ export function CompanyAnalyticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const approvedCount = reviews.filter((r) => r.status === 'approved').length;
   const pendingCount = reviews.filter((r) => r.status === 'pending_review').length;
@@ -437,7 +437,7 @@ export function CompanyBillingPages({
 }: {
   tab?: 'overview' | 'invoices' | 'transactions' | 'settings';
 }) {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [billing, setBilling] = useState<{
     currency: string;
@@ -452,7 +452,7 @@ export function CompanyBillingPages({
     async function load() {
       const res = await platformApiFetch<{ billingSummary: typeof billing }>(
         '/api/v1/companies/billing',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled) {
         setBilling(res.data?.billingSummary || null);
@@ -463,7 +463,7 @@ export function CompanyBillingPages({
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   return (
     <CompanyShell
@@ -534,7 +534,7 @@ export function CompanyOrgPages({
 }: {
   section?: 'organization' | 'team' | 'invitations' | 'notifications' | 'support' | 'settings';
 }) {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [org, setOrg] = useState<CompanyOrganization | null>(null);
   const [members, setMembers] = useState<OrganizationMember[]>([]);
@@ -557,7 +557,7 @@ export function CompanyOrgPages({
       '/api/v1/companies/team/invitations',
       {
         method: 'POST',
-        token: previewToken,
+        token: sessionToken,
         body: { email: inviteEmail.trim(), role: inviteRole },
       },
     );
@@ -579,10 +579,10 @@ export function CompanyOrgPages({
           organization: CompanyOrganization;
           members: OrganizationMember[];
           invitations: CompanyTeamInvitation[];
-        }>('/api/v1/companies/organization', { token: previewToken }),
+        }>('/api/v1/companies/organization', { token: sessionToken }),
         platformApiFetch<{ notifications: CompanyNotificationItem[] }>(
           '/api/v1/companies/notifications',
-          { token: previewToken },
+          { token: sessionToken },
         ),
       ]);
       if (!cancelled) {
@@ -597,7 +597,7 @@ export function CompanyOrgPages({
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   return (
     <CompanyShell
