@@ -67,22 +67,7 @@ jobs:
           supabase migration list
 
       - name: Run pgTAP security hardening suite
-        id: pgtap
-        shell: bash
-        run: |
-          set -o pipefail
-          supabase test db supabase/tests/security_hardening_test.sql 2>&1 | tee /tmp/pgtap.log
-
-      - name: Annotate pgTAP failure output
-        if: failure() && steps.pgtap.outcome == 'failure'
-        shell: bash
-        run: |
-          node - <<'NODE'
-          const fs = require('fs');
-          const text = fs.readFileSync('/tmp/pgtap.log', 'utf8');
-          const excerpt = text.slice(-7000).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-          console.log(`::error title=pgTAP failure::${excerpt}`);
-          NODE
+        run: supabase test db supabase/tests/security_hardening_test.sql
 
       - name: TypeScript check
         run: bun run lint
