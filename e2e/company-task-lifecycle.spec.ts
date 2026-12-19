@@ -59,7 +59,7 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
     await page.getByRole('button', { name: /add draft task/i }).click();
     await expect(page.getByText(title)).toBeVisible();
 
-    const card = page.locator('div').filter({ hasText: title }).first();
+    const card = page.locator('div.rounded-xl').filter({ hasText: title }).first();
     await card.getByRole('button', { name: /publish/i }).click();
     await expect(card.getByText(/published/i)).toBeVisible();
 
