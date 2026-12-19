@@ -54,21 +54,21 @@ test.describe.serial('company organization settings (demo mode)', () => {
     await expect(page).toHaveURL(/\/company\/organization/);
     await expect(page.getByText(/loading organization settings/i)).toBeHidden({ timeout: 10000 });
 
-    await expect(page.getByText('Claire Bennett (Preview)').first()).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('Marcus Reid (Preview QA Lead)').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Claire Bennett (Preview)', { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Marcus Reid (Preview QA Lead)', { exact: true })).toBeVisible({ timeout: 10000 });
 
     const inviteEmail = `invite-${Date.now()}@example.com`;
     await page.getByLabel(/invite teammate email/i).fill(inviteEmail);
     await page.getByRole('button', { name: /send team invite/i }).click();
 
-    await expect(page.getByText(inviteEmail).first()).toBeVisible();
+    const invitationRow = page.locator('div.py-3').filter({ hasText: inviteEmail }).first();
+    await expect(page.getByText(inviteEmail, { exact: true })).toBeVisible();
     await expect(invitationRow.getByText(/pending/i)).toBeVisible();
 
     await page.getByLabel(/invite teammate email/i).fill(inviteEmail);
     await page.getByRole('button', { name: /send team invite/i }).click();
     await expect(page.getByText(/unable to send team invite/i)).toBeVisible();
 
-    const invitationRow = page.locator('div.py-3').filter({ hasText: inviteEmail }).first();
     await invitationRow.getByRole('button', { name: /revoke/i }).click();
     await expect(page.getByText(/invitation revoked/i)).toBeVisible();
     await expect(invitationRow.getByText(/revoked/i)).toBeVisible();
