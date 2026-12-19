@@ -43,7 +43,7 @@ function stageIndexForProject(project: CompanyProject): number {
 }
 
 export function CompanyProjectsListPage() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<CompanyProject[]>([]);
 
@@ -53,7 +53,7 @@ export function CompanyProjectsListPage() {
       setLoading(true);
       const res = await platformApiFetch<{ projects: CompanyProject[] }>(
         '/api/v1/companies/projects',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (!cancelled) {
         setProjects(res.data?.projects || []);
@@ -64,7 +64,7 @@ export function CompanyProjectsListPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
   return (
     <CompanyShell
@@ -130,7 +130,7 @@ export function CompanyProjectDetailPage({
   mode?: 'detail' | 'edit' | 'settings';
 }) {
   const { projectId = '' } = useParams();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -150,7 +150,7 @@ export function CompanyProjectDetailPage({
       setLoading(true);
       const res = await platformApiFetch<{ projects: CompanyProject[] }>(
         '/api/v1/companies/projects',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (!cancelled) {
         const found = (res.data?.projects || []).find((p) => p.id === projectId) || null;
@@ -172,7 +172,7 @@ export function CompanyProjectDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [sessionToken, projectId]);
+  }, [previewToken, projectId]);
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,7 +182,7 @@ export function CompanyProjectDetailPage({
       `/api/v1/companies/projects/${project.id}`,
       {
         method: 'PATCH',
-        token: sessionToken,
+        token: previewToken,
         body: {
           title: editTitle,
           shortDescription: editDesc,
@@ -445,7 +445,7 @@ export function CompanyWorkspaceAndTasksPage({
   view?: 'workspace' | 'tasks' | 'deliverables';
 }) {
   const { projectId } = useParams();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<CompanyProject[]>([]);
   const [batches, setBatches] = useState<CompanyTaskBatch[]>([]);
@@ -456,10 +456,10 @@ export function CompanyWorkspaceAndTasksPage({
       setLoading(true);
       const [projRes, workRes] = await Promise.all([
         platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', {
-          token: sessionToken,
+          token: previewToken,
         }),
         platformApiFetch<{ batches: CompanyTaskBatch[] }>('/api/v1/companies/workspace', {
-          token: sessionToken,
+          token: previewToken,
         }),
       ]);
       if (!cancelled) {
@@ -472,7 +472,7 @@ export function CompanyWorkspaceAndTasksPage({
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
   const selectedProject = projectId
     ? projects.find((p) => p.id === projectId) || projects[0] || null

@@ -85,7 +85,7 @@ const STUDIO_STEPS = [
 
 export function ProjectCreationStudioPage() {
   const navigate = useNavigate();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
 
   const [step, setStep] = useState(1);
@@ -169,7 +169,7 @@ export function ProjectCreationStudioPage() {
     setSubmitting(true);
     const res = await platformApiFetch<{ project: { id: string } }>('/api/v1/companies/projects', {
       method: 'POST',
-      token: sessionToken,
+      token: previewToken,
       body: {
         title: title.trim(),
         shortDescription: shortDescription.trim(),

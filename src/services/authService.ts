@@ -1,13 +1,25 @@
-import type { Session, User as SupabaseUser } from '@supabase/supabase-js';
-import { getSupabaseClient, setRememberMePreference } from '../lib/supabaseClient';
 import {
-  AccountType,
-  AuthErrorInfo,
-  AuthProviderKind,
-  AuthUser,
-  RegisterPayload,
-  UserProfile,
-} from '../types/auth';
+  GoogleAuthProvider,
+  OAuthCredential,
+  User,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  createUserWithEmailAndPassword,
+  fetchSignInMethodsForEmail,
+  linkWithCredential,
+  onAuthStateChanged,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { getFirebaseServices } from '../lib/firebase';
+import { AccountType, AuthErrorInfo, RegisterPayload, UserProfile } from '../types/auth';
 
 export class OppSiftAuthError extends Error {
   public readonly info: AuthErrorInfo;
@@ -24,225 +36,201 @@ function createMissingConfigError(): OppSiftAuthError {
     code: 'auth/unavailable',
     message:
       'Live account sign-in is currently unavailable while authentication services are offline.',
-    isConfigurationError: true,
-    missingSettings: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY'],
+    isConfigurationError: false,
   });
 }
 
-function mapSupabaseError(error: unknown): OppSiftAuthError {
+let pendingOAuthCredential: OAuthCredential | null = null;
+
+function mapFirebaseError(error: unknown): OppSiftAuthError {
   if (error instanceof OppSiftAuthError) {
     return error;
   }
-  const raw = error as { code?: string; message?: string; status?: number } | null;
-  const code = raw?.code || 'auth/unknown';
-  const message = (raw?.message || '').toLowerCase();
+  const fbErr = error as { code?: string; message?: string; customData?: { email?: string } };
+  const code = fbErr?.code || 'auth/unknown';
 
-  if (
-    code === 'email_address_invalid' ||
-    code === 'invalid_email' ||
-    message.includes('invalid email') ||
-    message.includes('unable to validate email')
-  ) {
-    return new OppSiftAuthError({ code: 'auth/invalid-email', message: 'Enter a valid email address.' });
+  switch (code) {
+    case 'auth/invalid-email':
+      return new OppSiftAuthError({ code, message: 'Enter a valid email address.' });
+    case 'auth/user-disabled':
+      return new OppSiftAuthError({
+        code,
+        message: 'This account has been disabled. Contact OppSift support for assistance.',
+      });
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return new OppSiftAuthError({
+        code,
+        message: 'The email or password you entered is incorrect.',
+      });
+    case 'auth/email-already-in-use':
+      return new OppSiftAuthError({
+        code,
+        message:
+          'An account with this email already exists. Sign in with your existing method to link accounts.',
+      });
+    case 'auth/weak-password':
+      return new OppSiftAuthError({
+        code,
+        message: 'Choose a stronger password with at least 8 characters, including letters and numbers.',
+      });
+    case 'auth/too-many-requests':
+      return new OppSiftAuthError({
+        code,
+        message: 'Too many attempts. Wait a moment before trying again.',
+      });
+    case 'auth/popup-closed-by-user':
+      return new OppSiftAuthError({
+        code,
+        message: 'Google sign-in was closed before completion.',
+      });
+    case 'auth/popup-blocked':
+      return new OppSiftAuthError({
+        code,
+        message: 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.',
+      });
+    case 'auth/account-exists-with-different-credential': {
+      const email = fbErr?.customData?.email;
+      const credential = GoogleAuthProvider.credentialFromError(error as never);
+      if (credential) {
+        pendingOAuthCredential = credential;
+      }
+      return new OppSiftAuthError({
+        code,
+        message:
+          'An account already exists with this email using a different sign-in method. Sign in with your password to link Google authentication.',
+        pendingAccountLinkEmail: email,
+      });
+    }
+    default:
+      return new OppSiftAuthError({
+        code,
+        message: fbErr?.message || 'Unable to complete authentication request.',
+      });
   }
-  if (code === 'user_banned') {
-    return new OppSiftAuthError({
-      code: 'auth/user-disabled',
-      message: 'This account has been disabled. Contact OppSift support for assistance.',
-    });
-  }
-  if (
-    code === 'invalid_credentials' ||
-    message.includes('invalid login credentials')
-  ) {
-    return new OppSiftAuthError({
-      code: 'auth/invalid-credential',
-      message: 'The email or password you entered is incorrect.',
-    });
-  }
-  if (code === 'email_not_confirmed' || message.includes('email not confirmed')) {
-    return new OppSiftAuthError({
-      code: 'auth/email-not-verified',
-      message: 'Verify your email address before signing in.',
-    });
-  }
-  if (
-    code === 'user_already_exists' ||
-    code === 'email_exists' ||
-    message.includes('already been registered') ||
-    message.includes('already registered')
-  ) {
-    return new OppSiftAuthError({
-      code: 'auth/email-already-in-use',
-      message:
-        'An account with this email already exists. Sign in with your existing method to link accounts.',
-    });
-  }
-  if (code === 'weak_password' || message.includes('password should be')) {
-    return new OppSiftAuthError({
-      code: 'auth/weak-password',
-      message: 'Choose a stronger password with at least 8 characters, including letters and numbers.',
-    });
-  }
-  if (
-    code === 'over_email_send_rate_limit' ||
-    code === 'over_request_rate_limit' ||
-    message.includes('rate limit') ||
-    message.includes('too many')
-  ) {
-    return new OppSiftAuthError({
-      code: 'auth/too-many-requests',
-      message: 'Too many attempts. Wait a moment before trying again.',
-    });
-  }
-  if (
-    code === 'signup_disabled' ||
-    message.includes('signups not allowed') ||
-    message.includes('signup is disabled')
-  ) {
-    return new OppSiftAuthError({
-      code: 'auth/operation-not-allowed',
-      message: 'New account registration is currently unavailable.',
-    });
-  }
-
-  return new OppSiftAuthError({
-    code,
-    message: raw?.message || 'Unable to complete authentication request.',
-  });
 }
 
-function readAuthProviders(user: SupabaseUser): AuthProviderKind[] {
-  const appProviders = (user.app_metadata as { providers?: unknown } | undefined)?.providers;
-  const raw: string[] = [
-    ...(Array.isArray(appProviders) ? appProviders.filter((p): p is string => typeof p === 'string') : []),
-    ...((user.identities || []).map((identity) => identity.provider)),
-  ];
-  const providers: AuthProviderKind[] = [];
-  for (const provider of raw) {
-    const normalized: AuthProviderKind = provider === 'google' ? 'google' : 'password';
-    if (!providers.includes(normalized)) providers.push(normalized);
-  }
-  if (providers.length === 0) providers.push('password');
-  return providers;
-}
+async function ensureUserProfileDocument(
+  user: User,
+  accountType?: AccountType,
+  organizationName?: string,
+): Promise<UserProfile> {
+  const { db } = getFirebaseServices();
+  const providerList = user.providerData.map((p) =>
+    p.providerId === 'google.com' ? 'google' : 'password',
+  ) as Array<'google' | 'password'>;
 
-export function mapSupabaseUser(user: SupabaseUser): AuthUser {
-  const email = user.email || '';
-  const metadata = (user.user_metadata || {}) as Record<string, unknown>;
-  const fullName = typeof metadata.full_name === 'string' ? metadata.full_name.trim() : '';
-  return {
-    uid: user.id,
-    email,
-    displayName: fullName || email.split('@')[0] || 'OppSift Member',
-    emailVerified: Boolean(user.email_confirmed_at || user.confirmed_at),
-    authProviders: readAuthProviders(user),
-  };
-}
-
-function buildFallbackProfile(user: AuthUser): UserProfile {
-  const now = new Date().toISOString();
-  return {
+  const fallbackProfile: UserProfile = {
     uid: user.uid,
-    email: user.email,
-    displayName: user.displayName,
-    // The database provisioning trigger creates every new account as a
-    // contributor. Trusted roles are always read from /api/v1/auth/me.
-    role: 'contributor',
+    email: user.email || '',
+    displayName: user.displayName || user.email?.split('@')[0] || 'OppSift Member',
+    role: accountType === 'company' ? 'company' : 'contributor',
     emailVerified: user.emailVerified,
-    authProviders: user.authProviders,
+    organizationName: organizationName || undefined,
+    authProviders: providerList.length > 0 ? providerList : ['password'],
     onboardingStatus: user.emailVerified ? 'profile_incomplete' : 'pending_verification',
-    createdAt: now,
-    updatedAt: now,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   };
-}
 
-interface TrustedAccountResponse {
-  ok?: boolean;
-  account?: {
-    uid?: unknown;
-    email?: unknown;
-    displayName?: unknown;
-    role?: unknown;
-    organizationName?: unknown;
-  };
-}
+  if (!db) {
+    return fallbackProfile;
+  }
 
-/**
- * Loads the trusted OppSift profile (role and organization claims) from the
- * Express API. Authorization data never comes from Supabase user metadata.
- */
-async function fetchTrustedProfile(
-  session: Session,
-  user: AuthUser,
-): Promise<UserProfile | null> {
   try {
-    const res = await fetch('/api/v1/auth/me', {
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${session.access_token}`,
-      },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as TrustedAccountResponse;
-    const account = data.account;
-    if (!data.ok || !account || typeof account.uid !== 'string') return null;
-    const role =
-      account.role === 'admin' || account.role === 'company' ? account.role : 'contributor';
-    const now = new Date().toISOString();
-    return {
-      uid: account.uid,
-      email: typeof account.email === 'string' && account.email ? account.email : user.email,
-      displayName:
-        typeof account.displayName === 'string' && account.displayName
-          ? account.displayName
-          : user.displayName,
-      role,
+    const userRef = doc(db, 'users', user.uid);
+    const snap = await getDoc(userRef);
+    if (snap.exists()) {
+      const existing = snap.data() as Partial<UserProfile>;
+      return {
+        ...fallbackProfile,
+        ...existing,
+        emailVerified: user.emailVerified,
+        authProviders: fallbackProfile.authProviders,
+      };
+    }
+
+    // Never allow client code to self-assign 'admin' role
+    const safeRole: AccountType = accountType === 'company' ? 'company' : 'contributor';
+    await setDoc(userRef, {
+      uid: user.uid,
+      email: user.email || '',
+      displayName: fallbackProfile.displayName,
+      role: safeRole,
       emailVerified: user.emailVerified,
-      organizationName:
-        typeof account.organizationName === 'string' && account.organizationName
-          ? account.organizationName
-          : undefined,
-      authProviders: user.authProviders,
+      organizationName: safeRole === 'company' ? organizationName || '' : null,
       onboardingStatus: user.emailVerified ? 'profile_incomplete' : 'pending_verification',
-      createdAt: now,
-      updatedAt: now,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (safeRole === 'company' && organizationName) {
+      await setDoc(doc(db, 'companies', user.uid), {
+        ownerUid: user.uid,
+        name: organizationName.trim(),
+        authorizedRepresentativeName: fallbackProfile.displayName,
+        businessEmail: user.email || '',
+        verificationStatus: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (safeRole === 'contributor') {
+      await setDoc(doc(db, 'contributors', user.uid), {
+        uid: user.uid,
+        fullName: fallbackProfile.displayName,
+        linkedinVerificationStatus: 'not_submitted',
+        identityVerificationStatus: 'not_started',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return {
+      ...fallbackProfile,
+      role: safeRole,
     };
   } catch {
-    return null;
+    return fallbackProfile;
   }
 }
 
-function emailRedirectUrl(path: string): string {
-  return `${window.location.origin}${path}`;
-}
-
-export async function signInWithGoogle(
-  _accountType?: AccountType,
-  _organizationName?: string,
-): Promise<UserProfile> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
+export async function signInWithGoogle(accountType?: AccountType, organizationName?: string): Promise<UserProfile> {
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth) {
     throw createMissingConfigError();
   }
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: {
-      redirectTo: emailRedirectUrl('/verify-email'),
-      queryParams: { prompt: 'select_account' },
-    },
-  });
-  if (error) {
-    throw mapSupabaseError(error);
+
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const credential = await signInWithPopup(auth, provider);
+    if (pendingOAuthCredential) {
+      try {
+        await linkWithCredential(credential.user, pendingOAuthCredential);
+        pendingOAuthCredential = null;
+      } catch {
+        // Ignore if already linked
+      }
+    }
+    return await ensureUserProfileDocument(credential.user, accountType, organizationName);
+  } catch (error) {
+    const mapped = mapFirebaseError(error);
+    if (mapped.info.pendingAccountLinkEmail && auth) {
+      try {
+        const methods = await fetchSignInMethodsForEmail(auth, mapped.info.pendingAccountLinkEmail);
+        mapped.info.existingMethods = methods;
+      } catch {
+        // Ignore lookup error if email enumeration protection is active
+      }
+    }
+    throw mapped;
   }
-  // The browser is navigating to Google. Keep the caller pending until the
-  // redirect completes so the UI does not continue with an empty profile.
-  return new Promise<UserProfile>(() => {});
 }
 
 export async function registerWithEmail(payload: RegisterPayload): Promise<UserProfile> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth) {
     throw createMissingConfigError();
   }
   if (!payload.acceptedTerms || !payload.acceptedPrivacy) {
@@ -253,38 +241,24 @@ export async function registerWithEmail(payload: RegisterPayload): Promise<UserP
   }
 
   try {
-    const { data, error } = await supabase.auth.signUp({
-      email: payload.email.trim(),
-      password: payload.password,
-      options: {
-        // full_name is used by the trusted database provisioning trigger.
-        // The requested account type is recorded for future server provisioning
-        // only and is never used for authorization.
-        data: {
-          full_name: payload.fullName.trim(),
-          requested_account_type: payload.accountType,
-          organization_name: payload.organizationName?.trim() || null,
-        },
-        emailRedirectTo: emailRedirectUrl('/verify-email'),
-      },
+    const userCredential = await createUserWithEmailAndPassword(
+      auth,
+      payload.email.trim(),
+      payload.password,
+    );
+    await updateProfile(userCredential.user, {
+      displayName: payload.fullName.trim(),
     });
-    if (error) {
-      throw error;
-    }
-    if (data.session?.user) {
-      const user = mapSupabaseUser(data.session.user);
-      const profile = await fetchTrustedProfile(data.session, user);
-      return profile || buildFallbackProfile(user);
-    }
-    if (data.user) {
-      return buildFallbackProfile(mapSupabaseUser(data.user));
-    }
-    throw new OppSiftAuthError({
-      code: 'auth/unknown',
-      message: 'Unable to complete registration.',
+    await sendEmailVerification(userCredential.user, {
+      url: `${window.location.origin}/verify-email`,
     });
+    return await ensureUserProfileDocument(
+      userCredential.user,
+      payload.accountType,
+      payload.organizationName,
+    );
   } catch (error) {
-    throw mapSupabaseError(error);
+    throw mapFirebaseError(error);
   }
 }
 
@@ -293,188 +267,97 @@ export async function loginWithEmail(
   password: string,
   rememberMe: boolean,
 ): Promise<UserProfile> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth) {
     throw createMissingConfigError();
   }
 
   try {
-    setRememberMePreference(rememberMe);
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    if (error) {
-      throw error;
+    await setPersistence(
+      auth,
+      rememberMe ? browserLocalPersistence : browserSessionPersistence,
+    );
+    const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+    if (pendingOAuthCredential) {
+      try {
+        await linkWithCredential(credential.user, pendingOAuthCredential);
+        pendingOAuthCredential = null;
+      } catch {
+        // Safe to continue if credential linking is inapplicable
+      }
     }
-    if (!data.session || !data.user) {
-      throw new OppSiftAuthError({
-        code: 'auth/unknown',
-        message: 'Unable to complete sign in.',
-      });
-    }
-    const user = mapSupabaseUser(data.session.user);
-    const profile = await fetchTrustedProfile(data.session, user);
-    if (!profile) {
-      await supabase.auth.signOut();
-      throw new OppSiftAuthError({
-        code: 'auth/profile-unavailable',
-        message:
-          'Your OppSift profile is not available yet. Verify your email address or contact support.',
-      });
-    }
-    return profile;
+    return await ensureUserProfileDocument(credential.user);
   } catch (error) {
-    throw mapSupabaseError(error);
+    throw mapFirebaseError(error);
   }
 }
 
 export async function resendVerificationEmail(): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth) {
     throw createMissingConfigError();
   }
-  try {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user || !data.user.email) {
-      throw new OppSiftAuthError({
-        code: 'auth/no-current-user',
-        message: 'Sign in to your account to request a new verification email.',
-      });
-    }
-    const resend = await supabase.auth.resend({
-      type: 'signup',
-      email: data.user.email,
-      options: { emailRedirectTo: emailRedirectUrl('/verify-email') },
+  if (!auth.currentUser) {
+    throw new OppSiftAuthError({
+      code: 'auth/no-current-user',
+      message: 'Sign in to your account to request a new verification email.',
     });
-    if (resend.error) {
-      throw resend.error;
-    }
+  }
+  try {
+    await sendEmailVerification(auth.currentUser, {
+      url: `${window.location.origin}/verify-email`,
+    });
   } catch (error) {
-    throw mapSupabaseError(error);
+    throw mapFirebaseError(error);
   }
 }
 
 export async function refreshEmailVerificationStatus(): Promise<boolean> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth || !auth.currentUser) {
     return false;
   }
-  try {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
-      return false;
-    }
-    return Boolean(data.user.email_confirmed_at || data.user.confirmed_at);
-  } catch {
-    return false;
-  }
+  await reload(auth.currentUser);
+  return auth.currentUser.emailVerified;
 }
 
 export async function sendPasswordReset(email: string): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth) {
     throw createMissingConfigError();
   }
   try {
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: emailRedirectUrl('/forgot-password?mode=reset'),
+    await sendPasswordResetEmail(auth, email.trim(), {
+      url: `${window.location.origin}/login`,
     });
-    if (error) {
-      throw error;
-    }
   } catch (error) {
-    throw mapSupabaseError(error);
-  }
-}
-
-export async function updatePassword(newPassword: string): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    throw createMissingConfigError();
-  }
-  try {
-    const { data, error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) {
-      throw error;
-    }
-    if (!data.user) {
-      throw new OppSiftAuthError({
-        code: 'auth/unknown',
-        message: 'Unable to update the password.',
-      });
-    }
-  } catch (error) {
-    throw mapSupabaseError(error);
+    throw mapFirebaseError(error);
   }
 }
 
 export async function logoutAccount(): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth) {
     return;
   }
-  try {
-    await supabase.auth.signOut();
-  } catch {
-    // Signing out is best-effort; local state is cleared by the caller.
-  }
+  await signOut(auth);
 }
 
 export function subscribeAuthState(
-  onChange: (
-    user: AuthUser | null,
-    profile: UserProfile | null,
-    accessToken: string | null,
-  ) => void,
+  onChange: (user: User | null, profile: UserProfile | null) => void,
 ): () => void {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    onChange(null, null, null);
+  const { configured, auth } = getFirebaseServices();
+  if (!configured || !auth) {
+    onChange(null, null);
     return () => {};
   }
 
-  let active = true;
-  let sequence = 0;
-
-  const syncSession = async (session: Session | null) => {
-    const current = ++sequence;
-    if (!session?.user) {
-      if (active && current === sequence) {
-        onChange(null, null, null);
-      }
+  return onAuthStateChanged(auth, async (user) => {
+    if (!user) {
+      onChange(null, null);
       return;
     }
-    const user = mapSupabaseUser(session.user);
-    const profile = await fetchTrustedProfile(session, user);
-    if (!active || current !== sequence) return;
-    onChange(user, profile, session.access_token);
-  };
-
-  void supabase.auth
-    .getSession()
-    .then(({ data }) => {
-      if (active) {
-        void syncSession(data.session ?? null);
-      }
-    })
-    .catch(() => {
-      if (active) {
-        onChange(null, null, null);
-      }
-    });
-
-  const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-    // Defer Supabase calls outside the listener to avoid auth lock contention.
-    setTimeout(() => {
-      if (active) {
-        void syncSession(session ?? null);
-      }
-    }, 0);
+    const profile = await ensureUserProfileDocument(user);
+    onChange(user, profile);
   });
-
-  return () => {
-    active = false;
-    listener.subscription.unsubscribe();
-  };
 }

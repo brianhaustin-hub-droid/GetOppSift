@@ -19,16 +19,17 @@ No other packages were added. The project package manager is Bun (`bun.lock`).
 
 There was **no Firebase, Firebase Admin, Firebase Auth or Firestore initialization in the Express backend** (`server/`, `server.ts`) before Part 6. The backend used in-memory development stores.
 
-In Part 7 Chunk 3 the frontend authentication was migrated from Firebase Auth/Firestore to Supabase Auth. The remaining Firebase items were then removed:
+Remaining Firebase references and why they remain:
 
-| Item | Status |
+| Item | Reason it remains |
 | --- | --- |
-| `firebase` package in `package.json` / `bun.lock` | Removed with `bun remove firebase`. |
-| `VITE_FIREBASE_*` in `.env.example` | Removed. |
-| `firestore.rules`, `firebase-blueprint.json` | Removed. |
-| `src/lib/firebase.ts` | Removed. |
+| `firebase` package in `package.json` / `bun.lock` | Still imported by unchanged frontend files: `src/lib/firebase.ts`, `src/services/authService.ts`, `src/hooks/useAuth.tsx`. Removing it would break the frontend build. |
+| `VITE_FIREBASE_*` in `.env.example` | Browser config for the unchanged frontend Firebase Auth code. Not read by the Express backend. |
+| `firestore.rules`, `firebase-blueprint.json` | Legacy Firebase project files. Not loaded by the backend. Kept because the frontend still targets Firebase Auth/Firestore until a separate frontend migration is approved. |
 
-The Express server has no Firebase or Firestore initialization. Automated tests check that no server file imports Firebase, Firestore or Gemini, and that no frontend source file imports Firebase.
+The Express server has no Firebase or Firestore initialization. Automated tests check that no server file imports Firebase, Firestore or Gemini.
+
+**Future task (not done, requires approval):** migrate the frontend auth files (`src/services/authService.ts`, `src/hooks/useAuth.tsx`, `src/lib/firebase.ts`) to Supabase Auth, then remove `firebase`, the `VITE_FIREBASE_*` variables and the Firebase project files.
 
 ## 3. Gemini / Google AI backend integrations removed
 
@@ -100,14 +101,17 @@ Server-side (Express):
 | `SUPABASE_PUBLISHABLE_KEY` | Public publishable key used to verify tokens |
 | `SUPABASE_SECRET_KEY` | Server-only secret key for privileged database operations |
 
-Frontend public variables (browser-safe, read at build time; not used by the server):
+Existing frontend public variables (not used by the server):
 
 | Variable | Purpose |
 | --- | --- |
-| `VITE_SUPABASE_URL` | Public project origin for Supabase Auth in the frontend |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Browser-safe publishable key (`sb_publishable_...`) for Supabase Auth in the frontend |
+| `VITE_SUPABASE_URL` | Public URL for the existing admin Supabase page |
+| `VITE_SUPABASE_ANON_KEY` | Public anon/publishable key currently read by the unchanged frontend helper |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Browser-safe publishable key reserved for the upcoming frontend auth migration; the unchanged frontend does not read it yet |
 
-`VITE_SUPABASE_ANON_KEY` is no longer read and was removed from `.env.example`. Never put `SUPABASE_SECRET_KEY` in a `VITE_` variable. Never commit real values. `.env.example` contains placeholders only. The frontend now rejects a missing, placeholder, secret or non-publishable key and no longer accepts credentials typed into the browser (see section 16).
+Never put `SUPABASE_SECRET_KEY` in a `VITE_` variable. Never commit real values. `.env.example` contains placeholders only.
+
+Existing frontend risk (not modified in this phase): the unchanged admin Supabase screen reads `VITE_SUPABASE_ANON_KEY`, not `VITE_SUPABASE_PUBLISHABLE_KEY`. It can save a user-entered key in browser `localStorage` and does not block a secret key from being pasted. Record this for a separate approved frontend security task.
 
 ## 8. Local development configuration
 
@@ -456,45 +460,12 @@ Staging is a separate Supabase project used for migration, schema and security v
 4. In a separate approved chunk, migrate frontend authentication from Firebase to Supabase Auth, switch the frontend to `VITE_SUPABASE_PUBLISHABLE_KEY`, remove the browser `localStorage` secret-entry risk, configure Auth email/redirect settings and test with a real staging test user.
 5. Connect business workflows to persistent Supabase repositories only in later approved chunks, preserving the existing API contracts.
 
-## 16. Frontend authentication migration (Part 7, Chunk 3)
-
-Chunk 3 migrated the frontend authentication from Firebase Auth/Firestore to Supabase Auth. Existing screens, routes, API paths and preview sessions are preserved. No production setting was changed and no real user account was created.
-
-### What changed
-
-- `src/lib/supabaseClient.ts` now reads only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. It validates the URL and requires the `sb_publishable_` key prefix. It refuses placeholders, missing values, `sb_secret_` keys and non-publishable keys, and never creates a client for invalid configuration.
-- The browser credential override was removed. Users can no longer type a URL/key into the admin Supabase screen or store credentials in `localStorage`. `clearLegacySupabaseOverrides()` removes any old `oppsift_supabase_url` / `oppsift_supabase_key` entries, and `SupabaseIntegrationModal` / `AdminSupabasePage` now show read-only environment status plus a test button.
-- `src/services/authService.ts` and `src/hooks/useAuth.tsx` use Supabase Auth for email/password sign-up, sign-in, email verification resend and refresh, password reset request and completion (`updatePassword`), sign-out, Google OAuth redirect and session state. `AuthUser` replaces the Firebase `User` shape. Remember-me controls whether the Supabase session is stored in `localStorage` or `sessionStorage`.
-- Authorization data comes only from Express `GET /api/v1/auth/me` with the Supabase access token. The frontend never derives roles from Supabase user metadata. `UserProfile.role` uses the trusted response.
-- `usePlatformSession()` exposes `sessionToken`: the preview token in development preview mode, and the signed-in Supabase access token otherwise. Existing workspace pages pass this token as `Authorization: Bearer <token>` to the unchanged Express API. `/api/v1/auth/me` server callers already verify Supabase tokens (Part 6).
-- Route guards now require a trusted profile: company routes need a non-contributor trusted role, contributor routes need a contributor or admin trusted role, and admin routes accept a real Supabase admin (`profile.role === 'admin'`) in addition to the non-production preview admin.
-- Firebase was removed: `src/lib/firebase.ts`, `firestore.rules`, `firebase-blueprint.json`, the `firebase` dependency, the `VITE_FIREBASE_*` variables and `VITE_SUPABASE_ANON_KEY`.
-- Tests updated in `tests/supabase-staging-connection.test.ts`: frontend uses the publishable key name, does not read the legacy anon name or pasted localStorage credentials, has no Firebase imports or `VITE_FIREBASE_` references, and `.env.example` has placeholders only.
-
-### Verification at the end of Chunk 3 (2026-12-19)
-
-- `bun run lint`: passed.
-- `bun run test`: 40 tests, 40 passed, 0 failed, 0 skipped. The three live read-only runtime RLS tests ran against staging and passed because server credentials are configured.
-- `bun run build`: passed. Production bundle scan (19 files): the secret key value, `SUPABASE_SECRET_KEY`, Firebase packages, `VITE_SUPABASE_ANON_KEY` and Firebase strings were all absent.
-- Staging Auth settings read-only check: Email provider enabled, `mailer_autoconfirm: false` (email confirmation required), sign-ups enabled, Google provider disabled, anonymous users disabled.
-- Staging data check: `auth.users = 0`, `app_users = 0`, `user_roles = 0`. No test user, real account or seed data was created.
-
-### Not verified and remaining manual configuration
-
-1. No live sign-in was tested because no staging test user exists and Chunk 3 must not create real accounts. Create a test user in the Supabase dashboard and complete a real email/password sign-in, verification link, password reset and sign-out on staging.
-2. `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` must be present in the environment that builds or runs the frontend for browser sign-in to work. They are separate from the server `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` names and were still missing from the shell. They can hold the same public project origin and publishable key.
-3. In Supabase Dashboard → Authentication → URL Configuration, set the Site URL and add redirect URLs for the frontend origin (for example `http://localhost:3000/verify-email` and `http://localhost:3000/forgot-password`).
-4. Google OAuth is not enabled on staging (`external.google: false`). The Google buttons call Supabase `signInWithOAuth` and will only work after the Google provider and its redirect URLs are configured. Until then, email/password is the usable method.
-5. Company registration: the database trigger intentionally creates every new account with `account_type = 'contributor'` and never reads role values from metadata. Requested company sign-ups record metadata only for future server provisioning. Assigning `account_type = 'company'` and creating the organization/membership remains a server-side provisioning step (same trust model as the admin role).
-6. Business workflows still use the existing in-memory Express API and boundary adapters. Connecting persistent Supabase repositories is a later chunk.
-7. Hosted pgTAP execution remains deferred under the safety note.
-
 ## Verification commands
 
 ```bash
 bun install
 bun run lint            # TypeScript check
-bun run build           # Frontend Vite build
+bun run build           # Frontend Vite build (unchanged frontend)
 bun run test            # node:test suites (Part 5 + Part 6 + Part 6.2 + Part 7)
 bun run supabase:check  # Read-only staging connectivity diagnostic (exits non-zero unless connected)
 ```

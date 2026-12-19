@@ -72,7 +72,7 @@ export function AdminGovernancePages({
 }: {
   view?: 'disputes' | 'support' | 'roles' | 'audit_logs' | 'settings' | 'system_health';
 }) {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [disputes, setDisputes] = useState<AdminDisputeRecord[]>([]);
@@ -86,13 +86,13 @@ export function AdminGovernancePages({
       setLoading(true);
       const [dispRes, logRes, setRes, hRes] = await Promise.all([
         platformApiFetch<{ disputes: AdminDisputeRecord[] }>('/api/v1/admin/disputes', {
-          token: sessionToken,
+          token: previewToken,
         }),
         platformApiFetch<{ logs: AdminAuditEvent[] }>('/api/v1/admin/audit-logs', {
-          token: sessionToken,
+          token: previewToken,
         }),
         platformApiFetch<{ settings: AdminPlatformSettings }>('/api/v1/admin/settings', {
-          token: sessionToken,
+          token: previewToken,
         }),
         platformApiFetch<Record<string, unknown>>('/api/health'),
       ]);
@@ -108,7 +108,7 @@ export function AdminGovernancePages({
     return () => {
       cancelled = true;
     };
-  }, [sessionToken, view]);
+  }, [previewToken, view]);
 
   async function handleSaveSettings() {
     if (!settings) return;
@@ -116,7 +116,7 @@ export function AdminGovernancePages({
       '/api/v1/admin/settings',
       {
         method: 'PUT',
-        token: sessionToken,
+        token: previewToken,
         body: {
           defaultSamplingRatePercent: settings.defaultSamplingRatePercent,
           enforceTwoPersonReviewForEscalations: settings.enforceTwoPersonReviewForEscalations,

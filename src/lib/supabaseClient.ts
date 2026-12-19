@@ -2,193 +2,47 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 export interface SupabaseEnvConfig {
   supabaseUrl: string;
-  supabasePublishableKey: string;
+  supabaseAnonKey: string;
 }
 
-export interface SupabaseEnvProblem {
-  key: string;
-  message: string;
-}
-
-export interface SupabaseEnvStatus {
-  configured: boolean;
-  missingKeys: string[];
-  invalidKeys: SupabaseEnvProblem[];
-}
-
-const PUBLISHABLE_KEY_PREFIX = 'sb_publishable_';
-const SECRET_KEY_PREFIX = 'sb_secret_';
-const PLACEHOLDER_PATTERN = /^(your_|<|replace|placeholder|example|change[_ -]?me)/i;
-const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-const REMEMBER_ME_KEY = 'oppsift_remember_me';
-const LEGACY_SUPABASE_URL_KEY = 'oppsift_supabase_url';
-const LEGACY_SUPABASE_KEY_KEY = 'oppsift_supabase_key';
-
-function cleanEnvValue(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-/**
- * Browser configuration for Supabase Auth. Only browser-safe VITE_ variables
- * are read. Server secret keys can never reach this code.
- */
 export function readSupabaseEnvConfig(): SupabaseEnvConfig {
+  // Check localStorage first for dynamic user config override, then env vars
+  const storedUrl = typeof window !== 'undefined' ? localStorage.getItem('oppsift_supabase_url') : '';
+  const storedKey = typeof window !== 'undefined' ? localStorage.getItem('oppsift_supabase_key') : '';
+
   return {
-    supabaseUrl: cleanEnvValue(import.meta.env.VITE_SUPABASE_URL),
-    supabasePublishableKey: cleanEnvValue(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
+    supabaseUrl: (storedUrl || import.meta.env.VITE_SUPABASE_URL || '').trim(),
+    supabaseAnonKey: (storedKey || import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim(),
   };
 }
 
-export function getSupabaseEnvStatus(): SupabaseEnvStatus {
-  const cfg = readSupabaseEnvConfig();
-  const missingKeys: string[] = [];
-  const invalidKeys: SupabaseEnvProblem[] = [];
-
-  if (!cfg.supabaseUrl) {
-    missingKeys.push('VITE_SUPABASE_URL');
-  } else {
-    try {
-      const parsed = new URL(cfg.supabaseUrl);
-      const isLocalHttp =
-        parsed.protocol === 'http:' && LOCAL_HOSTNAMES.has(parsed.hostname.toLowerCase());
-      const hasPathOrQuery =
-        (parsed.pathname && parsed.pathname !== '/') ||
-        Boolean(parsed.search) ||
-        Boolean(parsed.hash);
-      if (parsed.username || parsed.password) {
-        invalidKeys.push({
-          key: 'VITE_SUPABASE_URL',
-          message: 'VITE_SUPABASE_URL must not contain embedded credentials.',
-        });
-      } else if (parsed.protocol !== 'https:' && !isLocalHttp) {
-        invalidKeys.push({
-          key: 'VITE_SUPABASE_URL',
-          message: 'VITE_SUPABASE_URL must use https://.',
-        });
-      } else if (hasPathOrQuery) {
-        invalidKeys.push({
-          key: 'VITE_SUPABASE_URL',
-          message: 'VITE_SUPABASE_URL must be the project origin without a path or query.',
-        });
-      }
-    } catch {
-      invalidKeys.push({
-        key: 'VITE_SUPABASE_URL',
-        message: 'VITE_SUPABASE_URL is not a valid URL.',
-      });
-    }
+export function saveSupabaseConfig(url: string, key: string) {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('oppsift_supabase_url', url.trim());
+    localStorage.setItem('oppsift_supabase_key', key.trim());
+    // Clear cache to re-initialize
+    cachedClient = null;
   }
+}
 
-  const key = cfg.supabasePublishableKey;
-  if (!key) {
-    missingKeys.push('VITE_SUPABASE_PUBLISHABLE_KEY');
-  } else if (PLACEHOLDER_PATTERN.test(key)) {
-    invalidKeys.push({
-      key: 'VITE_SUPABASE_PUBLISHABLE_KEY',
-      message: 'VITE_SUPABASE_PUBLISHABLE_KEY still holds a placeholder value.',
-    });
-  } else if (key.startsWith(SECRET_KEY_PREFIX)) {
-    invalidKeys.push({
-      key: 'VITE_SUPABASE_PUBLISHABLE_KEY',
-      message: 'VITE_SUPABASE_PUBLISHABLE_KEY must never hold a secret key.',
-    });
-  } else if (!key.startsWith(PUBLISHABLE_KEY_PREFIX)) {
-    invalidKeys.push({
-      key: 'VITE_SUPABASE_PUBLISHABLE_KEY',
-      message: 'VITE_SUPABASE_PUBLISHABLE_KEY must be a publishable key (sb_publishable_...).',
-    });
-  } else if (key.length < 24) {
-    invalidKeys.push({
-      key: 'VITE_SUPABASE_PUBLISHABLE_KEY',
-      message: 'VITE_SUPABASE_PUBLISHABLE_KEY is too short to be a valid publishable key.',
-    });
+export function clearSupabaseConfig() {
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem('oppsift_supabase_url');
+    localStorage.removeItem('oppsift_supabase_key');
+    cachedClient = null;
   }
-
-  return {
-    configured: missingKeys.length === 0 && invalidKeys.length === 0,
-    missingKeys,
-    invalidKeys,
-  };
 }
 
 export function getMissingSupabaseEnvKeys(): string[] {
-  return getSupabaseEnvStatus().missingKeys;
+  const cfg = readSupabaseEnvConfig();
+  const missing: string[] = [];
+  if (!cfg.supabaseUrl) missing.push('VITE_SUPABASE_URL');
+  if (!cfg.supabaseAnonKey) missing.push('VITE_SUPABASE_ANON_KEY');
+  return missing;
 }
 
 export function isSupabaseConfigured(): boolean {
-  return getSupabaseEnvStatus().configured;
-}
-
-/**
- * "Remember me" controls whether the Supabase Auth session is stored in
- * localStorage (persists across browser restarts) or sessionStorage (cleared
- * when the browser session ends). Only a boolean preference is kept.
- */
-export function setRememberMePreference(remember: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(REMEMBER_ME_KEY, remember ? 'true' : 'false');
-  } catch {
-    // Storage can be blocked in private browsing; default behaviour applies.
-  }
-}
-
-function prefersLocalSession(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(REMEMBER_ME_KEY) !== 'false';
-  } catch {
-    return false;
-  }
-}
-
-const browserAuthStorage = {
-  getItem(key: string): string | null {
-    if (typeof window === 'undefined') return null;
-    try {
-      const store = prefersLocalSession() ? window.localStorage : window.sessionStorage;
-      return store.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  setItem(key: string, value: string): void {
-    if (typeof window === 'undefined') return;
-    try {
-      if (prefersLocalSession()) {
-        window.localStorage.setItem(key, value);
-        window.sessionStorage.removeItem(key);
-      } else {
-        window.sessionStorage.setItem(key, value);
-        window.localStorage.removeItem(key);
-      }
-    } catch {
-      // Ignore storage quota or privacy mode failures.
-    }
-  },
-  removeItem(key: string): void {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.removeItem(key);
-      window.sessionStorage.removeItem(key);
-    } catch {
-      // Ignore storage failures.
-    }
-  },
-};
-
-/**
- * Removes credentials that older builds allowed users to paste into browser
- * storage. The app now reads only environment configuration.
- */
-export function clearLegacySupabaseOverrides(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(LEGACY_SUPABASE_URL_KEY);
-    window.localStorage.removeItem(LEGACY_SUPABASE_KEY_KEY);
-  } catch {
-    // Ignore storage failures.
-  }
+  return getMissingSupabaseEnvKeys().length === 0;
 }
 
 let cachedClient: SupabaseClient | null = null;
@@ -199,19 +53,16 @@ export function getSupabaseClient(): SupabaseClient | null {
   }
 
   if (!cachedClient) {
-    clearLegacySupabaseOverrides();
     const cfg = readSupabaseEnvConfig();
     try {
-      cachedClient = createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, {
+      cachedClient = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: true,
-          storage: browserAuthStorage,
         },
       });
-    } catch {
-      cachedClient = null;
+    } catch (e) {
+      console.error('Failed to initialize Supabase client:', e);
       return null;
     }
   }

@@ -23,7 +23,7 @@ import {
 } from '../../types/part5Commercial';
 
 export function AdminManagedPilotsPage() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [pilots, setPilots] = useState<ManagedPilotRecord[]>([]);
@@ -50,7 +50,7 @@ export function AdminManagedPilotsPage() {
     setLoading(true);
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/workspace',
-      { token: sessionToken },
+      { token: previewToken },
     );
     if (res.ok && res.data?.workspace) {
       const list = res.data.workspace.managedPilots;
@@ -65,7 +65,7 @@ export function AdminManagedPilotsPage() {
   useEffect(() => {
     void loadWorkspace();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionToken]);
+  }, [previewToken]);
 
   const selectedPilot = pilots.find((p) => p.id === selectedPilotId) || pilots[0] || null;
 
@@ -76,7 +76,7 @@ export function AdminManagedPilotsPage() {
       '/api/v1/admin/part5/managed-pilots',
       {
         method: 'POST',
-        token: sessionToken,
+        token: previewToken,
         body: {
           ...newForm,
           domainExpertise: [newForm.useCaseCategory],
@@ -100,7 +100,7 @@ export function AdminManagedPilotsPage() {
       `/api/v1/admin/part5/managed-pilots/${pilotId}`,
       {
         method: 'PATCH',
-        token: sessionToken,
+        token: previewToken,
         body: { stageIndex: nextStageIndex },
       },
     );
@@ -115,7 +115,7 @@ export function AdminManagedPilotsPage() {
   const handleResetDemo = async () => {
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/reset-demo',
-      { method: 'POST', token: sessionToken },
+      { method: 'POST', token: previewToken },
     );
     if (res.ok && res.data?.workspace) {
       setPilots(res.data.workspace.managedPilots);
@@ -402,7 +402,7 @@ interface ModuleCheck {
 }
 
 export function AdminPlatformReadinessPage() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [apiCheck, setApiCheck] = useState<{
     checkedAt: string;
     healthOk: boolean;
@@ -424,7 +424,7 @@ export function AdminPlatformReadinessPage() {
         fetch('/api/demonstrations'),
         platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
           '/api/v1/admin/part5/workspace',
-          { token: sessionToken },
+          { token: previewToken },
         ),
       ]);
       const hJson = await hRes.json().catch(() => ({}));
@@ -446,7 +446,7 @@ export function AdminPlatformReadinessPage() {
   useEffect(() => {
     void runLiveChecks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionToken]);
+  }, [previewToken]);
 
   const checks: ModuleCheck[] = [
     {

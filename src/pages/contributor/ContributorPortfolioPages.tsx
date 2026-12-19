@@ -476,7 +476,7 @@ export function PortfolioDocumentView({
 }
 
 function usePortfolioData() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [portfolio, setPortfolio] = useState<ContributorPortfolio | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -487,7 +487,7 @@ function usePortfolioData() {
       setLoading(true);
       const res = await platformApiFetch<{ portfolio: ContributorPortfolio }>(
         '/api/v1/portfolios/me',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (cancelled) return;
       if (res.ok && res.data) {
@@ -502,9 +502,9 @@ function usePortfolioData() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
-  return { loading, portfolio, setPortfolio, error, sessionToken };
+  return { loading, portfolio, setPortfolio, error, previewToken };
 }
 
 export function ContributorPortfolioOverviewPage() {
@@ -657,7 +657,7 @@ export function ContributorPortfolioOverviewPage() {
 }
 
 export function ContributorPortfolioBuilderPage() {
-  const { loading, portfolio, setPortfolio, error, sessionToken } = usePortfolioData();
+  const { loading, portfolio, setPortfolio, error, previewToken } = usePortfolioData();
   const { pushToast } = useToast();
   const [saving, setSaving] = useState(false);
 
@@ -681,7 +681,7 @@ export function ContributorPortfolioBuilderPage() {
       '/api/v1/portfolios/me',
       {
         method: 'PUT',
-        token: sessionToken,
+        token: previewToken,
         body: {
           slug: next.slug,
           visibility: next.visibility,
@@ -1183,7 +1183,7 @@ export function ContributorPortfolioPreviewPage() {
 }
 
 export function ContributorPortfolioSettingsPage() {
-  const { loading, portfolio, setPortfolio, error, sessionToken } = usePortfolioData();
+  const { loading, portfolio, setPortfolio, error, previewToken } = usePortfolioData();
   const { pushToast } = useToast();
   const [saving, setSaving] = useState(false);
 
@@ -1194,7 +1194,7 @@ export function ContributorPortfolioSettingsPage() {
       '/api/v1/portfolios/me',
       {
         method: 'PUT',
-        token: sessionToken,
+        token: previewToken,
         body: {
           slug: portfolio.slug,
           visibility: portfolio.visibility,

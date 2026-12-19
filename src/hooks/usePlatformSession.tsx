@@ -6,12 +6,7 @@ import { useAuth } from './useAuth';
 
 interface PlatformSessionContextValue {
   canUseDevPreview: boolean;
-  /**
-   * Bearer token for Express API calls. It is the development preview token
-   * while a preview session is active, and the signed-in Supabase Auth access
-   * token otherwise.
-   */
-  sessionToken: string | null;
+  previewToken: string | null;
   previewAccount: PreviewSessionAccount | null;
   activeRole: PlatformAccountRole | null;
   isPreviewActive: boolean;
@@ -29,9 +24,8 @@ interface PlatformSessionContextValue {
 const PlatformSessionContext = createContext<PlatformSessionContextValue | null>(null);
 
 export function PlatformSessionProvider({ children }: { children: React.ReactNode }) {
-  const { accessToken } = useAuth();
   const canUseDevPreview = Boolean(import.meta.env.DEV);
-  // Preview tokens are strictly held in React memory only — never written to localStorage or sessionStorage
+  // Strictly held in React memory only — never written to localStorage or sessionStorage
   const [previewToken, setPreviewToken] = useState<string | null>(null);
   const [previewAccount, setPreviewAccount] = useState<PreviewSessionAccount | null>(null);
 
@@ -89,13 +83,12 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
   }, []);
 
   const isPreviewActive = Boolean(import.meta.env.DEV && previewToken && previewAccount);
-  const sessionToken = isPreviewActive ? previewToken : accessToken;
 
   return (
     <PlatformSessionContext.Provider
       value={{
         canUseDevPreview,
-        sessionToken,
+        previewToken,
         previewAccount,
         activeRole: previewAccount?.role ?? null,
         isPreviewActive,
@@ -150,9 +143,7 @@ export function CompanyRouteGuard({ children }: { children: React.ReactNode }) {
     return <Navigate to="/verify-email" replace />;
   }
 
-  // Trusted role comes from /api/v1/auth/me. Accounts without a trusted
-  // company or administrator profile cannot open the company workspace.
-  if (!profile || profile.role === 'contributor') {
+  if (profile && profile.role === 'contributor') {
     return <Navigate to="/contributor/dashboard" replace />;
   }
 
@@ -160,7 +151,6 @@ export function CompanyRouteGuard({ children }: { children: React.ReactNode }) {
 }
 
 export function AdminRouteGuard({ children }: { children: React.ReactNode }) {
-  const { user, profile, authReady } = useAuth();
   const { isPreviewActive, previewAccount } = usePlatformSession();
   const location = useLocation();
 
@@ -169,30 +159,10 @@ export function AdminRouteGuard({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#F8F8FF] flex items-center justify-center">
-        <div className="text-sm font-medium text-[#737B91]">Checking administrator session...</div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <Navigate
-        to={`/login?redirect=${encodeURIComponent(location.pathname)}`}
-        replace
-      />
-    );
-  }
-
-  if (!user.emailVerified) {
-    return <Navigate to="/verify-email" replace />;
-  }
-
-  if (profile?.role !== 'admin') {
-    return <Navigate to="/login" replace />;
-  }
-
-  return <>{children}</>;
+  return (
+    <Navigate
+      to={`/login?redirect=${encodeURIComponent(location.pathname)}`}
+      replace
+    />
+  );
 }

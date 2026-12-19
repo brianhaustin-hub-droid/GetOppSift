@@ -23,7 +23,7 @@ const ONBOARDING_STEPS = [
 ];
 
 export function CompanyOnboardingPage() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -38,7 +38,7 @@ export function CompanyOnboardingPage() {
       setLoading(true);
       const res = await platformApiFetch<{ organization: CompanyOrganization }>(
         '/api/v1/companies/organization',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (cancelled) return;
       if (res.ok && res.data) {
@@ -51,7 +51,7 @@ export function CompanyOnboardingPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
   async function saveOnboarding(nextStep: number, markComplete = false) {
     if (!org) return;
@@ -60,7 +60,7 @@ export function CompanyOnboardingPage() {
       '/api/v1/companies/onboarding',
       {
         method: 'PUT',
-        token: sessionToken,
+        token: previewToken,
         body: {
           name: org.name,
           legalEntityName: org.legalEntityName,
@@ -97,7 +97,7 @@ export function CompanyOnboardingPage() {
     if (!inviteEmail.trim()) return;
     const res = await platformApiFetch('/api/v1/companies/team/invitations', {
       method: 'POST',
-      token: sessionToken,
+      token: previewToken,
       body: { email: inviteEmail.trim(), role: inviteRole },
     });
     if (res.ok) {

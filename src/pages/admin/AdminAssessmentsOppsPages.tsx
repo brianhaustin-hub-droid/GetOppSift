@@ -20,7 +20,7 @@ Bilingual French-English AI Safety Reviewer,fr-en-ai-safety-reviewer,Language an
 
 export function AdminOpportunitiesPage({ createMode = false }: { createMode?: boolean }) {
   const { opportunityId } = useParams();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -37,7 +37,7 @@ export function AdminOpportunitiesPage({ createMode = false }: { createMode?: bo
     setLoading(true);
     const res = await platformApiFetch<{ opportunities: Opportunity[] }>(
       '/api/v1/admin/opportunities',
-      { token: sessionToken },
+      { token: previewToken },
     );
     setOpportunities(res.data?.opportunities || []);
     setLoading(false);
@@ -45,14 +45,14 @@ export function AdminOpportunitiesPage({ createMode = false }: { createMode?: bo
 
   useEffect(() => {
     void loadOpps();
-  }, [sessionToken]);
+  }, [previewToken]);
 
   async function handleCsvImport(dryRun: boolean) {
     const res = await platformApiFetch<{ report: typeof importReport }>(
       '/api/v1/admin/opportunities/import-csv',
       {
         method: 'POST',
-        token: sessionToken,
+        token: previewToken,
         body: { csvText, publishImmediately: publishOnImport, dryRun },
       },
     );
@@ -180,7 +180,7 @@ export function AdminAssessmentsAndBankPage({
 }: {
   view?: 'assessments' | 'question_bank' | 'builder' | 'reviews';
 }) {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [assessments, setAssessments] = useState<AdminAssessmentDefinition[]>([]);
@@ -197,7 +197,7 @@ export function AdminAssessmentsAndBankPage({
     const res = await platformApiFetch<{
       assessments: AdminAssessmentDefinition[];
       questionBank: AdminQuestionBankItem[];
-    }>('/api/v1/admin/assessments', { token: sessionToken });
+    }>('/api/v1/admin/assessments', { token: previewToken });
     setAssessments(res.data?.assessments || []);
     setQuestions(res.data?.questionBank || []);
     setLoading(false);
@@ -205,7 +205,7 @@ export function AdminAssessmentsAndBankPage({
 
   useEffect(() => {
     void loadAll();
-  }, [sessionToken]);
+  }, [previewToken]);
 
   async function handleAddQuestion(e: React.FormEvent) {
     e.preventDefault();
@@ -214,7 +214,7 @@ export function AdminAssessmentsAndBankPage({
       '/api/v1/admin/question-bank',
       {
         method: 'POST',
-        token: sessionToken,
+        token: previewToken,
         body: {
           domain: newQDomain,
           format: 'written_critique',
@@ -239,7 +239,7 @@ export function AdminAssessmentsAndBankPage({
       '/api/v1/admin/assessments',
       {
         method: 'POST',
-        token: sessionToken,
+        token: previewToken,
         body: {
           title: newAssmTitle.trim(),
           category: 'AI Response Evaluation',

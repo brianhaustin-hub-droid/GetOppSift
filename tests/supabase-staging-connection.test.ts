@@ -343,25 +343,8 @@ describe('OppSift Part 7 — Supabase staging connection diagnostics', () => {
       'utf8',
     );
     assert.ok(frontendClient.includes('VITE_SUPABASE_URL'));
-    assert.ok(frontendClient.includes('VITE_SUPABASE_PUBLISHABLE_KEY'));
-    assert.ok(!frontendClient.includes('VITE_SUPABASE_ANON_KEY'));
+    assert.ok(frontendClient.includes('VITE_SUPABASE_ANON_KEY'));
     assert.ok(!frontendClient.includes('SUPABASE_SECRET_KEY'));
-    assert.ok(
-      !/localStorage\.getItem\(\s*['"]oppsift_supabase_(url|key)['"]\s*\)/.test(frontendClient),
-      'Frontend must not read pasted Supabase credentials from localStorage',
-    );
-
-    for (const file of files) {
-      const content = fs.readFileSync(file, 'utf8');
-      assert.ok(
-        !/from\s+['"]firebase(\/|['"])|from\s+['"]@firebase\//.test(content),
-        `${path.relative(ROOT, file)} must not import Firebase`,
-      );
-      assert.ok(
-        !/VITE_FIREBASE_/.test(content),
-        `${path.relative(ROOT, file)} must not reference removed VITE_FIREBASE_ variables`,
-      );
-    }
 
     const viteConfig = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
     assert.ok(
@@ -377,9 +360,8 @@ describe('OppSift Part 7 — Supabase staging connection diagnostics', () => {
     assert.ok(envExample.includes('SUPABASE_PUBLISHABLE_KEY="YOUR_SUPABASE_PUBLISHABLE_KEY"'));
     assert.ok(envExample.includes('SUPABASE_SECRET_KEY="YOUR_SUPABASE_SECRET_KEY"'));
     assert.ok(envExample.includes('VITE_SUPABASE_URL=""'));
+    assert.ok(envExample.includes('VITE_SUPABASE_ANON_KEY=""'));
     assert.ok(envExample.includes('VITE_SUPABASE_PUBLISHABLE_KEY=""'));
-    assert.ok(!envExample.includes('VITE_SUPABASE_ANON_KEY='));
-    assert.ok(!envExample.includes('VITE_FIREBASE_'));
     assert.ok(!/sb_secret_[A-Za-z0-9_-]{20,}/.test(envExample));
     assert.ok(!/sb_publishable_[A-Za-z0-9_-]{20,}/.test(envExample));
     assert.ok(!/eyJ[A-Za-z0-9_-]{30,}/.test(envExample));

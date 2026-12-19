@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Core authenticated account metadata with role boundaries.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["contributor", "company", "admin"] },
+        "emailVerified": { "type": "boolean" },
+        "organizationName": { "type": "string", "maxLength": 160 },
+        "onboardingStatus": { "type": "string", "enum": ["pending_verification", "profile_incomplete", "active"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "emailVerified", "onboardingStatus", "createdAt", "updatedAt"]
+    },
+    "ContributorMetadata": {
+      "title": "ContributorMetadata",
+      "description": "Contributor profile, expertise, and verification status flags.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "linkedinVerificationStatus": { "type": "string", "enum": ["not_submitted", "pending_review", "verified", "rejected", "action_required"] },
+        "identityVerificationStatus": { "type": "string", "enum": ["not_started", "pending", "verified", "failed", "manual_review"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "linkedinVerificationStatus", "identityVerificationStatus", "createdAt", "updatedAt"]
+    },
+    "CompanyOrganization": {
+      "title": "CompanyOrganization",
+      "description": "Organization metadata owned by an authorized company representative.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "authorizedRepresentativeName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "businessEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "action_required"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "authorizedRepresentativeName", "businessEmail", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "Opportunity": {
+      "title": "Opportunity",
+      "description": "Publicly discoverable AI training opportunity record.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 160, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "category": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "experienceLevel": { "type": "string", "enum": ["entry", "intermediate", "senior", "specialist"] },
+        "compensationModel": { "type": "string", "enum": ["hourly", "task_based"] },
+        "currency": { "type": "string", "maxLength": 8 },
+        "publicationStatus": { "type": "string", "enum": ["draft", "pending_approval", "published", "archived"] },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "category", "description", "experienceLevel", "compensationModel", "currency", "publicationStatus", "publishedAt", "updatedAt"]
+    },
+    "CompanyEnquiry": {
+      "title": "CompanyEnquiry",
+      "description": "Validated contact or project brief enquiry submitted through the public contact form.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "organizationName": { "type": "string", "maxLength": 160 },
+        "topic": { "type": "string", "enum": ["company_project", "enterprise_evaluation", "contributor_support", "verification_privacy", "general"] },
+        "country": { "type": "string", "maxLength": 100 },
+        "message": { "type": "string", "minLength": 15, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "email", "topic", "country", "message", "createdAt"]
+    },
+    "LinkedInVerification": {
+      "title": "LinkedInVerification",
+      "description": "Consent-based LinkedIn public profile URL review record (separate from login).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "profileUrl": { "type": "string", "maxLength": 240 },
+        "ownershipConfirmed": { "type": "boolean" },
+        "reviewConsentAccepted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["not_submitted", "pending_review", "verified", "rejected", "action_required"] },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "profileUrl", "ownershipConfirmed", "reviewConsentAccepted", "status", "submittedAt", "updatedAt"]
+    },
+    "IdentityVerificationStatus": {
+      "title": "IdentityVerificationStatus",
+      "description": "Non-sensitive provider session reference and verification status only; never stores ID images.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 64 },
+        "providerReferenceId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["not_started", "pending", "verified", "failed", "manual_review"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "providerName", "status", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account metadata isolated to owner and admins."
+    },
+    "/contributors/{userId}": {
+      "schema": { "$ref": "#/entities/ContributorMetadata" },
+      "description": "Contributor profile metadata isolated to owner and admins."
+    },
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/CompanyOrganization" },
+      "description": "Company organization metadata accessible only to authorized company owner and admins."
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": { "$ref": "#/entities/Opportunity" },
+      "description": "Opportunities directory; public read only when publicationStatus == 'published'."
+    },
+    "/company_enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/CompanyEnquiry" },
+      "description": "Admin-readable contact and company enquiry submissions."
+    },
+    "/linkedin_verifications/{userId}": {
+      "schema": { "$ref": "#/entities/LinkedInVerification" },
+      "description": "Contributor LinkedIn URL review submissions; status updates restricted to admins."
+    },
+    "/identity_verifications/{userId}": {
+      "schema": { "$ref": "#/entities/IdentityVerificationStatus" },
+      "description": "Provider status metadata only; writes restricted to server/admin."
+    }
+  }
+}

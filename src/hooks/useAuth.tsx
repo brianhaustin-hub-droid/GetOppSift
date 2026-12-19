@@ -1,8 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import {
-  getMissingSupabaseEnvKeys,
-  isSupabaseConfigured,
-} from '../lib/supabaseClient';
+import { User } from 'firebase/auth';
+import { getMissingFirebaseEnvKeys, isFirebaseConfigured } from '../lib/firebase';
 import {
   loginWithEmail,
   logoutAccount,
@@ -13,15 +11,14 @@ import {
   signInWithGoogle,
   subscribeAuthState,
 } from '../services/authService';
-import { AccountType, AuthUser, RegisterPayload, UserProfile } from '../types/auth';
+import { AccountType, RegisterPayload, UserProfile } from '../types/auth';
 
 interface AuthContextValue {
-  user: AuthUser | null;
+  user: User | null;
   profile: UserProfile | null;
-  accessToken: string | null;
   authReady: boolean;
-  supabaseConfigured: boolean;
-  missingSupabaseKeys: string[];
+  firebaseConfigured: boolean;
+  missingFirebaseKeys: string[];
   signInGoogle: (accountType?: AccountType, organizationName?: string) => Promise<UserProfile>;
   signInEmail: (email: string, password: string, rememberMe: boolean) => Promise<UserProfile>;
   registerEmail: (payload: RegisterPayload) => Promise<UserProfile>;
@@ -34,19 +31,17 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  const supabaseConfigured = isSupabaseConfigured();
-  const missingSupabaseKeys = getMissingSupabaseEnvKeys();
+  const firebaseConfigured = isFirebaseConfigured();
+  const missingFirebaseKeys = getMissingFirebaseEnvKeys();
 
   useEffect(() => {
-    const unsubscribe = subscribeAuthState((nextUser, nextProfile, nextAccessToken) => {
-      setUser(nextUser);
-      setProfile(nextProfile);
-      setAccessToken(nextAccessToken);
+    const unsubscribe = subscribeAuthState((fbUser, userProfile) => {
+      setUser(fbUser);
+      setProfile(userProfile);
       setAuthReady(true);
     });
     return unsubscribe;
@@ -83,7 +78,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshVerification = useCallback(async () => {
     const verified = await refreshEmailVerificationStatus();
     if (verified) {
-      setUser((prev) => (prev ? { ...prev, emailVerified: true } : prev));
       setProfile((prev) => (prev ? { ...prev, emailVerified: true } : prev));
     }
     return verified;
@@ -97,7 +91,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await logoutAccount();
     setUser(null);
     setProfile(null);
-    setAccessToken(null);
   }, []);
 
   return (
@@ -105,10 +98,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         profile,
-        accessToken,
         authReady,
-        supabaseConfigured,
-        missingSupabaseKeys,
+        firebaseConfigured,
+        missingFirebaseKeys,
         signInGoogle,
         signInEmail,
         registerEmail,

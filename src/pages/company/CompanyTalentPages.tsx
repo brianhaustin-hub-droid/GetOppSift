@@ -15,7 +15,7 @@ import {
 } from '../../types/platformExtended';
 
 export function CompanyTalentDiscoveryPage({ savedOnly = false }: { savedOnly?: boolean }) {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -36,11 +36,11 @@ export function CompanyTalentDiscoveryPage({ savedOnly = false }: { savedOnly?: 
 
     const [projRes, talRes] = await Promise.all([
       platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', {
-        token: sessionToken,
+        token: previewToken,
       }),
       platformApiFetch<{ candidates: ContributorMatchCandidate[] }>(
         `/api/v1/companies/talent?${params.toString()}`,
-        { token: sessionToken },
+        { token: previewToken },
       ),
     ]);
     setProjects(projRes.data?.projects || []);
@@ -53,12 +53,12 @@ export function CompanyTalentDiscoveryPage({ savedOnly = false }: { savedOnly?: 
 
   useEffect(() => {
     void loadData('', '');
-  }, [sessionToken]);
+  }, [previewToken]);
 
   async function handleToggleShortlist(uid: string) {
     const res = await platformApiFetch<{ shortlisted: boolean }>(
       `/api/v1/companies/talent/${uid}/shortlist`,
-      { method: 'POST', token: sessionToken },
+      { method: 'POST', token: previewToken },
     );
     if (res.ok && res.data) {
       setCandidates((prev) =>
@@ -75,7 +75,7 @@ export function CompanyTalentDiscoveryPage({ savedOnly = false }: { savedOnly?: 
     if (!inviteTarget || !selectedProjectId) return;
     const res = await platformApiFetch('/api/v1/companies/invitations', {
       method: 'POST',
-      token: sessionToken,
+      token: previewToken,
       body: {
         projectId: selectedProjectId,
         contributorUid: inviteTarget.uid,
@@ -340,7 +340,7 @@ export function CompanyTalentDiscoveryPage({ savedOnly = false }: { savedOnly?: 
 
 export function CompanyTalentDetailPage() {
   const { contributorId = '' } = useParams();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [candidate, setCandidate] = useState<ContributorMatchCandidate | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -349,7 +349,7 @@ export function CompanyTalentDetailPage() {
     async function load() {
       const res = await platformApiFetch<{ candidates: ContributorMatchCandidate[] }>(
         '/api/v1/companies/talent',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (!cancelled) {
         setCandidate(
@@ -362,7 +362,7 @@ export function CompanyTalentDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken, contributorId]);
+  }, [previewToken, contributorId]);
 
   return (
     <CompanyShell
@@ -404,7 +404,7 @@ export function CompanyTalentDetailPage() {
 }
 
 export function CompanyInvitationsPage() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [invitations, setInvitations] = useState<CompanyInvitationRecord[]>([]);
 
@@ -413,7 +413,7 @@ export function CompanyInvitationsPage() {
     async function load() {
       const res = await platformApiFetch<{ invitations: CompanyInvitationRecord[] }>(
         '/api/v1/companies/talent',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (!cancelled) {
         setInvitations(res.data?.invitations || []);
@@ -424,7 +424,7 @@ export function CompanyInvitationsPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
   return (
     <CompanyShell

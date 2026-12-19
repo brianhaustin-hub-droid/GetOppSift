@@ -30,7 +30,7 @@ export function AdminCustomerDiscoveryPage({
 }: {
   tab?: 'overview' | 'segments' | 'interviews' | 'evidence';
 }) {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState<Part5CommercialWorkspace | null>(null);
@@ -66,7 +66,7 @@ export function AdminCustomerDiscoveryPage({
     setLoading(true);
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/workspace',
-      { token: sessionToken },
+      { token: previewToken },
     );
     if (res.ok && res.data?.workspace) setWs(res.data.workspace);
     setLoading(false);
@@ -75,7 +75,7 @@ export function AdminCustomerDiscoveryPage({
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionToken]);
+  }, [previewToken]);
 
   const handleLogInterview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,7 +83,7 @@ export function AdminCustomerDiscoveryPage({
       '/api/v1/admin/part5/discovery/interviews',
       {
         method: 'POST',
-        token: sessionToken,
+        token: previewToken,
         body: {
           segmentId: interviewForm.segmentId,
           organizationType: interviewForm.organizationType,
@@ -131,7 +131,7 @@ export function AdminCustomerDiscoveryPage({
       '/api/v1/admin/part5/discovery/evidence',
       {
         method: 'POST',
-        token: sessionToken,
+        token: previewToken,
         body: evidenceDraft,
       },
     );
@@ -456,7 +456,7 @@ export function AdminCrmPage({
 }: {
   tab?: 'organizations' | 'opportunities' | 'followups';
 }) {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState<Part5CommercialWorkspace | null>(null);
@@ -485,7 +485,7 @@ export function AdminCrmPage({
     setLoading(true);
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/workspace',
-      { token: sessionToken },
+      { token: previewToken },
     );
     if (res.ok && res.data?.workspace) {
       setWs(res.data.workspace);
@@ -508,13 +508,13 @@ export function AdminCrmPage({
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionToken]);
+  }, [previewToken]);
 
   const handleAddOrg = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await platformApiFetch<{ organization: CrmOrganization }>(
       '/api/v1/admin/part5/crm/organizations',
-      { method: 'POST', token: sessionToken, body: orgForm },
+      { method: 'POST', token: previewToken, body: orgForm },
     );
     if (res.ok && res.data?.organization) {
       const org = res.data.organization;
@@ -540,7 +540,7 @@ export function AdminCrmPage({
     e.preventDefault();
     const res = await platformApiFetch<{ opportunity: CrmOpportunity }>(
       '/api/v1/admin/part5/crm/opportunities',
-      { method: 'POST', token: sessionToken, body: oppForm },
+      { method: 'POST', token: previewToken, body: oppForm },
     );
     if (res.ok && res.data?.opportunity) {
       const opp = res.data.opportunity;
@@ -558,7 +558,7 @@ export function AdminCrmPage({
   const handleMoveStage = async (oppId: string, stageIndex: number) => {
     const res = await platformApiFetch<{ opportunity: CrmOpportunity }>(
       `/api/v1/admin/part5/crm/opportunities/${oppId}`,
-      { method: 'PATCH', token: sessionToken, body: { stageIndex } },
+      { method: 'PATCH', token: previewToken, body: { stageIndex } },
     );
     if (res.ok && res.data?.opportunity) {
       setWs((prev) =>
@@ -578,7 +578,7 @@ export function AdminCrmPage({
     e.preventDefault();
     const res = await platformApiFetch<{ followUp: CrmFollowUp }>(
       '/api/v1/admin/part5/crm/followups',
-      { method: 'POST', token: sessionToken, body: fuForm },
+      { method: 'POST', token: previewToken, body: fuForm },
     );
     if (res.ok && res.data?.followUp) {
       setWs((prev) =>
