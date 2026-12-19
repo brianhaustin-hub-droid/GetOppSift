@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: playwright-e2e-${{ github.ref }}
@@ -49,6 +50,25 @@ jobs:
         env:
           CI: 'true'
           NODE_ENV: development
+
+      - name: Open issue with failure log
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const log = fs.readFileSync('/tmp/playwright.log', 'utf8').slice(-8000);
+            const ctxFiles = require('child_process').execSync('find test-results -name error-context.md 2>/dev/null').toString().trim().split('\n').filter(Boolean);
+            let ctx = '';
+            for (const f of ctxFiles.slice(0, 5)) { ctx += '\n--- ' + f + ' ---\n' + fs.readFileSync(f, 'utf8').slice(0, 4000); }
+            const body = '````\n' + log + '\n````\n\nError contexts:\n````\n' + ctx + '\n````';
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: 'Playwright E2E failure (debug)',
+              body,
+            });
 
       - name: Upload Playwright HTML report
         if: always()
