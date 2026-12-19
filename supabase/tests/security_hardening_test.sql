@@ -21,7 +21,7 @@ insert into auth.users (
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at
 )
 values
-  ('10000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'contributor.a@example.test', null, '{}'::jsonb, '{"full_name":"Synthetic Contributor A"}'::jsonb, now(), now()),
+  ('10000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'contributor.a@example.test', now(), '{}'::jsonb, '{"full_name":"Synthetic Contributor A"}'::jsonb, now(), now()),
   ('10000000-0000-4000-8000-000000000002', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'contributor.b@example.test', now(), '{}'::jsonb, '{"full_name":"Synthetic Contributor B"}'::jsonb, now(), now()),
   ('10000000-0000-4000-8000-000000000003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'company.a@example.test', now(), '{}'::jsonb, '{"full_name":"Synthetic Company A Owner"}'::jsonb, now(), now()),
   ('10000000-0000-4000-8000-000000000004', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'company.b@example.test', now(), '{}'::jsonb, '{"full_name":"Synthetic Company B Owner"}'::jsonb, now(), now()),
@@ -958,7 +958,7 @@ select is(
 
 select is(
   (select amount from public.earnings where id = '10000000-0000-4000-8000-000000000601'),
-  10::numeric,
+  10,
   'final state: earnings amount unchanged'
 );
 
