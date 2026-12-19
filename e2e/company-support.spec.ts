@@ -35,7 +35,6 @@ test.describe.serial('company support (demo mode)', () => {
 
     const ticketButton = page.getByRole('button', { name: new RegExp(subject) });
     await expect(ticketButton).toBeVisible();
-    await ticketButton.click();
 
     await page.getByPlaceholder(/reply to support/i).fill('Company follow-up from Playwright.');
     await page.getByRole('button', { name: /^reply$/i }).click();
