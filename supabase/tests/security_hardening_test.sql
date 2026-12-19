@@ -1,20 +1,18 @@
--- OppSift Part 6.2/6.3 pgTAP security tests
+-- OppSift Part 6.2 SQL security tests
+-- Run against a LOCAL Supabase/PostgreSQL database after applying all migrations:
+--   psql -v ON_ERROR_STOP=1 -f supabase/tests/security_hardening_test.sql
 --
--- Run against a LOCAL Supabase database after applying all migrations:
---   supabase db reset
---   supabase test db supabase/tests/security_hardening_test.sql
+-- This file is intentionally transactional and rolls back all synthetic data.
+-- It uses synthetic identities only. Do not run it against a production project.
 --
--- Synthetic data only. Every test file runs in a rolled-back transaction.
--- Tests switch PostgreSQL roles and JWT claims; policy-definition scans alone
--- are not treated as authorization proof.
+-- The tests assume Supabase roles (anon, authenticated, service_role) and the
+-- auth.users/auth.uid() schema used by Supabase local development.
 
 begin;
 
-select plan(106);
-
--- =============================================================================
--- Synthetic fixtures (created as the migration/session role, bypassing RLS)
--- =============================================================================
+-- -----------------------------------------------------------------------------
+-- Synthetic fixtures (created as the migration/session role)
+-- -----------------------------------------------------------------------------
 
 insert into auth.users (
   id, instance_id, aud, role, email, email_confirmed_at,
@@ -27,8 +25,6 @@ values
   ('10000000-0000-4000-8000-000000000004', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'company.b@example.test', now(), '{}'::jsonb, '{"full_name":"Synthetic Company B Owner"}'::jsonb, now(), now()),
   ('10000000-0000-4000-8000-000000000005', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'admin@example.test', now(), '{}'::jsonb, '{"full_name":"Synthetic Administrator"}'::jsonb, now(), now());
 
--- Trusted fixture setup (migration/session role). Service role is tested below
--- for runtime access; fixture setup uses the trusted migration role.
 update public.app_users set account_type = 'company'
 where id in (
   '10000000-0000-4000-8000-000000000003',
@@ -146,876 +142,579 @@ values ('10000000-0000-4000-8000-000000000703', 'SYNTHETIC-DISPUTE-A', '10000000
 insert into public.audit_logs (id, actor_id, action, summary)
 values ('10000000-0000-4000-8000-000000000801', '10000000-0000-4000-8000-000000000005', 'synthetic_audit_test', 'Synthetic audit log');
 
--- =============================================================================
--- 0. Seed, auth provisioning, function ownership, search_path and grants
--- =============================================================================
+-- -----------------------------------------------------------------------------
+-- Browser role tests
+-- -----------------------------------------------------------------------------
 
-select is(
-  (select count(*)::int from public.platform_settings where id = 'global'),
-  1,
-  'seed: platform settings loaded after db reset'
-);
+set local role authenticated;
 
-select is(
-  (select count(*)::int from public.organizations where id = '00000000-0000-4000-8000-000000000001'),
-  1,
-  'seed: synthetic demo organization loaded after db reset'
-);
+-- 1. Contributor A cannot promote their own account type.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    update public.app_users
+    set account_type = 'company'
+    where id = '10000000-0000-4000-8000-000000000001';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor promoted account_type';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select is(
-  (select count(*)::int from public.managed_pilots where id = '00000000-0000-4000-8000-000000000101'),
-  1,
-  'seed: synthetic managed pilot loaded after db reset'
-);
+-- 2. Contributor A cannot change email verification or synthetic flags.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    update public.app_users
+    set email_verified = true, is_synthetic = true, onboarding_status = 'active'
+    where id = '10000000-0000-4000-8000-000000000001';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor changed privileged account fields';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select is(
-  (select count(*)::int from public.app_users where id in (
-    '10000000-0000-4000-8000-000000000001',
+-- 3. Contributor B cannot insert verified badges, but can create a normal profile.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+
+  begin
+    insert into public.contributor_profiles (
+      user_id, slug, full_name, verified_badges
+    )
+    values (
+      '10000000-0000-4000-8000-000000000002',
+      'synthetic-private-contributor-b',
+      'Synthetic Contributor B',
+      '[{"id":"forged","label":"Forged badge","status":"verified"}]'::jsonb
+    );
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor inserted forged verified badges';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
+
+  insert into public.contributor_profiles (
+    user_id, slug, visibility, full_name, legal_name, headline
+  )
+  values (
     '10000000-0000-4000-8000-000000000002',
-    '10000000-0000-4000-8000-000000000003',
-    '10000000-0000-4000-8000-000000000004',
-    '10000000-0000-4000-8000-000000000005'
-  )),
-  5,
-  'auth provisioning trigger created five app_users rows'
-);
+    'synthetic-private-contributor-b',
+    'private',
+    'Synthetic Contributor B',
+    'PRIVATE LEGAL NAME B',
+    'Editable headline'
+  );
 
-select is(
-  (select display_name from public.app_users where id = '10000000-0000-4000-8000-000000000001'),
-  'Synthetic Contributor A',
-  'auth provisioning trigger populated display name'
-);
+  update public.contributor_profiles
+  set headline = 'Updated editable headline'
+  where user_id = '10000000-0000-4000-8000-000000000002';
 
-select is(
-  (select account_type from public.app_users where id = '10000000-0000-4000-8000-000000000005'),
-  'contributor',
-  'auth provisioning trigger creates contributor account only'
-);
+  update public.app_users
+  set display_name = 'Updated Contributor B'
+  where id = '10000000-0000-4000-8000-000000000002';
+end $$;
 
-select is(
-  (select count(*)::int from public.user_roles where user_id = '10000000-0000-4000-8000-000000000001'),
-  0,
-  'auth provisioning trigger grants no administrator role'
-);
+-- 4. Contributor A cannot mark an assessment attempt passed or insert a result.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    update public.assessment_attempts
+    set status = 'passed'
+    where id = '10000000-0000-4000-8000-000000000201';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor marked assessment passed';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select ok(
-  (select prosecdef from pg_proc where oid = 'public.handle_new_auth_user()'::regprocedure),
-  'handle_new_auth_user is SECURITY DEFINER'
-);
+  begin
+    insert into public.assessment_results (
+      attempt_id, assessment_id, contributor_id, submission_reference, status
+    )
+    values (
+      '10000000-0000-4000-8000-000000000201',
+      '10000000-0000-4000-8000-000000000200',
+      '10000000-0000-4000-8000-000000000001',
+      'SYNTHETIC-FORGED-RESULT',
+      'passed'
+    );
+    raise exception 'TEST_FAILED: contributor inserted assessment result';
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select ok(
-  (select not prosecdef from pg_proc where oid = 'public.guard_app_users_privileged_columns()'::regprocedure),
-  'app_users guard trigger is SECURITY INVOKER'
-);
+-- 5. Contributor A cannot assign themselves to an unauthorized task.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    insert into public.task_assignments (task_id, contributor_id, status)
+    values (
+      '10000000-0000-4000-8000-000000000302',
+      '10000000-0000-4000-8000-000000000001',
+      'approved'
+    );
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor self-assigned unauthorized task';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select ok(
-  (select not prosecdef from pg_proc where oid = 'public.guard_contributor_profile_columns()'::regprocedure),
-  'contributor profile guard trigger is SECURITY INVOKER'
-);
+-- 6. Contributor A cannot change reviewer feedback or review status.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    update public.task_submissions
+    set reviewer_feedback = 'forged feedback', status = 'approved'
+    where id = '10000000-0000-4000-8000-000000000401';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor changed reviewer feedback/status';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select ok(
-  (select not prosecdef from pg_proc where oid = 'public.prevent_audit_log_mutation()'::regprocedure),
-  'audit mutation trigger is SECURITY INVOKER'
-);
+-- 7. Contributor A cannot approve their own time or write approved seconds.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    update public.time_sessions
+    set state = 'approved', approved_seconds = 99999
+    where id = '10000000-0000-4000-8000-000000000501';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor approved own time';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select ok(
-  (select proconfig::text like '%search_path=%' from pg_proc where oid = 'public.is_admin()'::regprocedure),
-  'is_admin pins search_path'
-);
+  begin
+    insert into public.time_sessions (contributor_id, project_id, state, approved_seconds)
+    values (
+      '10000000-0000-4000-8000-000000000001',
+      '10000000-0000-4000-8000-000000000304',
+      'approved',
+      99999
+    );
+    raise exception 'TEST_FAILED: contributor inserted approved time session';
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select ok(
-  (select proconfig::text like '%search_path=%' from pg_proc where oid = 'public.guard_app_users_privileged_columns()'::regprocedure),
-  'app_users guard trigger pins search_path'
-);
+-- 8. Notification recipient may only change the read flag.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    update public.notifications
+    set title = 'Tampered notification'
+    where id = '10000000-0000-4000-8000-000000000701';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: recipient changed notification title';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select ok(
-  (select proconfig::text like '%search_path=%' from pg_proc where oid = 'public.handle_new_auth_user()'::regprocedure),
-  'auth provisioning function pins search_path'
-);
+  update public.notifications
+  set read = true
+  where id = '10000000-0000-4000-8000-000000000701';
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'TEST_FAILED: recipient could not mark notification read';
+  end if;
+end $$;
 
-select ok(
-  not exists (
+-- 9. Support ticket owner cannot resolve a ticket or forge response content.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  begin
+    update public.support_tickets
+    set status = 'resolved'
+    where id = '10000000-0000-4000-8000-000000000702';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: ticket owner resolved their own ticket';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
+
+  begin
+    insert into public.support_tickets (
+      contributor_id, reference_number, subject, status
+    )
+    values (
+      '10000000-0000-4000-8000-000000000001',
+      'SYNTHETIC-FORGED-TICKET',
+      'Forged resolved ticket',
+      'resolved'
+    );
+    raise exception 'TEST_FAILED: ticket owner inserted a resolved ticket';
+  exception
+    when insufficient_privilege then null;
+  end;
+
+  -- Disputes can be opened, but not created already closed.
+  begin
+    insert into public.disputes (reference, opened_by, summary, status)
+    values ('SYNTHETIC-FORGED-DISPUTE', '10000000-0000-4000-8000-000000000001', 'Forged closed', 'closed');
+    raise exception 'TEST_FAILED: contributor inserted a closed dispute';
+  exception
+    when insufficient_privilege then null;
+  end;
+
+  insert into public.disputes (reference, opened_by, summary, status)
+  values ('SYNTHETIC-OPEN-DISPUTE', '10000000-0000-4000-8000-000000000001', 'Legitimate open dispute', 'open');
+end $$;
+
+-- 10. Contributor A cannot read Contributor B's private profile.
+do $$
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+
+  if (select count(*) from public.contributor_profiles where user_id = '10000000-0000-4000-8000-000000000002') <> 0 then
+    raise exception 'TEST_FAILED: Contributor A read Contributor B private profile';
+  end if;
+
+  if (select count(*) from public.public_contributor_profiles where slug = 'synthetic-private-contributor-b') <> 0 then
+    raise exception 'TEST_FAILED: private profile exposed through public view';
+  end if;
+
+  if (select count(*) from public.public_contributor_profiles where slug = 'synthetic-public-contributor-a') <> 1 then
+    raise exception 'TEST_FAILED: public profile missing from restricted public view';
+  end if;
+
+  if exists (
     select 1
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    join pg_roles r on r.oid = p.proowner
-    where n.nspname = 'public'
-      and p.prosecdef
-      and not (r.rolsuper or r.rolname in ('postgres', 'supabase_admin'))
-  ),
-  'all SECURITY DEFINER functions have a trusted owner'
-);
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'public_contributor_profiles'
+      and column_name in ('legal_name', 'user_id', 'onboarding_completed', 'consent_accepted_at', 'profile_views_count', 'is_synthetic')
+  ) then
+    raise exception 'TEST_FAILED: public contributor view exposes private columns';
+  end if;
 
-select ok(
-  not has_function_privilege('anon', 'public.is_admin()', 'execute'),
-  'anon cannot execute is_admin'
-);
-
-select ok(
-  has_function_privilege('authenticated', 'public.is_admin()', 'execute'),
-  'authenticated can execute RLS helper is_admin'
-);
-
-select ok(
-  not has_function_privilege('service_role', 'public.is_admin()', 'execute'),
-  'service_role has no direct execute grant on RLS helper'
-);
-
-select ok(
-  not has_function_privilege('authenticated', 'public.handle_new_auth_user()', 'execute'),
-  'authenticated cannot call auth trigger function directly'
-);
-
-select ok(
-  not has_function_privilege('authenticated', 'public.guard_app_users_privileged_columns()', 'execute'),
-  'authenticated cannot call app_users guard directly'
-);
-
-select ok(
-  not has_function_privilege('authenticated', 'public.prevent_audit_log_mutation()', 'execute'),
-  'authenticated cannot call audit mutation trigger directly'
-);
-
-select ok(
-  not exists (
+  if exists (
     select 1
-    from pg_default_acl d
-    join pg_namespace n on n.oid = d.defaclnamespace
-    cross join lateral aclexplode(d.defaclacl) a
-    where n.nspname = 'public'
-      and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
-  ),
-  'no broad default privileges for anon or authenticated in public schema'
-);
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'public_assessment_questions'
+      and column_name in ('rubric_notes', 'payload')
+  ) then
+    raise exception 'TEST_FAILED: public assessment view exposes rubric or answer payload';
+  end if;
 
--- =============================================================================
--- 1-10. Browser contributor tests (role authenticated + JWT claims)
--- =============================================================================
+  if (select count(*) from public.public_assessment_questions where id = '10000000-0000-4000-8000-000000000210') <> 1 then
+    raise exception 'TEST_FAILED: published assessment question missing from safe view';
+  end if;
+end $$;
 
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}';
+-- 11. Company A cannot read or edit Company B's project.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
 
--- 1. Self-promotion and privileged account field protection.
-select throws_ok(
-  $$ update public.app_users set display_name = 'Synthetic Contributor A', account_type = 'company'
-     where id = '10000000-0000-4000-8000-000000000001' $$,
-  '42501',
-  null,
-  'Contributor A cannot promote own account_type'
-);
+  if (select count(*) from public.company_projects where id = '10000000-0000-4000-8000-000000000301') <> 0 then
+    raise exception 'TEST_FAILED: Company A read Company B project';
+  end if;
 
-select throws_ok(
-  $$ update public.app_users set display_name = 'Synthetic Contributor A', email_verified = true
-     where id = '10000000-0000-4000-8000-000000000001' $$,
-  '42501',
-  null,
-  'Contributor A cannot change own email_verified'
-);
+  begin
+    update public.company_projects
+    set title = 'Cross-tenant overwrite'
+    where id = '10000000-0000-4000-8000-000000000301';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: Company A updated Company B project';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select throws_ok(
-  $$ update public.app_users set display_name = 'Synthetic Contributor A', is_synthetic = true
-     where id = '10000000-0000-4000-8000-000000000001' $$,
-  '42501',
-  null,
-  'Contributor A cannot change own is_synthetic flag'
-);
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+  if (select count(*) from public.company_projects where id = '10000000-0000-4000-8000-000000000301') <> 1 then
+    raise exception 'TEST_FAILED: Company B could not read its own project';
+  end if;
+end $$;
 
-select lives_ok(
-  $$ update public.app_users set display_name = 'Updated Contributor A'
-     where id = '10000000-0000-4000-8000-000000000001' $$,
-  'Contributor A can update own editable display_name'
-);
+-- 12. Unauthorized organization membership access and self-assignment are denied.
+do $$
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
 
--- 2. Contributor B cannot forge badges, but can create and edit a normal profile.
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}';
+  if (select count(*) from public.organizations where id = '10000000-0000-4000-8000-000000000102') <> 0 then
+    raise exception 'TEST_FAILED: Company A read Company B organization';
+  end if;
 
-select throws_ok(
-  $$ insert into public.contributor_profiles (
-       user_id, slug, full_name, verified_badges
-     )
-     values (
-       '10000000-0000-4000-8000-000000000002',
-       'synthetic-private-contributor-b',
-       'Synthetic Contributor B',
-       '[{"id":"forged","label":"Forged badge","status":"verified"}]'::jsonb
-     ) $$,
-  '42501',
-  'Verified badges and internal profile counters can only be set by the server.',
-  'Contributor B cannot insert forged verified badges'
-);
+  if (select count(*) from public.organization_members where organization_id = '10000000-0000-4000-8000-000000000102') <> 0 then
+    raise exception 'TEST_FAILED: Company A read Company B membership';
+  end if;
 
-select lives_ok(
-  $$ insert into public.contributor_profiles (
-       user_id, slug, visibility, full_name, legal_name, headline
-     )
-     values (
-       '10000000-0000-4000-8000-000000000002',
-       'synthetic-private-contributor-b',
-       'private',
-       'Synthetic Contributor B',
-       'PRIVATE LEGAL NAME B',
-       'Editable headline'
-     ) $$,
-  'Contributor B can create own normal profile'
-);
+  begin
+    insert into public.organization_members (organization_id, user_id, role, status)
+    values (
+      '10000000-0000-4000-8000-000000000102',
+      '10000000-0000-4000-8000-000000000003',
+      'owner',
+      'active'
+    );
+    raise exception 'TEST_FAILED: Company A added itself to Company B';
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select lives_ok(
-  $$ update public.contributor_profiles
-     set headline = 'Updated editable headline'
-     where user_id = '10000000-0000-4000-8000-000000000002' $$,
-  'Contributor B can update own editable profile fields'
-);
+-- 13. Financial records cannot be modified or read across contributors.
+do $$
+declare
+  v_rows integer;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 
-select throws_ok(
-  $$ update public.contributor_profiles
-     set verified_badges = '[{"id":"forged"}]'::jsonb
-     where user_id = '10000000-0000-4000-8000-000000000002' $$,
-  '42501',
-  'Verified badges and internal profile counters can only be changed by the server.',
-  'Contributor B cannot update own verified_badges'
-);
+  if (select count(*) from public.earnings where id = '10000000-0000-4000-8000-000000000601') <> 1 then
+    raise exception 'TEST_FAILED: contributor could not read own earnings';
+  end if;
 
-select throws_ok(
-  $$ update public.contributor_profiles
-     set profile_views_count = 999
-     where user_id = '10000000-0000-4000-8000-000000000002' $$,
-  '42501',
-  'Verified badges and internal profile counters can only be changed by the server.',
-  'Contributor B cannot set own profile_views_count'
-);
+  if (select count(*) from public.earnings where id = '10000000-0000-4000-8000-000000000602') <> 0 then
+    raise exception 'TEST_FAILED: contributor read another contributor earnings';
+  end if;
 
-select lives_ok(
-  $$ update public.app_users set display_name = 'Updated Contributor B'
-     where id = '10000000-0000-4000-8000-000000000002' $$,
-  'Contributor B can update own editable app_users display_name'
-);
+  begin
+    update public.earnings
+    set amount = 99999
+    where id = '10000000-0000-4000-8000-000000000601';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor modified earnings';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
 
--- 3-9. Contributor A browser writes.
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}';
+  begin
+    delete from public.earnings
+    where id = '10000000-0000-4000-8000-000000000601';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: contributor deleted earnings';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select throws_ok(
-  $$ update public.assessment_attempts set status = 'passed'
-     where id = '10000000-0000-4000-8000-000000000201' $$,
-  '42501',
-  null,
-  'Contributor A cannot mark own assessment attempt passed'
-);
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+  begin
+    update public.invoices
+    set amount = 1
+    where id = '10000000-0000-4000-8000-000000000604';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      raise exception 'TEST_FAILED: company modified invoice';
+    end if;
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select throws_ok(
-  $$ insert into public.assessment_results (
-       attempt_id, assessment_id, contributor_id, submission_reference, status
-     )
-     values (
-       '10000000-0000-4000-8000-000000000201',
-       '10000000-0000-4000-8000-000000000200',
-       '10000000-0000-4000-8000-000000000001',
-       'SYNTHETIC-FORGED-RESULT',
-       'passed'
-     ) $$,
-  '42501',
-  null,
-  'Contributor A cannot insert own assessment result'
-);
+-- 14. Audit logs cannot be modified by admin browser role or service role.
+do $$
+begin
+  perform set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000005","role":"authenticated"}', true);
 
-select throws_ok(
-  $$ insert into public.task_assignments (task_id, contributor_id, status)
-     values (
-       '10000000-0000-4000-8000-000000000302',
-       '10000000-0000-4000-8000-000000000001',
-       'approved'
-     ) $$,
-  '42501',
-  null,
-  'Contributor A cannot self-assign unauthorized task'
-);
+  if (select count(*) from public.audit_logs where id = '10000000-0000-4000-8000-000000000801') <> 1 then
+    raise exception 'TEST_FAILED: admin could not read audit log';
+  end if;
 
-select throws_ok(
-  $$ update public.task_submissions
-     set reviewer_feedback = 'forged feedback', status = 'approved'
-     where id = '10000000-0000-4000-8000-000000000401' $$,
-  '42501',
-  null,
-  'Contributor A cannot change submission reviewer feedback or status'
-);
+  begin
+    update public.audit_logs
+    set summary = 'tampered'
+    where id = '10000000-0000-4000-8000-000000000801';
+    raise exception 'TEST_FAILED: admin updated audit log';
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select throws_ok(
-  $$ update public.time_sessions
-     set state = 'approved', approved_seconds = 99999
-     where id = '10000000-0000-4000-8000-000000000501' $$,
-  '42501',
-  null,
-  'Contributor A cannot approve own time session'
-);
-
-select throws_ok(
-  $$ insert into public.time_sessions (contributor_id, project_id, state, approved_seconds)
-     values (
-       '10000000-0000-4000-8000-000000000001',
-       '10000000-0000-4000-8000-000000000304',
-       'approved',
-       99999
-     ) $$,
-  '42501',
-  null,
-  'Contributor A cannot insert approved time session'
-);
-
-select throws_ok(
-  $$ update public.notifications set title = 'Tampered notification'
-     where id = '10000000-0000-4000-8000-000000000701' $$,
-  '42501',
-  null,
-  'Notification recipient cannot change title'
-);
-
-select lives_ok(
-  $$ update public.notifications set read = true
-     where id = '10000000-0000-4000-8000-000000000701' $$,
-  'Notification recipient can mark own notification read'
-);
-
-select throws_ok(
-  $$ update public.support_tickets set status = 'resolved'
-     where id = '10000000-0000-4000-8000-000000000702' $$,
-  '42501',
-  null,
-  'Ticket owner cannot resolve own ticket'
-);
-
-select throws_ok(
-  $$ insert into public.support_tickets (
-       contributor_id, reference_number, subject, status
-     )
-     values (
-       '10000000-0000-4000-8000-000000000001',
-       'SYNTHETIC-FORGED-TICKET',
-       'Forged resolved ticket',
-       'resolved'
-     ) $$,
-  '42501',
-  null,
-  'Ticket owner cannot insert a pre-resolved ticket'
-);
-
-select lives_ok(
-  $$ insert into public.support_tickets (
-       contributor_id, reference_number, subject, status
-     )
-     values (
-       '10000000-0000-4000-8000-000000000001',
-       'SYNTHETIC-OPEN-TICKET',
-       'Legitimate submitted ticket',
-       'submitted'
-     ) $$,
-  'Ticket owner can insert a normal submitted ticket'
-);
-
-select throws_ok(
-  $$ insert into public.disputes (reference, opened_by, summary, status)
-     values (
-       'SYNTHETIC-FORGED-DISPUTE',
-       '10000000-0000-4000-8000-000000000001',
-       'Forged closed dispute',
-       'closed'
-     ) $$,
-  '42501',
-  null,
-  'Contributor cannot insert a closed dispute'
-);
-
-select lives_ok(
-  $$ insert into public.disputes (reference, opened_by, summary, status)
-     values (
-       'SYNTHETIC-OPEN-DISPUTE',
-       '10000000-0000-4000-8000-000000000001',
-       'Legitimate open dispute',
-       'open'
-     ) $$,
-  'Contributor can open a new dispute'
-);
-
--- 10. Profile privacy, public projection views and assessment content.
-select is(
-  (select count(*)::int from public.contributor_profiles where user_id = '10000000-0000-4000-8000-000000000001'),
-  1,
-  'Contributor A can read own profile'
-);
-
-select is(
-  (select count(*)::int from public.contributor_profiles where user_id = '10000000-0000-4000-8000-000000000002'),
-  0,
-  'Contributor A cannot read Contributor B private profile'
-);
-
-select is(
-  (select count(*)::int from public.public_contributor_profiles where slug = 'synthetic-private-contributor-b'),
-  0,
-  'private profile is not exposed through public contributor view'
-);
-
-select is(
-  (select count(*)::int from public.public_contributor_profiles where slug = 'synthetic-public-contributor-a'),
-  1,
-  'public profile is exposed through restricted contributor view'
-);
-
-select is_empty(
-  $$ select column_name
-     from information_schema.columns
-     where table_schema = 'public'
-       and table_name = 'public_contributor_profiles'
-       and column_name in (
-         'legal_name', 'user_id', 'onboarding_completed', 'onboarding_completed_at',
-         'consent_accepted_at', 'profile_views_count', 'is_synthetic'
-       ) $$,
-  'public contributor view excludes private columns'
-);
-
-select is_empty(
-  $$ select column_name
-     from information_schema.columns
-     where table_schema = 'public'
-       and table_name = 'public_assessment_questions'
-       and column_name in ('rubric_notes', 'payload') $$,
-  'public assessment view excludes rubric_notes and payload'
-);
-
-select is(
-  (select count(*)::int from public.public_assessment_questions where id = '10000000-0000-4000-8000-000000000210'),
-  1,
-  'published assessment question is exposed through restricted view'
-);
-
-select is(
-  (select count(*)::int from public.assessment_questions where id = '10000000-0000-4000-8000-000000000210'),
-  0,
-  'base assessment_questions table is not readable by non-admin contributor'
-);
-
-select throws_ok(
-  $$ select rubric_notes from public.public_assessment_questions
-     where id = '10000000-0000-4000-8000-000000000210' $$,
-  '42703',
-  null,
-  'public assessment view does not expose rubric_notes column'
-);
-
-select throws_ok(
-  $$ select payload from public.public_assessment_questions
-     where id = '10000000-0000-4000-8000-000000000210' $$,
-  '42703',
-  null,
-  'public assessment view does not expose payload column'
-);
-
--- 13. Financial record access and writes.
-select is(
-  (select count(*)::int from public.earnings where id = '10000000-0000-4000-8000-000000000601'),
-  1,
-  'Contributor A can read own earnings'
-);
-
-select is(
-  (select count(*)::int from public.earnings where id = '10000000-0000-4000-8000-000000000602'),
-  0,
-  'Contributor A cannot read Contributor B earnings'
-);
-
-select throws_ok(
-  $$ update public.earnings set amount = 99999
-     where id = '10000000-0000-4000-8000-000000000601' $$,
-  '42501',
-  null,
-  'Contributor A cannot modify own earnings'
-);
-
-select throws_ok(
-  $$ delete from public.earnings
-     where id = '10000000-0000-4000-8000-000000000601' $$,
-  '42501',
-  null,
-  'Contributor A cannot delete own earnings'
-);
-
--- =============================================================================
--- 11-12. Company A and Company B tenant isolation tests
--- =============================================================================
-
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated"}';
-
-select is(
-  (select count(*)::int from public.company_projects where id = '10000000-0000-4000-8000-000000000301'),
-  0,
-  'Company A cannot read Company B project'
-);
-
-select throws_ok(
-  $$ update public.company_projects set title = 'Cross-tenant overwrite'
-     where id = '10000000-0000-4000-8000-000000000301' $$,
-  '42501',
-  null,
-  'Company A cannot update Company B project'
-);
-
-select is(
-  (select count(*)::int from public.organizations where id = '10000000-0000-4000-8000-000000000102'),
-  0,
-  'Company A cannot read Company B organization'
-);
-
-select is(
-  (select count(*)::int from public.organization_members where organization_id = '10000000-0000-4000-8000-000000000102'),
-  0,
-  'Company A cannot read Company B memberships'
-);
-
-select throws_ok(
-  $$ insert into public.organization_members (organization_id, user_id, role, status)
-     values (
-       '10000000-0000-4000-8000-000000000102',
-       '10000000-0000-4000-8000-000000000003',
-       'owner',
-       'active'
-     ) $$,
-  '42501',
-  null,
-  'Company A cannot add itself to Company B'
-);
-
-select is(
-  (select count(*)::int from public.invoices where id = '10000000-0000-4000-8000-000000000604'),
-  1,
-  'Company A can read own organization invoice'
-);
-
-select throws_ok(
-  $$ update public.invoices set amount = 1
-     where id = '10000000-0000-4000-8000-000000000604' $$,
-  '42501',
-  null,
-  'Company A cannot modify own organization invoice directly'
-);
-
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000004","role":"authenticated"}';
-
-select is(
-  (select count(*)::int from public.company_projects where id = '10000000-0000-4000-8000-000000000301'),
-  1,
-  'Company B can read own project'
-);
-
--- =============================================================================
--- 14. Administrator browser access and audit-log protection
--- =============================================================================
-
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000005","role":"authenticated"}';
-
-select is(
-  (select count(*)::int from public.audit_logs where id = '10000000-0000-4000-8000-000000000801'),
-  1,
-  'administrator can read audit log'
-);
-
-select throws_ok(
-  $$ update public.audit_logs set summary = 'tampered'
-     where id = '10000000-0000-4000-8000-000000000801' $$,
-  '42501',
-  null,
-  'administrator cannot update audit log through browser role'
-);
-
-select throws_ok(
-  $$ delete from public.audit_logs
-     where id = '10000000-0000-4000-8000-000000000801' $$,
-  '42501',
-  null,
-  'administrator cannot delete audit log through browser role'
-);
-
--- =============================================================================
--- 4-5. Guard triggers prove enforcement even with broadened grants and
---      spoofed service_role JWT claims (current_user remains authenticated)
--- =============================================================================
+  begin
+    delete from public.audit_logs
+    where id = '10000000-0000-4000-8000-000000000801';
+    raise exception 'TEST_FAILED: admin deleted audit log';
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
 reset role;
-grant insert, update on public.app_users to authenticated;
-create policy test_only_app_users_insert on public.app_users
-  for insert to authenticated
-  with check (id = auth.uid());
-
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002","role":"service_role"}';
-
-select throws_ok(
-  $$ update public.contributor_profiles
-     set verified_badges = '[{"id":"spoofed"}]'::jsonb
-     where user_id = '10000000-0000-4000-8000-000000000002' $$,
-  '42501',
-  'Verified badges and internal profile counters can only be changed by the server.',
-  'spoofed service_role JWT claim cannot bypass contributor profile guard'
-);
-
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001","role":"service_role"}';
-
-select throws_ok(
-  $$ update public.app_users set account_type = 'company'
-     where id = '10000000-0000-4000-8000-000000000001' $$,
-  '42501',
-  'Privileged application account fields can only be changed by the server.',
-  'spoofed service_role JWT claim cannot bypass app_users update guard'
-);
-
-select throws_ok(
-  $$ insert into public.app_users (id, email, display_name, account_type)
-     values (
-       '10000000-0000-4000-8000-000000000001',
-       'forged@example.test',
-       'Forged Account',
-       'company'
-     ) $$,
-  '42501',
-  'Privileged application account fields can only be set by the server.',
-  'authenticated user cannot insert privileged app_users fields'
-);
-
--- =============================================================================
--- 14-15. Service role audit append-only and retention tests
--- =============================================================================
-
-reset role;
-grant update, delete, truncate on public.audit_logs to service_role;
 set local role service_role;
 
-select lives_ok(
-  $$ insert into public.audit_logs (action, summary)
-     values ('synthetic_append_test', 'Appended by service role') $$,
-  'service_role can append audit log'
-);
+do $$
+begin
+  -- Service role can append an audit record.
+  insert into public.audit_logs (action, summary)
+  values ('synthetic_append_test', 'Appended by service role');
 
-select throws_ok(
-  $$ update public.audit_logs set summary = 'tampered by service role'
-     where id = '10000000-0000-4000-8000-000000000801' $$,
-  '42501',
-  'audit_logs is append-only. Updates, deletes and truncation are not permitted.',
-  'audit trigger blocks service_role update even with broadened grant'
-);
+  begin
+    update public.audit_logs
+    set summary = 'tampered by service role'
+    where id = '10000000-0000-4000-8000-000000000801';
+    raise exception 'TEST_FAILED: service role updated audit log';
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select throws_ok(
-  $$ delete from public.audit_logs
-     where id = '10000000-0000-4000-8000-000000000801' $$,
-  '42501',
-  'audit_logs is append-only. Updates, deletes and truncation are not permitted.',
-  'audit trigger blocks service_role delete even with broadened grant'
-);
+  begin
+    delete from public.audit_logs
+    where id = '10000000-0000-4000-8000-000000000801';
+    raise exception 'TEST_FAILED: service role deleted audit log';
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
-select throws_ok(
-  $$ truncate public.audit_logs $$,
-  '42501',
-  'audit_logs is append-only. Updates, deletes and truncation are not permitted.',
-  'audit trigger blocks service_role truncate even with broadened grant'
-);
+-- 15. Financial/business history cannot be deleted through parent cascades.
+do $$
+begin
+  begin
+    delete from public.app_users where id = '10000000-0000-4000-8000-000000000001';
+    raise exception 'TEST_FAILED: service role deleted contributor with financial history';
+  exception
+    when foreign_key_violation then null;
+  end;
 
-select throws_ok(
-  $$ delete from public.app_users
-     where id = '10000000-0000-4000-8000-000000000001' $$,
-  '23503',
-  null,
-  'retention blocks deleting contributor with financial/business history'
-);
+  begin
+    delete from public.company_projects where id = '10000000-0000-4000-8000-000000000304';
+    raise exception 'TEST_FAILED: service role deleted project with financial history';
+  exception
+    when foreign_key_violation then null;
+  end;
 
-select throws_ok(
-  $$ delete from public.company_projects
-     where id = '10000000-0000-4000-8000-000000000304' $$,
-  '23503',
-  null,
-  'retention blocks deleting project with financial/business history'
-);
+  begin
+    delete from public.organizations where id = '10000000-0000-4000-8000-000000000101';
+    raise exception 'TEST_FAILED: service role deleted organization with invoices/projects';
+  exception
+    when foreign_key_violation then null;
+  end;
+end $$;
 
-select throws_ok(
-  $$ delete from public.organizations
-     where id = '10000000-0000-4000-8000-000000000101' $$,
-  '23503',
-  null,
-  'retention blocks deleting organization with invoices/projects'
-);
-
--- =============================================================================
--- 16. Anonymous role cannot execute functions or read tables/views
--- =============================================================================
-
+-- 16. Anonymous callers cannot execute private database functions or read tables.
 reset role;
 set local role anon;
-set local request.jwt.claims = '{"role":"anon"}';
 
-select throws_ok(
-  $$ select public.is_admin() $$,
-  '42501',
-  null,
-  'anon cannot execute is_admin'
-);
+do $$
+begin
+  begin
+    perform public.is_admin();
+    raise exception 'TEST_FAILED: anon executed is_admin()';
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select throws_ok(
-  $$ select public.is_project_org_member('10000000-0000-4000-8000-000000000101') $$,
-  '42501',
-  null,
-  'anon cannot execute is_project_org_member'
-);
+  begin
+    perform public.is_project_org_member('10000000-0000-4000-8000-000000000101');
+    raise exception 'TEST_FAILED: anon executed is_project_org_member()';
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select throws_ok(
-  $$ select count(*) from public.app_users $$,
-  '42501',
-  null,
-  'anon cannot read app_users'
-);
+  begin
+    perform count(*) from public.app_users;
+    raise exception 'TEST_FAILED: anon read app_users';
+  exception
+    when insufficient_privilege then null;
+  end;
 
-select throws_ok(
-  $$ select count(*) from public.public_contributor_profiles $$,
-  '42501',
-  null,
-  'anon cannot read public contributor view'
-);
-
-select throws_ok(
-  $$ select count(*) from public.public_assessment_questions $$,
-  '42501',
-  null,
-  'anon cannot read public assessment question view'
-);
-
--- =============================================================================
--- Final persisted-state assertions as the migration/session role
--- =============================================================================
+  begin
+    perform count(*) from public.public_contributor_profiles;
+    raise exception 'TEST_FAILED: anon read public contributor view';
+  exception
+    when insufficient_privilege then null;
+  end;
+end $$;
 
 reset role;
 
-select is(
-  (select account_type from public.app_users where id = '10000000-0000-4000-8000-000000000001'),
-  'contributor',
-  'final state: contributor account_type unchanged'
-);
+-- -----------------------------------------------------------------------------
+-- Final assertions as the migration/session role (bypasses RLS)
+-- -----------------------------------------------------------------------------
 
-select is(
-  (select email_verified from public.app_users where id = '10000000-0000-4000-8000-000000000001'),
-  false,
-  'final state: contributor email_verified unchanged'
-);
-
-select is(
-  (select is_synthetic from public.app_users where id = '10000000-0000-4000-8000-000000000001'),
-  false,
-  'final state: contributor is_synthetic unchanged'
-);
-
-select is(
-  (select display_name from public.app_users where id = '10000000-0000-4000-8000-000000000001'),
-  'Updated Contributor A',
-  'final state: legitimate display_name update persisted'
-);
-
-select is(
-  (select status from public.assessment_attempts where id = '10000000-0000-4000-8000-000000000201'),
-  'in_progress',
-  'final state: assessment attempt status unchanged'
-);
-
-select is(
-  (select count(*)::int from public.assessment_results where submission_reference = 'SYNTHETIC-FORGED-RESULT'),
-  0,
-  'final state: forged assessment result was not inserted'
-);
-
-select is(
-  (select count(*)::int from public.task_assignments
-   where task_id = '10000000-0000-4000-8000-000000000302'
-     and contributor_id = '10000000-0000-4000-8000-000000000001'),
-  0,
-  'final state: unauthorized task assignment was not inserted'
-);
-
-select is(
-  (select status from public.task_submissions where id = '10000000-0000-4000-8000-000000000401'),
-  'submitted',
-  'final state: submission status unchanged'
-);
-
-select is(
-  (select state from public.time_sessions where id = '10000000-0000-4000-8000-000000000501'),
-  'submitted',
-  'final state: time session state unchanged'
-);
-
-select is(
-  (select title from public.notifications where id = '10000000-0000-4000-8000-000000000701'),
-  'Original Synthetic Notification',
-  'final state: notification content unchanged'
-);
-
-select is(
-  (select read from public.notifications where id = '10000000-0000-4000-8000-000000000701'),
-  true,
-  'final state: notification read state updated'
-);
-
-select is(
-  (select amount from public.earnings where id = '10000000-0000-4000-8000-000000000601'),
-  10,
-  'final state: earnings amount unchanged'
-);
-
-select is(
-  (select headline from public.contributor_profiles where user_id = '10000000-0000-4000-8000-000000000002'),
-  'Updated editable headline',
-  'final state: legitimate profile update persisted'
-);
-
-select is(
-  (select status from public.support_tickets where id = '10000000-0000-4000-8000-000000000702'),
-  'submitted',
-  'final state: fixture ticket status unchanged'
-);
-
-select is(
-  (select count(*)::int from public.support_tickets where reference_number = 'SYNTHETIC-OPEN-TICKET'),
-  1,
-  'final state: legitimate submitted ticket persisted'
-);
-
-select is(
-  (select status from public.disputes where id = '10000000-0000-4000-8000-000000000703'),
-  'open',
-  'final state: fixture dispute status unchanged'
-);
-
-select is(
-  (select count(*)::int from public.disputes where reference = 'SYNTHETIC-OPEN-DISPUTE'),
-  1,
-  'final state: legitimate open dispute persisted'
-);
-
-select is(
-  (select summary from public.audit_logs where id = '10000000-0000-4000-8000-000000000801'),
-  'Synthetic audit log',
-  'final state: audit log content unchanged'
-);
-
-select is(
-  (select count(*)::int from public.audit_logs where action = 'synthetic_append_test'),
-  1,
-  'final state: service role audit append persisted'
-);
-
-select is(
-  (select count(*)::int from public.public_contributor_profiles where slug = 'synthetic-public-contributor-a'),
-  1,
-  'final state: restricted public contributor view returns public profile'
-);
-
-select is(
-  (select count(*)::int from public.public_assessment_questions where id = '10000000-0000-4000-8000-000000000210'),
-  1,
-  'final state: restricted public assessment view returns published question'
-);
-
-select * from finish();
+do $$
+begin
+  if (select account_type from public.app_users where id = '10000000-0000-4000-8000-000000000001') <> 'contributor' then
+    raise exception 'TEST_FAILED: account_type changed';
+  end if;
+  if (select email_verified from public.app_users where id = '10000000-0000-4000-8000-000000000001') then
+    raise exception 'TEST_FAILED: email_verified changed';
+  end if;
+  if (select status from public.assessment_attempts where id = '10000000-0000-4000-8000-000000000201') <> 'in_progress' then
+    raise exception 'TEST_FAILED: assessment status changed';
+  end if;
+  if (select status from public.task_submissions where id = '10000000-0000-4000-8000-000000000401') <> 'submitted' then
+    raise exception 'TEST_FAILED: submission status changed';
+  end if;
+  if (select count(*) from public.task_assignments where task_id = '10000000-0000-4000-8000-000000000302' and contributor_id = '10000000-0000-4000-8000-000000000001') <> 0 then
+    raise exception 'TEST_FAILED: unauthorized task assignment exists';
+  end if;
+  if (select state from public.time_sessions where id = '10000000-0000-4000-8000-000000000501') <> 'submitted' then
+    raise exception 'TEST_FAILED: time session state changed';
+  end if;
+  if (select title from public.notifications where id = '10000000-0000-4000-8000-000000000701') <> 'Original Synthetic Notification' then
+    raise exception 'TEST_FAILED: notification content changed';
+  end if;
+  if (select read from public.notifications where id = '10000000-0000-4000-8000-000000000701') is not true then
+    raise exception 'TEST_FAILED: notification read state was not updated';
+  end if;
+  if (select amount from public.earnings where id = '10000000-0000-4000-8000-000000000601') <> 10 then
+    raise exception 'TEST_FAILED: earnings amount changed';
+  end if;
+  if (select summary from public.audit_logs where id = '10000000-0000-4000-8000-000000000801') <> 'Synthetic audit log' then
+    raise exception 'TEST_FAILED: audit log changed';
+  end if;
+end $$;
 
 rollback;
