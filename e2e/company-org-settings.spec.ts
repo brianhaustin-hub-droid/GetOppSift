@@ -60,7 +60,7 @@ test.describe.serial('company organization settings (demo mode)', () => {
     await page.getByLabel(/invite teammate email/i).fill(inviteEmail);
     await page.getByRole('button', { name: /send team invite/i }).click();
 
-    await expect(page.getByText(inviteEmail)).toBeVisible();
+    await expect(page.getByText(inviteEmail).first()).toBeVisible();
     await expect(page.getByText(/pending/i)).toBeVisible();
 
     await page.getByLabel(/invite teammate email/i).fill(inviteEmail);

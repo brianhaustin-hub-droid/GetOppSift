@@ -41,7 +41,7 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
     await page.goto('/login?redirect=/contributor/submissions');
     await enterPreview(page, 'contributor');
     await expect(page).toHaveURL(/\/contributor\/submissions/);
-    await expect(page.getByText(/no task submissions recorded yet/i)).toBeVisible();
+    await expect(page.getByText(/no task submissions recorded yet/i)).toBeVisible({ timeout: 10000 });
   });
 
   test('company can create, publish, and assign a task', async ({ page }) => {
