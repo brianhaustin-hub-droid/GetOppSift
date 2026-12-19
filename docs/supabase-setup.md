@@ -430,24 +430,6 @@ After `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` were saved, the pinned 
 
 Before Chunk 2 can continue, the owner must either create a separate staging Supabase project and save staging credentials for it, or explicitly approve this project as the intended staging target under its own risk decision. Do not point staging commands at a production project by default.
 
-### Chunk 2 deployment result (2026-12-19) — APPLIED AND VERIFIED
-
-The owner confirmed that project `yelrofltqtqopilosxqt` (display name `GetOppSift`) is the intended staging database and authorized the deployment. The CLI label `production` is a Supabase default label for the single project, not a separate production database. No other Supabase project exists on the account.
-
-- Pinned Supabase CLI `3.7.0`: `supabase db push --remote yelrofltqtqopilosxqt` applied exactly four migrations, in order: `202612170001_initial_schema.sql`, `202612170002_rls_policies.sql`, `202612170003_security_hardening.sql`, `202612170004_default_privileges.sql`. No seed, no `--include-all`, no reset, no force option.
-- `supabase migration list --remote yelrofltqtqopilosxqt`: local and remote versions match for all four migrations.
-- `bun run supabase:check`: exit `0`, status `connected` (endpoint HTTP 200, Auth healthy, six required tables present, database access verified). This check remains read-only and does not test live user sign-in or RLS as a real user.
-- Read-only remote SQL verification (Supabase Management API, SELECT only):
-  - 48 tables in `public`, matching the 48 `create table` statements in `202612170001_initial_schema.sql`.
-  - All 48 tables have RLS enabled; 0 tables have RLS disabled.
-  - All 48 tables have at least one RLS policy; 57 policies in total.
-  - 49 non-internal triggers installed.
-  - 13 functions in `public` (9 `security definer`, including the default `rls_auto_enable` helper); 0 `security definer` functions lack a pinned `search_path`.
-  - Table grants: `anon` has none; `authenticated` has limited SELECT/INSERT/UPDATE/DELETE; `service_role` has broad access. Default privileges hardened by `202612170004_default_privileges.sql` are present.
-  - Row counts: 0 rows in all 48 tables. No seed, user, account or business data exists.
-- Not done by design: hosted pgTAP execution (the test file changes roles, claims, grants and inserts synthetic rows inside one rolled-back transaction; still deferred under the hosted safety note), live user sign-in test, and frontend auth migration.
-- Still missing from the shell (frontend build only): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`. The unchanged frontend still reads `VITE_SUPABASE_ANON_KEY`.
-
 ### Staging vs production
 
 Staging is a separate Supabase project used for migration, schema and security verification before production. Chunk 2 applies no seed data and no real accounts to staging. Production deployment is a separate approved task and must use production-specific credentials, its own verified project reference and its own preflight checks. Never point staging commands at production or production commands at staging.
