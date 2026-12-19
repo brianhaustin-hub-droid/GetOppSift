@@ -10,7 +10,6 @@ export type AuthProviderKind = 'google' | 'password';
  * come from the Express API (/api/v1/auth/me), never from Supabase metadata.
  */
 export interface AuthUser {
-  requestedCompanyName?: string;
   uid: string;
   email: string;
   displayName: string;

@@ -5,18 +5,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
-  // The project currently stores the public Supabase origin and publishable key
-  // under the server names. The browser may safely use those same public values
-  // when the VITE_ names are not set. A secret key is never read here.
-  const envUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
-  const envKey = (process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
-  const publicUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(envUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(envUrl) ? envUrl : '';
-  const publishableKey = envKey.startsWith('sb_publishable_') ? envKey : '';
   return {
-    define: {
-      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(publicUrl),
-      'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(publishableKey),
-    },
     plugins: [
       react(),
       tailwindcss(),

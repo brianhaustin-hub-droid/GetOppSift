@@ -20,78 +20,12 @@ import {
   AdminDisputeRecord,
   AdminPlatformSettings,
 } from '../../types/platformExtended';
-import type { SupportTicket } from '../../types/contributorPlatform';
-
-interface AdminFinanceData {
-  earnings: Array<{
-    id: string;
-    contributorName: string;
-    projectTitle: string;
-    sourceType: string;
-    amount: number;
-    currency: string;
-    status: string;
-    recordedAt: string;
-  }>;
-  payouts: Array<{
-    id: string;
-    contributorName: string;
-    reference: string;
-    amount: number;
-    currency: string;
-    status: string;
-    methodSummary: string;
-  }>;
-  invoices: Array<{
-    id: string;
-    organizationName: string;
-    invoiceNumber: string;
-    amount: number;
-    currency: string;
-    status: string;
-  }>;
-  summary: {
-    currency: string;
-    pendingReview: number;
-    approved: number;
-    payable: number;
-    paid: number;
-    paidOut: number;
-    invoiceTotal: number;
-    paymentProviderConfigured: boolean;
-  };
-}
 
 export function AdminFinancePages({
   tab = 'finance',
 }: {
   tab?: 'finance' | 'payouts' | 'earnings';
 }) {
-  const { sessionToken } = usePlatformSession();
-  const [loading, setLoading] = useState(true);
-  const [finance, setFinance] = useState<AdminFinanceData | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      const res = await platformApiFetch<{ finance: AdminFinanceData }>('/api/v1/admin/finance', {
-        token: sessionToken,
-      });
-      if (!cancelled) {
-        setFinance(res.data?.finance || null);
-        setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionToken]);
-
-  const money = (value: number, currency: string) =>
-    `${currency} ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
   return (
     <AdminShell
       title={
@@ -103,104 +37,32 @@ export function AdminFinancePages({
       }
       subtitle="Audit hourly vs. deliverable ledger state transitions. No live payout credentials or external payment processors are activated in this phase."
     >
-      {loading || !finance ? (
-        <LoadingState label="Loading financial records..." />
-      ) : (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
-              <div className="text-xs text-[#737B91]">Pending Disbursements</div>
-              <div className="font-mono-data text-2xl font-bold text-[#192448] mt-1">
-                {money(finance.summary.pendingReview, finance.summary.currency)}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
-              <div className="text-xs text-[#737B91]">Ledger Integrity Mode</div>
-              <div className="pt-2">
-                <StatusTag label="Server-Verified Only" tone="success" />
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
-              <div className="text-xs text-[#737B91]">External Payout Rails</div>
-              <div className="pt-2">
-                <StatusTag
-                  label={finance.summary.paymentProviderConfigured ? 'Configured' : 'Standby (Unactivated)'}
-                  tone="neutral"
-                />
-              </div>
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
+            <div className="text-xs text-[#737B91]">Pending Disbursements</div>
+            <div className="font-mono-data text-2xl font-bold text-[#192448] mt-1">USD 0.00</div>
+          </div>
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
+            <div className="text-xs text-[#737B91]">Ledger Integrity Mode</div>
+            <div className="pt-2">
+              <StatusTag label="Server-Verified Only" tone="success" />
             </div>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
-              <div className="text-xs text-[#737B91]">Approved / Payable</div>
-              <div className="font-mono-data text-lg font-bold text-[#192448] mt-1">
-                {money(finance.summary.approved, finance.summary.currency)} / {money(finance.summary.payable, finance.summary.currency)}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
-              <div className="text-xs text-[#737B91]">Paid Earnings</div>
-              <div className="font-mono-data text-lg font-bold text-[#192448] mt-1">
-                {money(finance.summary.paid, finance.summary.currency)}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
-              <div className="text-xs text-[#737B91]">Invoiced Total</div>
-              <div className="font-mono-data text-lg font-bold text-[#192448] mt-1">
-                {money(finance.summary.invoiceTotal, finance.summary.currency)}
-              </div>
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
+            <div className="text-xs text-[#737B91]">External Payout Rails</div>
+            <div className="pt-2">
+              <StatusTag label="Standby (Unactivated)" tone="neutral" />
             </div>
           </div>
-
-          {tab === 'payouts' ? (
-            finance.payouts.length === 0 ? (
-              <EmptyState
-                icon={<CreditCard className="w-6 h-6" />}
-                title="No payout records"
-                description="Payout records appear here only when a verified payout record exists. No payout provider is active."
-              />
-            ) : (
-              <div className="space-y-3">
-                {finance.payouts.map((p) => (
-                  <div key={p.id} className="rounded-2xl bg-white border border-[#ECECF5] p-5 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-bold text-[#192448]">{p.reference} · {p.contributorName}</div>
-                      <div className="text-xs text-[#737B91]">{p.methodSummary || 'No payment method on record'}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-mono-data text-sm font-bold text-[#192448]">
-                        {money(p.amount, p.currency)}
-                      </div>
-                      <StatusTag label={p.status.replace(/_/g, ' ')} tone={p.status === 'paid' ? 'success' : 'lavender'} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          ) : finance.earnings.length === 0 ? (
-            <EmptyState
-              icon={<CreditCard className="w-6 h-6" />}
-              title="No live financial transactions"
-              description="Approved contributor ledger entries and organization settlement batches populate here once live project billing is enabled."
-            />
-          ) : (
-            <div className="space-y-3">
-              {finance.earnings.map((e) => (
-                <div key={e.id} className="rounded-2xl bg-white border border-[#ECECF5] p-5 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-[#192448]">{e.contributorName} · {e.projectTitle}</div>
-                    <div className="text-xs text-[#737B91]">{e.sourceType.replace(/_/g, ' ')} · {new Date(e.recordedAt).toLocaleDateString()}</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-mono-data text-sm font-bold text-[#192448]">{money(e.amount, e.currency)}</div>
-                    <StatusTag label={e.status.replace(/_/g, ' ')} tone={e.status === 'paid' ? 'success' : 'lavender'} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
-      )}
+
+        <EmptyState
+          icon={<CreditCard className="w-6 h-6" />}
+          title="No live financial transactions in preview"
+          description="Approved contributor ledger entries and organization settlement batches populate here once live project billing is enabled."
+        />
+      </div>
     </AdminShell>
   );
 }
@@ -217,7 +79,6 @@ export function AdminGovernancePages({
   const [auditLogs, setAuditLogs] = useState<AdminAuditEvent[]>([]);
   const [settings, setSettings] = useState<AdminPlatformSettings | null>(null);
   const [healthInfo, setHealthInfo] = useState<Record<string, unknown> | null>(null);
-  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -244,21 +105,6 @@ export function AdminGovernancePages({
       }
     }
     load();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionToken, view]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (view !== 'support') return;
-    async function loadSupport() {
-      const res = await platformApiFetch<{ tickets: SupportTicket[] }>('/api/v1/admin/support-tickets', {
-        token: sessionToken,
-      });
-      if (!cancelled) setSupportTickets(res.data?.tickets || []);
-    }
-    void loadSupport();
     return () => {
       cancelled = true;
     };
@@ -323,32 +169,11 @@ export function AdminGovernancePages({
           </div>
         )
       ) : view === 'support' ? (
-        supportTickets.length === 0 ? (
-          <EmptyState
-            icon={<HelpCircle className="w-6 h-6" />}
-            title="Support Operations Queue"
-            description="Contributor and company support tickets routed via the Express backend appear here for specialist triage."
-          />
-        ) : (
-          <div className="space-y-3">
-            {supportTickets.map((ticket) => (
-              <div key={ticket.id} className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-[#192448]">
-                    {ticket.referenceNumber} · {ticket.subject}
-                  </span>
-                  <StatusTag label={ticket.status.replace(/_/g, ' ')} tone="lavender" />
-                </div>
-                <p className="text-xs text-[#737B91]">{ticket.category.replace(/_/g, ' ')} · {ticket.description}</p>
-                {ticket.responses.length > 0 && (
-                  <p className="text-xs text-[#4C5570]">
-                    {ticket.responses.length} reply item(s). Latest: {ticket.responses[ticket.responses.length - 1].body}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        )
+        <EmptyState
+          icon={<HelpCircle className="w-6 h-6" />}
+          title="Support Operations Queue"
+          description="Contributor and company support tickets routed via the Express backend appear here for specialist triage."
+        />
       ) : view === 'roles' ? (
         <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
           <div className="flex items-center gap-2">
