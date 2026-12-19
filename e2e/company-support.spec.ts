@@ -23,6 +23,7 @@ test.describe.serial('company support (demo mode)', () => {
     await page.goto('/login?redirect=/company/support');
     await enterPreview(page, 'company');
     await expect(page).toHaveURL(/\/company\/support/);
+    await expect(page.getByText(/loading organization settings/i)).toBeHidden({ timeout: 10000 });
     await expect(page.getByText(/create support ticket/i)).toBeVisible({ timeout: 10000 });
 
     const subject = `E2E support ${Date.now()}`;
