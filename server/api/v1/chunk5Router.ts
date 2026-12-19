@@ -50,9 +50,8 @@ import {
 } from '../../repositories/supabasePart5Repository';
 import {
   listContactSubmissions,
-  reviewContactSubmission,
+  updateContactSubmission,
 } from '../../repositories/supabaseContactRepository';
-import { writeAudit } from '../../repositories/supabasePlatformRepository';
 import {
   acceptTeamInvitation,
   addCompanySupportReply,
@@ -879,37 +878,14 @@ export function createChunk5PersistentRouter() {
   });
 
   router.patch('/admin/contact-submissions/:id', async (req: AuthenticatedRequest, res) => {
-    const parsed = z.object({
-      status: z.enum(['reviewed', 'closed']),
-      expectedUpdatedAt: z.string().optional(),
-    }).safeParse(req.body);
+    const parsed = z.object({ status: z.enum(['new', 'reviewed', 'closed']) }).safeParse(req.body);
     if (!parsed.success) return validation(req, res, parsed.error.flatten());
     try {
-      const result = await reviewContactSubmission(
-        req.params.id,
-        parsed.data.status,
-        { id: req.auth!.uid, email: req.auth!.email, role: req.auth!.role },
-        parsed.data.expectedUpdatedAt,
-        req.requestId,
-      );
-      res.json({ ok: true, requestId: req.requestId, submission: result.submission });
-    } catch (error) {
-      sendError(req, res, error);
-    }
-  });
-
-  router.post('/admin/contact-submissions/:id/reopen', async (req: AuthenticatedRequest, res) => {
-    const parsed = z.object({ expectedUpdatedAt: z.string().optional() }).safeParse(req.body ?? {});
-    if (!parsed.success) return validation(req, res, parsed.error.flatten());
-    try {
-      const result = await reviewContactSubmission(
-        req.params.id,
-        'new',
-        { id: req.auth!.uid, email: req.auth!.email, role: req.auth!.role },
-        parsed.data.expectedUpdatedAt,
-        req.requestId,
-      );
-      res.json({ ok: true, requestId: req.requestId, submission: result.submission });
+      const submission = await updateContactSubmission(req.params.id, {
+        status: parsed.data.status,
+        reviewedBy: req.auth!.uid,
+      });
+      res.json({ ok: true, requestId: req.requestId, submission });
     } catch (error) {
       sendError(req, res, error);
     }

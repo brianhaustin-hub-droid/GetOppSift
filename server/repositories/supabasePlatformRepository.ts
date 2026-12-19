@@ -101,10 +101,9 @@ export async function writeAudit(input: {
   summary: string;
   requestId?: string;
   metadata?: Record<string, unknown>;
-  throwOnError?: boolean;
 }): Promise<void> {
   try {
-    const { error } = await adminClient().from('audit_logs').insert({
+    await adminClient().from('audit_logs').insert({
       actor_id: input.actorId || null,
       actor_email: input.actorEmail,
       actor_role: input.actorRole,
@@ -115,9 +114,7 @@ export async function writeAudit(input: {
       request_id: input.requestId || '',
       metadata: input.metadata || {},
     });
-    if (error) throw error;
-  } catch (err) {
-    if (input.throwOnError) throw err;
+  } catch {
     // Audit failure must not expose credentials or crash a completed operation.
   }
 }
