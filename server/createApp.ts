@@ -6,8 +6,6 @@ import { getPart5CommercialStore } from './repositories/part5CommercialStore';
 import { getSupabaseConfigStatus } from './config/supabase';
 import { isPreviewAuthEnabled } from './env';
 import { Opportunity } from '../src/types/opportunity';
-import { getSupabaseAdminClient } from './config/supabase';
-import { mapOpportunityRow } from './repositories/supabasePlatformRepository';
 
 interface StoredEnquiry {
   referenceId: string;
@@ -75,18 +73,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     });
   });
 
-  app.get('/api/opportunities', async (req, res) => {
-    let persistentOpportunities: Opportunity[] = [];
-    const admin = getSupabaseAdminClient();
-    if (admin) {
-      const { data, error } = await admin
-        .from('opportunities')
-        .select('*')
-        .eq('publication_status', 'published');
-      if (!error && data && data.length > 0) {
-        persistentOpportunities = data.map((row) => mapOpportunityRow(row as Record<string, unknown>));
-      }
-    }
+  app.get('/api/opportunities', (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const expertise = typeof req.query.expertise === 'string' ? req.query.expertise.trim().toLowerCase() : '';
@@ -102,8 +89,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     const page = Math.max(1, Number(req.query.page || 1) || 1);
     const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize || 12) || 12));
 
-    const sourceCatalog = persistentOpportunities.length > 0 ? persistentOpportunities : sharedCatalog;
-    const publishedOnly = sourceCatalog.filter((item) => item.publicationStatus === 'published');
+    const publishedOnly = sharedCatalog.filter((item) => item.publicationStatus === 'published');
 
     const filtered = publishedOnly.filter((item) => {
       if (q) {
@@ -164,27 +150,14 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     });
   });
 
-  app.get('/api/opportunities/:slug', async (req, res) => {
+  app.get('/api/opportunities/:slug', (req, res) => {
     const slug = (req.params.slug || '').trim().toLowerCase();
     if (!SLUG_REGEX.test(slug) || slug.length > 160) {
       res.status(400).json({ error: 'Invalid opportunity slug.' });
       return;
     }
 
-    let match: Opportunity | undefined;
-    const admin = getSupabaseAdminClient();
-    if (admin) {
-      const { data, error } = await admin
-        .from('opportunities')
-        .select('*')
-        .eq('slug', slug)
-        .eq('publication_status', 'published')
-        .maybeSingle();
-      if (!error && data) match = mapOpportunityRow(data as Record<string, unknown>);
-    }
-    if (!match) {
-      match = sharedCatalog.find((item) => item.slug === slug && item.publicationStatus === 'published');
-    }
+    const match = sharedCatalog.find((item) => item.slug === slug && item.publicationStatus === 'published');
     if (!match) {
       res.status(404).json({ error: 'Opportunity not found.' });
       return;
