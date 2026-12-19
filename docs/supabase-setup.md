@@ -133,9 +133,6 @@ Migrations are version-controlled in `supabase/migrations/`:
 1. `202612170001_initial_schema.sql` — foundational tables, constraints, indexes, `updated_at` triggers, and the `auth.users` provisioning trigger.
 2. `202612170002_rls_policies.sql` — Row Level Security on every table, authorization helper functions, initial guard triggers, and anonymous-access revocation.
 3. `202612170003_security_hardening.sql` — corrected RLS writes, safe public views, hardened `SECURITY DEFINER`/`SECURITY INVOKER` triggers, retention constraints, consistency constraints, audit-log append-only protection, and explicit grants.
-4. `202612170004_default_privileges.sql` — removes broad Supabase default privileges in `public` so future objects require explicit grants.
-
-Automated validation uses the pinned Supabase CLI (`3.7.0`) and `supabase/config.jsonc`. The GitHub Actions workflow `.github/workflows/supabase-database-validation.yml` starts a local PostgreSQL container, resets a clean database with all migrations and `supabase/seed.sql`, runs the pgTAP security suite, then runs TypeScript, application tests and the frontend build. No remote Supabase project or secret is used.
 
 Apply them with the Supabase CLI (recommended):
 
@@ -226,7 +223,7 @@ The secret key bypasses RLS. Express enforces authorization (role, organization 
 ### Testing RLS
 
 - Always-run tests check static coverage: every table enables RLS and has at least one policy, privilege tables have no client write policies, and migration 003 contains the hardening controls. `tests/supabase-security-hardening.test.ts` also checks configuration, user-scoped client headers, membership selection and production preview fail-closed behavior.
-- `supabase/tests/security_hardening_test.sql` is a pgTAP suite for the synthetic identities (Contributor A/B, Company A/B, administrator). It switches PostgreSQL roles and JWT claims and tests denied and permitted operations. Run it against a local Supabase database with `supabase db start`, `supabase db reset` and `supabase test db supabase/tests/security_hardening_test.sql`. It runs in a rolled-back transaction. GitHub Actions executes this suite automatically for the validation branch and relevant pull requests.
+- `supabase/tests/security_hardening_test.sql` contains the full synthetic-identity SQL suite for the 16 Part 6.2 attack scenarios (Contributor A/B, Company A/B, administrator). Run it against a local Supabase/PostgreSQL database with `psql -v ON_ERROR_STOP=1 -f supabase/tests/security_hardening_test.sql`. It rolls back all synthetic data. If local PostgreSQL/Docker/Supabase CLI is unavailable, report these tests as blocked, not passed.
 - `tests/supabase-rls.runtime.test.ts` runs read-only anonymous-access checks against a configured project. Without credentials these tests are skipped and reported as blocked.
 - Cross-user, cross-organization, contributor, company and administrator authorization checks against the Express API run in `tests/part5-e2e.test.ts` and `tests/supabase-foundation.test.ts`.
 
@@ -262,15 +259,11 @@ bun run build           # Frontend Vite build (unchanged frontend)
 bun run test            # node:test suites (Part 5 + Part 6 + Part 6.2)
 ```
 
-Optional local database security tests (requires local Docker/Supabase CLI; never run against production):
+Optional local database security tests (requires local PostgreSQL/Supabase; never run against production):
 
 ```bash
-supabase db start
-supabase db reset
-supabase test db supabase/tests/security_hardening_test.sql
+psql -v ON_ERROR_STOP=1 -f supabase/tests/security_hardening_test.sql
 ```
-
-The same sequence runs in GitHub Actions with Supabase CLI `3.7.0`.
 
 To start the server and check health:
 

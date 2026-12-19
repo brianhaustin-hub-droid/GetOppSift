@@ -1,6 +1,6 @@
 # OppSift Supabase Security Hardening (Part 6.2)
 
-This document explains the security fixes applied on top of Part 6. The original migrations `202612170001_initial_schema.sql` and `202612170002_rls_policies.sql` are unchanged. Database changes are in `supabase/migrations/202612170003_security_hardening.sql` and `supabase/migrations/202612170004_default_privileges.sql`.
+This document explains the security fixes applied on top of Part 6. The original migrations `202612170001_initial_schema.sql` and `202612170002_rls_policies.sql` are unchanged. All database changes are in `supabase/migrations/202612170003_security_hardening.sql`.
 
 ## 1. Privileged-column protection
 
@@ -91,8 +91,6 @@ Added in migration 003 where relationships are clear:
 
 Explicit grants are applied after revoking broad table/function defaults. `authenticated` receives SELECT on application tables (still filtered by RLS), plus only the safe write grants listed above. RLS policies do not grant SQL privileges by themselves.
 
-Migration 004 also revokes broad default privileges in schema `public` for the current migration role and for every role that owns a default ACL entry there. New tables, views, functions and sequences therefore need explicit grants and do not inherit browser access.
-
 ## 7. Preview authentication configuration
 
 `server/env.ts` loads `.env` before authentication modules read configuration.
@@ -131,14 +129,10 @@ The unchanged frontend contains `src/lib/supabaseClient.ts`, `src/components/Sup
 
 ## 12. SQL security tests
 
-`supabase/tests/security_hardening_test.sql` is a pgTAP suite for the synthetic Contributor A/B, Company A/B and administrator identities. It switches PostgreSQL roles (`authenticated`, `service_role`, `anon`) and JWT claims, tests denied and permitted operations, checks trigger behavior with broadened grants and spoofed claims, and rolls back all synthetic data.
-
-Run it only against a local Supabase database after a clean migration replay:
+`supabase/tests/security_hardening_test.sql` contains transactional tests for the 16 requested scenarios using synthetic Contributor A/B, Company A/B and an administrator. Run it only against a local Supabase/PostgreSQL database after applying all migrations:
 
 ```bash
-supabase db start
-supabase db reset
-supabase test db supabase/tests/security_hardening_test.sql
+psql -v ON_ERROR_STOP=1 -f supabase/tests/security_hardening_test.sql
 ```
 
-`.github/workflows/supabase-database-validation.yml` runs this sequence automatically with pinned Supabase CLI `3.7.0`, then runs `bun run lint`, `bun run test` and `bun run build`. No remote Supabase project or credential is used.
+The script rolls back all synthetic data. If Docker, Supabase CLI and PostgreSQL are unavailable, the SQL tests are blocked and must be reported as not executed. They must not be reported as passing.
