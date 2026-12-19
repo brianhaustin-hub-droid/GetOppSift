@@ -22,6 +22,7 @@ import {
   PreviewSessionAccount,
 } from '../../src/types/platformExtended';
 import { IS_PROD } from '../middleware/security';
+import type { SupportTicket } from '../../src/types/contributorPlatform';
 
 export interface PlatformStoreState {
   accounts: Map<string, PreviewSessionAccount>;
@@ -38,6 +39,7 @@ export interface PlatformStoreState {
   qaReviewsById: Map<string, CompanyQAReviewItem>;
   invoicesByOrgId: Map<string, CompanyInvoice[]>;
   notificationsByOrgId: Map<string, CompanyNotificationItem[]>;
+  supportTicketsByOrgId: Map<string, SupportTicket[]>;
   questionBank: AdminQuestionBankItem[];
   assessments: AdminAssessmentDefinition[];
   verificationQueue: AdminVerificationQueueItem[];
@@ -74,6 +76,7 @@ function createEmptyStore(initialOpportunities: Opportunity[]): PlatformStoreSta
     qaReviewsById: new Map(),
     invoicesByOrgId: new Map(),
     notificationsByOrgId: new Map(),
+    supportTicketsByOrgId: new Map(),
     questionBank: [],
     assessments: [],
     verificationQueue: [],
@@ -482,6 +485,7 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
   });
 
   store.invoicesByOrgId.set(orgId, []);
+  store.supportTicketsByOrgId.set(orgId, []);
   store.notificationsByOrgId.set(orgId, [
     {
       id: 'cnotif-1',

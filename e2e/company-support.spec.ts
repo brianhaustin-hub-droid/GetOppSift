@@ -24,7 +24,7 @@ test.describe.serial('company support (demo mode)', () => {
     await enterPreview(page, 'company');
     await expect.poll(async () => new URL(page.url()).pathname).toBe('/company/support');
     await expect(page.getByText(/loading organization settings/i)).toBeHidden({ timeout: 10000 });
-    await expect(page.getByText(/company support/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: 'Company Support', exact: true })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/total tickets/i)).toBeVisible({ timeout: 10000 });
 
     const subject = `E2E support ${Date.now()}`;

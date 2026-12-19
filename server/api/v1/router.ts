@@ -12,6 +12,7 @@ import type {
   PreviewSessionAccount,
 } from '../../../src/types/platformExtended';
 import type { Opportunity } from '../../../src/types/opportunity';
+import type { SupportTicket } from '../../../src/types/contributorPlatform';
 import {
   AuthenticatedRequest,
   issueSessionToken,
@@ -198,6 +199,7 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         store.teamInvitesByOrgId.set(orgId, []);
         store.shortlistedByOrgId.set(orgId, new Set());
         store.invoicesByOrgId.set(orgId, []);
+        store.supportTicketsByOrgId.set(orgId, []);
         store.notificationsByOrgId.set(orgId, [
           {
             id: `cn-${crypto.randomBytes(3).toString('hex')}`,
@@ -1674,6 +1676,183 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     });
     res.json({ ok: true, requestId: req.requestId, verification: item });
   });
+
+  // In-memory preview company support centre.
+  router.get(
+    '/companies/support',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const tickets = store.supportTicketsByOrgId.get(orgId) || [];
+      res.json({ ok: true, requestId: req.requestId, tickets });
+    },
+  );
+
+  router.post(
+    '/companies/support',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const body = (req.body || {}) as Record<string, unknown>;
+      const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+      const description = typeof body.description === 'string' ? body.description.trim() : '';
+      const category = typeof body.category === 'string' ? body.category : 'general';
+      const allowedCategories = ['assessment', 'account', 'project', 'task', 'compensation', 'verification', 'general'];
+      const attachmentNames = Array.isArray(body.attachmentNames) ? body.attachmentNames.map((x) => String(x)) : [];
+      if (subject.length < 3 || subject.length > 160) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Subject must be between 3 and 160 characters.' } });
+        return;
+      }
+      if (description.length < 10 || description.length > 4000) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Description must be between 10 and 4000 characters.' } });
+        return;
+      }
+      if (!allowedCategories.includes(category)) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Invalid support category.' } });
+        return;
+      }
+      const ticket = {
+        id: `support-${crypto.randomBytes(4).toString('hex')}`,
+        referenceNumber: `SUP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+        subject,
+        category,
+        description,
+        status: 'submitted',
+        attachmentNames,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        responses: [],
+      };
+      const list = store.supportTicketsByOrgId.get(orgId) || [];
+      store.supportTicketsByOrgId.set(orgId, [ticket, ...list]);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_support_created',
+        targetType: 'support_ticket',
+        targetId: ticket.id,
+        summary: `Created company support ticket ${ticket.referenceNumber}`,
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, ticket });
+    },
+  );
+
+  router.post(
+    '/companies/support/:ticketId/replies',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const body = typeof (req.body as Record<string, unknown>)?.body === 'string' ? String((req.body as Record<string, unknown>).body).trim() : '';
+      if (body.length < 1 || body.length > 4000) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Reply body must be between 1 and 4000 characters.' } });
+        return;
+      }
+      const list = store.supportTicketsByOrgId.get(orgId) || [];
+      const ticket = list.find((t) => t.id === req.params.ticketId);
+      if (!ticket) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Company support ticket not found.' } });
+        return;
+      }
+      if (ticket.status === 'resolved') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Resolved tickets cannot receive new replies.' } });
+        return;
+      }
+      const responses = Array.isArray(ticket.responses) ? [...ticket.responses] : [];
+      responses.push({ id: crypto.randomUUID(), author: `${req.auth!.displayName} (Company)`, body, createdAt: new Date().toISOString(), authorRole: 'company' });
+      ticket.responses = responses;
+      ticket.status = 'in_review';
+      ticket.updatedAt = new Date().toISOString();
+      store.supportTicketsByOrgId.set(orgId, list);
+      res.status(201).json({ ok: true, requestId: req.requestId, ticket });
+    },
+  );
+
+  // In-memory preview admin support centre.
+  router.get(
+    '/admin/support-tickets',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res) => {
+      const tickets: Array<Record<string, unknown>> = [];
+      for (const [orgId, list] of store.supportTicketsByOrgId.entries()) {
+        for (const ticket of list) {
+          tickets.push({ ...ticket, contributorUid: 'dev-preview-company', contributorName: 'Claire Bennett (Preview)', organizationId: orgId });
+        }
+      }
+      tickets.sort((a, b) => (String(a.createdAt) < String(b.createdAt) ? 1 : -1));
+      res.json({ ok: true, requestId: req.requestId, tickets });
+    },
+  );
+
+  router.post(
+    '/admin/support-tickets/:ticketId/replies',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res) => {
+      const body = typeof (req.body as Record<string, unknown>)?.body === 'string' ? String((req.body as Record<string, unknown>).body).trim() : '';
+      if (body.length < 1 || body.length > 4000) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Reply body must be between 1 and 4000 characters.' } });
+        return;
+      }
+      let foundOrgId: string | null = null;
+      let ticket: any = null;
+      for (const [orgId, list] of store.supportTicketsByOrgId.entries()) {
+        const candidate = list.find((t) => t.id === req.params.ticketId);
+        if (candidate) { foundOrgId = orgId; ticket = candidate; break; }
+      }
+      if (!ticket || !foundOrgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Support ticket not found.' } });
+        return;
+      }
+      const responses = Array.isArray(ticket.responses) ? [...ticket.responses] : [];
+      responses.push({ id: crypto.randomUUID(), author: `OppSift Support (${req.auth!.displayName})`, body, createdAt: new Date().toISOString() });
+      ticket.responses = responses;
+      ticket.status = ticket.status === 'resolved' ? 'resolved' : 'in_review';
+      ticket.updatedAt = new Date().toISOString();
+      const list = store.supportTicketsByOrgId.get(foundOrgId) || [];
+      store.supportTicketsByOrgId.set(foundOrgId, list);
+      res.status(201).json({ ok: true, requestId: req.requestId, ticket });
+    },
+  );
+
+  router.patch(
+    '/admin/support-tickets/:id/status',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res) => {
+      const nextStatus = (req.body as Record<string, unknown>)?.status;
+      if (nextStatus !== 'in_review' && nextStatus !== 'resolved') {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Support status can only move to in_review or resolved.' } });
+        return;
+      }
+      let foundOrgId: string | null = null;
+      let ticket: any = null;
+      for (const [orgId, list] of store.supportTicketsByOrgId.entries()) {
+        const candidate = list.find((t) => t.id === req.params.id);
+        if (candidate) { foundOrgId = orgId; ticket = candidate; break; }
+      }
+      if (!ticket || !foundOrgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Support ticket not found.' } });
+        return;
+      }
+      const current = String(ticket.status);
+      const allowed: Record<string, string[]> = { draft_local_preview: ['in_review'], submitted: ['in_review', 'resolved'], in_review: ['resolved'], resolved: [] };
+      if (!allowed[current]?.includes(String(nextStatus))) {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: `Invalid support ticket transition ${current} -> ${nextStatus}.` } });
+        return;
+      }
+      ticket.status = String(nextStatus) as SupportTicket['status'];
+      ticket.updatedAt = new Date().toISOString();
+      const list = store.supportTicketsByOrgId.get(foundOrgId) || [];
+      store.supportTicketsByOrgId.set(foundOrgId, list);
+      res.json({ ok: true, requestId: req.requestId, ticket });
+    },
+  );
 
   router.get('/admin/disputes', (req: AuthenticatedRequest, res) => {
     res.json({
