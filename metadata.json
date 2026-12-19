@@ -2,5 +2,5 @@
   "name": "OppSift",
   "description": "Global AI training, human intelligence, AI evaluation, and data services platform. Human expertise. Better AI.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

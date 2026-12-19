@@ -5,11 +5,9 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { createOppSiftBaseApp } from './server/createApp';
 import { IS_PROD } from './server/middleware/security';
-import { logSupabaseConfigurationStatus } from './server/config/supabase';
 import { Opportunity } from './src/types/opportunity';
 
 dotenv.config();
-logSupabaseConfigurationStatus();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
