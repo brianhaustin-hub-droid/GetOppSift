@@ -32,6 +32,44 @@ export function AdminOpportunitiesPage({ createMode = false }: { createMode?: bo
     errorCount: number;
     rows: Array<{ rowNumber: number; slug: string; title: string; status: string; error?: string }>;
   } | null>(null);
+  const [single, setSingle] = useState({ slug: '', title: '', category: 'Response evaluation', description: '', min: '', max: '' });
+
+  async function handleCreateSingle(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await platformApiFetch<{ opportunity: Opportunity }>('/api/v1/admin/opportunities', {
+      method: 'POST',
+      token: sessionToken,
+      body: {
+        slug: single.slug.trim(),
+        title: single.title.trim(),
+        category: single.category.trim(),
+        description: single.description.trim(),
+        compensationMin: single.min === '' ? null : Number(single.min),
+        compensationMax: single.max === '' ? null : Number(single.max),
+      },
+    });
+    if (res.ok && res.data?.opportunity) {
+      setOpportunities((prev) => [res.data!.opportunity, ...prev]);
+      setSingle({ slug: '', title: '', category: 'Response evaluation', description: '', min: '', max: '' });
+      pushToast({ tone: 'success', title: 'Draft opportunity created' });
+    } else {
+      pushToast({ tone: 'error', title: 'Unable to create opportunity', description: res.error?.message });
+    }
+  }
+
+  async function handleOpportunityStatus(id: string, status: 'published' | 'archived') {
+    const res = await platformApiFetch<{ opportunity: Opportunity }>('/api/v1/admin/opportunities/' + id + '/status', {
+      method: 'POST',
+      token: sessionToken,
+      body: { status },
+    });
+    if (res.ok && res.data?.opportunity) {
+      setOpportunities((prev) => prev.map((o) => (o.id === id ? res.data!.opportunity : o)));
+      pushToast({ tone: 'success', title: `Opportunity ${status}` });
+    } else {
+      pushToast({ tone: 'error', title: 'Status update failed', description: res.error?.message });
+    }
+  }
 
   async function loadOpps() {
     setLoading(true);
@@ -79,6 +117,19 @@ export function AdminOpportunitiesPage({ createMode = false }: { createMode?: bo
       subtitle="Manage OppSift's structured opportunity catalogue with row-level CSV validation, draft-before-publish workflow, and duplicate slug checks."
     >
       <div className="space-y-6">
+        {createMode && (
+          <form onSubmit={handleCreateSingle} className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+            <h2 className="font-display text-base font-bold text-[#192448]">Create Single Draft Opportunity</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input required minLength={4} placeholder="Title" value={single.title} onChange={(e) => setSingle((f) => ({ ...f, title: e.target.value }))} className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" />
+              <input required pattern="[a-z0-9-]+" placeholder="slug-with-hyphens" value={single.slug} onChange={(e) => setSingle((f) => ({ ...f, slug: e.target.value.toLowerCase() }))} className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" />
+              <input required placeholder="Category" value={single.category} onChange={(e) => setSingle((f) => ({ ...f, category: e.target.value }))} className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" />
+              <div className="grid grid-cols-2 gap-2"><input type="number" min={0} placeholder="Min pay" value={single.min} onChange={(e) => setSingle((f) => ({ ...f, min: e.target.value }))} className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /><input type="number" min={0} placeholder="Max pay" value={single.max} onChange={(e) => setSingle((f) => ({ ...f, max: e.target.value }))} className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></div>
+            </div>
+            <textarea required minLength={10} rows={3} placeholder="Description" value={single.description} onChange={(e) => setSingle((f) => ({ ...f, description: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" />
+            <Button type="submit" variant="primary" size="sm">Create Draft Opportunity</Button>
+          </form>
+        )}
         <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -161,10 +212,18 @@ export function AdminOpportunitiesPage({ createMode = false }: { createMode?: bo
                       /{opp.slug} · {opp.category} · {opp.currency} {opp.compensationMin ?? 'TBD'}–{opp.compensationMax ?? 'TBD'}
                     </div>
                   </div>
-                  <StatusTag
-                    label={opp.publicationStatus}
-                    tone={opp.publicationStatus === 'published' ? 'success' : 'neutral'}
-                  />
+                  <div className="flex items-center gap-2">
+                    <StatusTag
+                      label={opp.publicationStatus}
+                      tone={opp.publicationStatus === 'published' ? 'success' : 'neutral'}
+                    />
+                    {(opp.publicationStatus === 'draft' || opp.publicationStatus === 'pending_approval') && (
+                      <Button variant="primary" size="sm" onClick={() => handleOpportunityStatus(opp.id, 'published')}>Publish</Button>
+                    )}
+                    {opp.publicationStatus !== 'archived' && (
+                      <Button variant="secondary" size="sm" onClick={() => handleOpportunityStatus(opp.id, 'archived')}>Archive</Button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -229,6 +288,20 @@ export function AdminAssessmentsAndBankPage({
       setQuestions((prev) => [res.data!.question, ...prev]);
       setNewQPrompt('');
       pushToast({ tone: 'success', title: 'Question added to Question Bank' });
+    }
+  }
+
+  async function handleAssessmentStatus(id: string, status: 'published' | 'archived') {
+    const res = await platformApiFetch<{ assessment: AdminAssessmentDefinition }>('/api/v1/admin/assessments/' + id + '/status', {
+      method: 'PATCH',
+      token: sessionToken,
+      body: { status },
+    });
+    if (res.ok && res.data?.assessment) {
+      setAssessments((prev) => prev.map((a) => (a.id === id ? res.data!.assessment : a)));
+      pushToast({ tone: 'success', title: `Assessment ${status}` });
+    } else {
+      pushToast({ tone: 'error', title: 'Assessment status update failed', description: res.error?.message });
     }
   }
 
@@ -353,6 +426,10 @@ export function AdminAssessmentsAndBankPage({
                   </div>
                   <div className="text-xs text-[#737B91] mt-1">
                     {a.category} · Passing {a.passingScorePercent}% · {a.questionIds.length} questions
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    {a.status === 'draft' && <Button variant="primary" size="sm" onClick={() => handleAssessmentStatus(a.id, 'published')}>Publish</Button>}
+                    {a.status !== 'archived' && <Button variant="secondary" size="sm" onClick={() => handleAssessmentStatus(a.id, 'archived')}>Archive</Button>}
                   </div>
                 </div>
               ))}

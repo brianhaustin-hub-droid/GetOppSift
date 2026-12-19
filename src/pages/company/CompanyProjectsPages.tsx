@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, CheckCircle2, FolderKanban, Layers, PlusCircle } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { LinkButton } from '../../components/buttons/Button';
+import { Button, LinkButton } from '../../components/buttons/Button';
 import { CompanyShell } from '../../components/company/CompanyShell';
 import { StatusTag } from '../../components/contributor/StatusTag';
 import { EmptyState, LoadingState } from '../../components/feedback/FeedbackStates';
@@ -447,32 +447,89 @@ export function CompanyWorkspaceAndTasksPage({
   const { projectId } = useParams();
   const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
+  const { pushToast } = useToast();
   const [projects, setProjects] = useState<CompanyProject[]>([]);
   const [batches, setBatches] = useState<CompanyTaskBatch[]>([]);
+  const [tasks, setTasks] = useState<Array<{ id: string; projectId: string; batchId: string | null; title: string; status: string; requiredSkills: string[] }>>([]);
+  const [batchTitle, setBatchTitle] = useState('');
+  const [batchItems, setBatchItems] = useState(10);
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskBatchId, setTaskBatchId] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    const [projRes, workRes, tasksRes] = await Promise.all([
+      platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', {
+        token: sessionToken,
+      }),
+      platformApiFetch<{ batches: CompanyTaskBatch[] }>('/api/v1/companies/workspace', {
+        token: sessionToken,
+      }),
+      platformApiFetch<{ tasks: Array<{ id: string; projectId: string; batchId: string | null; title: string; status: string; requiredSkills: string[] }> }>('/api/v1/companies/tasks', { token: sessionToken }),
+    ]);
+    setProjects(projRes.data?.projects || []);
+    setBatches(workRes.data?.batches || []);
+    setTasks(tasksRes.data?.tasks || []);
+    setLoading(false);
+  }
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      const [projRes, workRes] = await Promise.all([
-        platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', {
-          token: sessionToken,
-        }),
-        platformApiFetch<{ batches: CompanyTaskBatch[] }>('/api/v1/companies/workspace', {
-          token: sessionToken,
-        }),
-      ]);
-      if (!cancelled) {
-        setProjects(projRes.data?.projects || []);
-        setBatches(workRes.data?.batches || []);
-        setLoading(false);
-      }
-    }
-    load();
-    return () => {
-      cancelled = true;
-    };
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionToken]);
+
+  async function handleCreateBatch(e: React.FormEvent, projectId: string) {
+    e.preventDefault();
+    if (batchTitle.trim().length < 3) return;
+    setSaving(true);
+    const res = await platformApiFetch<{ batch: CompanyTaskBatch }>('/api/v1/companies/tasks/batches', {
+      method: 'POST',
+      token: sessionToken,
+      body: { projectId, title: batchTitle.trim(), totalItems: batchItems },
+    });
+    setSaving(false);
+    if (res.ok && res.data?.batch) {
+      pushToast({ tone: 'success', title: 'Task batch created' });
+      setBatchTitle('');
+      await load();
+    } else {
+      pushToast({ tone: 'error', title: 'Unable to create task batch', description: res.error?.message });
+    }
+  }
+
+  async function handleCreateTask(e: React.FormEvent, projectId: string) {
+    e.preventDefault();
+    if (taskTitle.trim().length < 3) return;
+    setSaving(true);
+    const res = await platformApiFetch<{ task: { id: string } }>('/api/v1/companies/tasks', {
+      method: 'POST',
+      token: sessionToken,
+      body: { projectId, batchId: taskBatchId || null, title: taskTitle.trim() },
+    });
+    setSaving(false);
+    if (res.ok && res.data?.task) {
+      pushToast({ tone: 'success', title: 'Draft task created' });
+      setTaskTitle('');
+      await load();
+    } else {
+      pushToast({ tone: 'error', title: 'Unable to create task', description: res.error?.message });
+    }
+  }
+
+  async function updateTaskStatus(taskId: string, status: 'published' | 'archived') {
+    const res = await platformApiFetch('/api/v1/companies/tasks/' + taskId, {
+      method: 'PATCH',
+      token: sessionToken,
+      body: { status },
+    });
+    if (res.ok) {
+      pushToast({ tone: 'success', title: `Task ${status}` });
+      await load();
+    } else {
+      pushToast({ tone: 'error', title: 'Task update failed', description: res.error?.message });
+    }
+  }
 
   const selectedProject = projectId
     ? projects.find((p) => p.id === projectId) || projects[0] || null
@@ -569,6 +626,53 @@ export function CompanyWorkspaceAndTasksPage({
                       </div>
                     </div>
                     <StatusTag label={b.status.replace(/_/g, ' ')} tone="info" />
+                  </div>
+                ))}
+              </div>
+            )}
+            <form onSubmit={(e) => handleCreateBatch(e, selectedProject.id)} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 flex flex-col sm:flex-row gap-2 sm:items-end">
+              <label className="flex-1 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">New Task Batch</span>
+                <input type="text" required minLength={3} value={batchTitle} onChange={(e) => setBatchTitle(e.target.value)} placeholder="Batch title" className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
+              </label>
+              <label className="w-28 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">Items</span>
+                <input type="number" min={0} value={batchItems} onChange={(e) => setBatchItems(Math.max(0, Number(e.target.value) || 0))} className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
+              </label>
+              <Button type="submit" variant="secondary" size="sm" loading={saving}>Create Batch</Button>
+            </form>
+          </section>
+
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <h3 className="font-display text-base font-bold text-[#192448]">Task Authoring &amp; Publishing</h3>
+            <form onSubmit={(e) => handleCreateTask(e, selectedProject.id)} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <label className="sm:col-span-5 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">Draft Task Title</span>
+                <input type="text" required minLength={3} value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Task title" className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
+              </label>
+              <label className="sm:col-span-4 space-y-1">
+                <span className="text-xs font-semibold text-[#192448]">Batch</span>
+                <select value={taskBatchId} onChange={(e) => setTaskBatchId(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs">
+                  <option value="">First batch</option>
+                  {batches.filter((b) => b.projectId === selectedProject.id).map((b) => (<option key={b.id} value={b.id}>{b.title}</option>))}
+                </select>
+              </label>
+              <Button type="submit" variant="primary" size="sm" loading={saving} className="sm:col-span-3">Add Draft Task</Button>
+            </form>
+            {tasks.filter((t) => t.projectId === selectedProject.id).length === 0 ? (
+              <p className="text-sm text-[#737B91]">No tasks authored for this project yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {tasks.filter((t) => t.projectId === selectedProject.id).map((t) => (
+                  <div key={t.id} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-bold text-[#192448]">{t.title}</div>
+                      <StatusTag label={t.status} tone="lavender" />
+                    </div>
+                    <div className="flex gap-2">
+                      {t.status === 'draft' && (<Button variant="primary" size="sm" onClick={() => updateTaskStatus(t.id, 'published')}>Publish</Button>)}
+                      {t.status !== 'archived' && (<Button variant="secondary" size="sm" onClick={() => updateTaskStatus(t.id, 'archived')}>Archive</Button>)}
+                    </div>
                   </div>
                 ))}
               </div>

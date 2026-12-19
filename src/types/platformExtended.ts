@@ -214,6 +214,8 @@ export interface CompanyOrganization {
   preferredWorkforceSize: string;
   securityNotes: string;
   confidentialityAccepted: boolean;
+  settings?: Record<string, unknown>;
+  billingSettings?: Record<string, unknown>;
   isPreviewRecord?: boolean;
   updatedAt: string;
 }
@@ -461,6 +463,7 @@ export interface AdminDisputeRecord {
   partiesSummary: string;
   status: 'open' | 'investigating' | 'resolved' | 'closed';
   summary: string;
+  resolutionNotes?: string;
   updatedAt: string;
 }
 
