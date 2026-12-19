@@ -26,6 +26,7 @@ import {
   createQuotation,
   getPart5Workspace,
   getPilotLifecycle,
+  listEligiblePilotContributors,
   listCrmNotes,
   listFundingReadinessReviews,
   listQuotationVersions,
@@ -464,6 +465,14 @@ export function createChunk5PersistentRouter() {
   router.get('/admin/part5/managed-pilots/:pilotId', async (req: AuthenticatedRequest, res) => {
     try {
       res.json({ ok: true, requestId: req.requestId, lifecycle: await getPilotLifecycle(req.params.pilotId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/part5/contributors', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, contributors: await listEligiblePilotContributors() });
     } catch (error) {
       sendError(req, res, error);
     }

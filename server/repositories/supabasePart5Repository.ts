@@ -995,6 +995,17 @@ export async function removePilotContributor(uid: string, pilotId: string, contr
   return { id: String(data.id), pilotId, contributorId, status: 'removed' };
 }
 
+export async function listEligiblePilotContributors() {
+  const admin = adminClient();
+  const { data, error } = await admin
+    .from('app_users')
+    .select('id,display_name,email')
+    .eq('account_type', 'contributor')
+    .order('display_name');
+  if (error) throw error;
+  return ((data || []) as Row[]).map((r) => ({ id: String(r.id), displayName: str(r.display_name), email: str(r.email) }));
+}
+
 export async function addPilotRisk(uid: string, pilotId: string, input: Record<string, unknown>) {
   const admin = adminClient();
   const { data: pilot } = await admin.from('managed_pilots').select('id,closed_at').eq('id', pilotId).maybeSingle<Row>();

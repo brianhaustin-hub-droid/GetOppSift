@@ -40,6 +40,8 @@ export function AdminManagedPilotsPage() {
   const [opTab, setOpTab] = useState<'milestones' | 'contributors' | 'risks' | 'feedback' | 'reviews'>('milestones');
   const [milestoneForm, setMilestoneForm] = useState({ title: '', description: '', dueDate: '', sortOrder: 0 });
   const [contributorForm, setContributorForm] = useState({ contributorId: '', roleLabel: '' });
+  const [eligibleContributors, setEligibleContributors] = useState<Array<{ id: string; displayName: string; email: string }>>([]);
+  const [contributorSearch, setContributorSearch] = useState('');
   const [riskForm, setRiskForm] = useState({ title: '', description: '', severity: 'moderate' as PilotRisk['severity'], isBlocker: false, owner: '' });
   const [feedbackForm, setFeedbackForm] = useState({ rating: 4, feedback: '', submittedByLabel: '', sourceLabel: '' });
   const [reviewForm, setReviewForm] = useState({ action: 'submitted' as PilotReview['action'], notes: '' });
@@ -89,8 +91,17 @@ export function AdminManagedPilotsPage() {
     setLifecycleLoading(false);
   };
 
+  const loadEligibleContributors = async () => {
+    const res = await platformApiFetch<{ contributors: Array<{ id: string; displayName: string; email: string }> }>(
+      `/api/v1/admin/part5/contributors`,
+      { token: sessionToken },
+    );
+    if (res.ok && res.data?.contributors) setEligibleContributors(res.data.contributors);
+  };
+
   useEffect(() => {
     void loadWorkspace();
+    void loadEligibleContributors();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionToken]);
 
@@ -569,7 +580,19 @@ export function AdminManagedPilotsPage() {
                           {opTab === 'contributors' && (
                             <div className="space-y-4">
                               <form onSubmit={handleAssignContributor} className="space-y-2">
-                                <input required placeholder="Contributor user ID (uuid)" value={contributorForm.contributorId} onChange={(e) => setContributorForm((f) => ({ ...f, contributorId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                <input placeholder="Search contributors" value={contributorSearch} onChange={(e) => setContributorSearch(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                <select required value={contributorForm.contributorId} onChange={(e) => setContributorForm((f) => ({ ...f, contributorId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white">
+                                  <option value="">Select eligible contributor</option>
+                                  {eligibleContributors
+                                    .filter((c) => {
+                                      const q = contributorSearch.trim().toLowerCase();
+                                      if (!q) return true;
+                                      return (c.displayName + ' ' + c.email).toLowerCase().includes(q);
+                                    })
+                                    .map((c) => (
+                                      <option key={c.id} value={c.id}>{c.displayName || c.email} ({c.email})</option>
+                                    ))}
+                                </select>
                                 <input placeholder="Role label" value={contributorForm.roleLabel} onChange={(e) => setContributorForm((f) => ({ ...f, roleLabel: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
                                 <Button type="submit" variant="primary" size="sm" loading={opSaving} className="w-full">Assign Contributor</Button>
                               </form>
