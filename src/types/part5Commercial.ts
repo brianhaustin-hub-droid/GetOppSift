@@ -187,16 +187,6 @@ export interface CrmOpportunity {
   updatedAt: string;
 }
 
-export interface CrmNote {
-  id: string;
-  organizationId: string | null;
-  opportunityId: string | null;
-  noteType: 'internal_note' | 'finding' | 'relationship_history';
-  noteText: string;
-  createdBy: string | null;
-  createdAt: string;
-}
-
 export interface CrmFollowUp {
   id: string;
   opportunityId: string;
