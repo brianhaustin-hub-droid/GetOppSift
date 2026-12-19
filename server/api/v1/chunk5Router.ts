@@ -49,10 +49,6 @@ import {
   upsertScenario,
 } from '../../repositories/supabasePart5Repository';
 import {
-  listContactSubmissions,
-  updateContactSubmission,
-} from '../../repositories/supabaseContactRepository';
-import {
   acceptTeamInvitation,
   addCompanySupportReply,
   assignTask,
@@ -858,34 +854,6 @@ export function createChunk5PersistentRouter() {
     if (!parsed.success) return validation(req, res, parsed.error.flatten());
     try {
       res.json({ ok: true, requestId: req.requestId, ticket: await updateSupportTicketStatus(req.params.id, req.auth!.uid, parsed.data.status) });
-    } catch (error) {
-      sendError(req, res, error);
-    }
-  });
-
-  // -------------------------------------------------------------------------
-  // Admin: public contact submissions review
-  // -------------------------------------------------------------------------
-
-  router.get('/admin/contact-submissions', async (req: AuthenticatedRequest, res) => {
-    try {
-      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-      const submissions = await listContactSubmissions({ status });
-      res.json({ ok: true, requestId: req.requestId, submissions });
-    } catch (error) {
-      sendError(req, res, error);
-    }
-  });
-
-  router.patch('/admin/contact-submissions/:id', async (req: AuthenticatedRequest, res) => {
-    const parsed = z.object({ status: z.enum(['new', 'reviewed', 'closed']) }).safeParse(req.body);
-    if (!parsed.success) return validation(req, res, parsed.error.flatten());
-    try {
-      const submission = await updateContactSubmission(req.params.id, {
-        status: parsed.data.status,
-        reviewedBy: req.auth!.uid,
-      });
-      res.json({ ok: true, requestId: req.requestId, submission });
     } catch (error) {
       sendError(req, res, error);
     }
