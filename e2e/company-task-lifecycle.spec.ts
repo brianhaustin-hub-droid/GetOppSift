@@ -100,4 +100,24 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
     await card.getByRole('button', { name: /approve deliverable/i }).click();
     await expect(card.getByText(/^approved$/i)).toBeVisible();
   });
+
+  test('company can edit a task title', async ({ page }) => {
+    await page.goto('/login?redirect=/company/tasks');
+    await enterPreview(page, 'company');
+    await expect(page).toHaveURL(/\/company\/tasks/);
+
+    const title = `Editable Task ${Date.now()}`;
+    await page.getByLabel(/draft task title/i).fill(title);
+    await page.getByRole('button', { name: /add draft task/i }).click();
+    await expect(page.getByText(title)).toBeVisible();
+
+    const card = page.locator('div.rounded-xl').filter({ hasText: title }).first();
+    await card.getByRole('button', { name: /edit/i }).click();
+    const titleInput = card.locator('input').first();
+    const updatedTitle = `${title} Updated`;
+    await titleInput.fill(updatedTitle);
+    await card.getByRole('button', { name: /save/i }).click();
+
+    await expect(page.getByText(updatedTitle)).toBeVisible();
+  });
 });

@@ -5,6 +5,8 @@ import type {
   CompanyInvitationRecord,
   CompanyOrganization,
   CompanyProject,
+  CompanyTeamInvitation,
+  OrganizationMember,
   CompanyTaskBatch,
   ContributorPortfolio,
   PreviewSessionAccount,
@@ -553,24 +555,8 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     '/companies/team/invitations',
     requireAuth,
     requireCompanyPermission(['owner', 'admin']),
-    (req: AuthenticatedRequest, res) => {
-      const parsed = companyTeamInviteSchema.safeParse(req.body);
-      if (!parsed.success) {
-        sendValidationError(req, res, parsed.error.flatten());
-        return;
-      }
-      const orgId = req.auth!.organizationId!;
-      const invite = {
-        id: `tinv-${crypto.randomBytes(4).toString('hex')}`,
-        email: parsed.data.email,
-        role: parsed.data.role,
-        invitedBy: req.auth!.displayName,
-        status: 'pending' as const,
-        createdAt: new Date().toISOString(),
-      };
-      const existing = store.teamInvitesByOrgId.get(orgId) || [];
-      store.teamInvitesByOrgId.set(orgId, [invite, ...existing]);
-      res.status(201).json({ ok: true, requestId: req.requestId, invitation: invite });
+    (req: AuthenticatedRequest, res, next) => {
+      next('route');
     },
   );
 
@@ -1061,6 +1047,210 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         return;
       }
       res.status(201).json({ ok: true, requestId: req.requestId, assignment: { taskId: task.id, contributorId } });
+    },
+  );
+
+  // In-memory preview organization settings and team management.
+  router.patch(
+    '/companies/settings',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const org = store.organizationsById.get(orgId);
+      if (!org) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'org_not_found', message: 'Organization not found.' } });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const updated: CompanyOrganization = { ...org, updatedAt: new Date().toISOString() };
+      const stringFields: Array<[keyof CompanyOrganization, string]> = [
+        ['name', 'name'],
+        ['legalEntityName', 'legalEntityName'],
+        ['industry', 'industry'],
+        ['website', 'website'],
+        ['country', 'country'],
+        ['timezone', 'timezone'],
+        ['primaryRepresentative', 'primaryRepresentative'],
+        ['securityNotes', 'securityNotes'],
+        ['preferredWorkforceSize', 'preferredWorkforceSize'],
+      ];
+      for (const [bodyKey, orgKey] of stringFields) {
+        if (typeof body[bodyKey] === 'string') {
+          const value = String(body[bodyKey]).trim();
+          if (bodyKey === 'name' && value.length > 0 && value.length < 2) {
+            res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Organization name is too short.' } });
+            return;
+          }
+          if (bodyKey === 'website' && value && !/^https?:\/\//i.test(value)) {
+            res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Website must be a valid URL.' } });
+            return;
+          }
+          (updated as unknown as Record<string, unknown>)[orgKey] = value;
+        }
+      }
+      if (Array.isArray(body.projectGoals)) updated.projectGoals = body.projectGoals.map((x) => String(x));
+      if (Array.isArray(body.domainFocus)) updated.domainFocus = body.domainFocus.map((x) => String(x));
+      store.organizationsById.set(orgId, updated);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_settings_updated',
+        targetType: 'organization',
+        targetId: orgId,
+        summary: `Updated organization settings for "${updated.name}"`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, organization: updated });
+    },
+  );
+
+  router.patch(
+    '/companies/team/members/:memberId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const members = store.membersByOrgId.get(orgId) || [];
+      const member = members.find((m) => m.id === req.params.memberId);
+      if (!member) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Organization member not found.' } });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (member.uid === req.auth!.uid && (body.role !== undefined || body.status !== undefined)) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'separation_of_duties', message: 'You cannot change your own organization role or status.' } });
+        return;
+      }
+      const validRoles = ['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer'];
+      const validStatuses = ['active', 'suspended'];
+      if (body.role !== undefined && !validRoles.includes(String(body.role))) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Invalid member role.' } });
+        return;
+      }
+      if (body.status !== undefined && !validStatuses.includes(String(body.status))) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Invalid member status.' } });
+        return;
+      }
+      if (member.role === 'owner' && body.role !== undefined && body.role !== 'owner') {
+        const activeOwners = members.filter((m) => m.role === 'owner' && m.status === 'active').length;
+        if (activeOwners <= 1) {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'last_owner', message: 'An organization must keep at least one active owner.' } });
+          return;
+        }
+      }
+      if (body.role !== undefined) member.role = String(body.role) as OrganizationMember['role'];
+      if (body.status !== undefined) member.status = String(body.status) as OrganizationMember['status'];
+      store.membersByOrgId.set(orgId, members);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_member_updated',
+        targetType: 'organization_member',
+        targetId: member.id,
+        summary: `Updated organization member role/status to ${member.role}/${member.status}`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, member });
+    },
+  );
+
+  router.post(
+    '/companies/team/invitations',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    (req: AuthenticatedRequest, res) => {
+      const parsed = companyTeamInviteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendValidationError(req, res, parsed.error.flatten());
+        return;
+      }
+      const orgId = req.auth!.organizationId!;
+      const existingInvites = store.teamInvitesByOrgId.get(orgId) || [];
+      if (existingInvites.some((i) => i.email.toLowerCase() === parsed.data.email.toLowerCase() && i.status === 'pending')) {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'duplicate_invitation', message: 'A pending invitation already exists for this email.' } });
+        return;
+      }
+      const members = store.membersByOrgId.get(orgId) || [];
+      if (members.some((m) => m.email.toLowerCase() === parsed.data.email.toLowerCase())) {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'duplicate_member', message: 'This email already belongs to an organization member.' } });
+        return;
+      }
+      const invite: CompanyTeamInvitation = {
+        id: `tinv-${crypto.randomBytes(4).toString('hex')}`,
+        email: parsed.data.email,
+        role: parsed.data.role,
+        invitedBy: req.auth!.displayName,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      };
+      store.teamInvitesByOrgId.set(orgId, [invite, ...existingInvites]);
+      res.status(201).json({ ok: true, requestId: req.requestId, invitation: invite });
+    },
+  );
+
+  router.post(
+    '/companies/team/invitations/:invitationId/revoke',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const invites = store.teamInvitesByOrgId.get(orgId) || [];
+      const invite = invites.find((i) => i.id === req.params.invitationId);
+      if (!invite) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Invitation not found.' } });
+        return;
+      }
+      if (invite.status !== 'pending') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Only pending invitations can be revoked.' } });
+        return;
+      }
+      invite.status = 'revoked';
+      store.teamInvitesByOrgId.set(orgId, invites);
+      res.json({ ok: true, requestId: req.requestId, invitation: invite });
+    },
+  );
+
+  router.post(
+    '/companies/team/invitations/:invitationId/accept',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      let foundOrgId: string | null = null;
+      let invite: CompanyTeamInvitation | null = null;
+      for (const [id, invites] of store.teamInvitesByOrgId.entries()) {
+        const candidate = invites.find((i) => i.id === req.params.invitationId);
+        if (candidate) { foundOrgId = id; invite = candidate; break; }
+      }
+      if (!invite || !foundOrgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Invitation not found.' } });
+        return;
+      }
+      if (invite.status !== 'pending') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Invitation is no longer pending.' } });
+        return;
+      }
+      if (invite.email.toLowerCase() !== req.auth!.email.toLowerCase()) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'invitation_email_mismatch', message: 'This invitation belongs to a different email address.' } });
+        return;
+      }
+      invite.status = 'accepted';
+      const members = store.membersByOrgId.get(foundOrgId) || [];
+      if (!members.some((m) => m.uid === req.auth!.uid)) {
+        members.push({
+          id: `mem-${crypto.randomBytes(4).toString('hex')}`,
+          uid: req.auth!.uid,
+          fullName: req.auth!.displayName,
+          email: req.auth!.email,
+          role: invite.role as OrganizationMember['role'],
+          status: 'active',
+          joinedAt: new Date().toISOString(),
+        });
+        store.membersByOrgId.set(foundOrgId, members);
+      }
+      res.json({ ok: true, requestId: req.requestId, organizationId: foundOrgId, role: invite.role, organization: store.organizationsById.get(foundOrgId) || null });
     },
   );
 

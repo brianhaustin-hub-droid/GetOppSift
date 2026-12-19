@@ -582,7 +582,7 @@ export function CompanyOrgPages({
   const [supportSubject, setSupportSubject] = useState('');
   const [supportDescription, setSupportDescription] = useState('');
   const [supportReply, setSupportReply] = useState<Record<string, string>>({});
-  const [settingsForm, setSettingsForm] = useState({ legalEntityName: '', industry: '', website: '', securityNotes: '' });
+  const [settingsForm, setSettingsForm] = useState({ name: '', legalEntityName: '', industry: '', website: '', primaryRepresentative: '', securityNotes: '' });
   const [savingSettings, setSavingSettings] = useState(false);
 
   const { pushToast } = useToast();
@@ -708,7 +708,15 @@ export function CompanyOrgPages({
         setNotifications(notifRes.data?.notifications || []);
         setSupportTickets(supRes.data?.tickets || []);
         const loaded = orgRes.data?.organization;
-        if (loaded) setSettingsForm({ legalEntityName: loaded.legalEntityName || '', industry: loaded.industry || '', website: loaded.website || '', securityNotes: loaded.securityNotes || '' });
+        if (loaded)
+          setSettingsForm({
+            name: loaded.name || '',
+            legalEntityName: loaded.legalEntityName || '',
+            industry: loaded.industry || '',
+            website: loaded.website || '',
+            primaryRepresentative: loaded.primaryRepresentative || '',
+            securityNotes: loaded.securityNotes || '',
+          });
         setLoading(false);
       }
     }
@@ -785,9 +793,11 @@ export function CompanyOrgPages({
           <form onSubmit={handleSaveSettings} className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
             <h2 className="font-display text-lg font-bold text-[#192448]">Organization Configuration</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1"><span className="text-xs font-semibold">Company Name</span><input type="text" value={settingsForm.name} onChange={(e) => setSettingsForm((f) => ({ ...f, name: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
               <label className="space-y-1"><span className="text-xs font-semibold">Legal Entity Name</span><input type="text" value={settingsForm.legalEntityName} onChange={(e) => setSettingsForm((f) => ({ ...f, legalEntityName: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
+              <label className="space-y-1"><span className="text-xs font-semibold">Primary Representative</span><input type="text" value={settingsForm.primaryRepresentative} onChange={(e) => setSettingsForm((f) => ({ ...f, primaryRepresentative: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
               <label className="space-y-1"><span className="text-xs font-semibold">Industry</span><input type="text" value={settingsForm.industry} onChange={(e) => setSettingsForm((f) => ({ ...f, industry: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
-              <label className="space-y-1"><span className="text-xs font-semibold">Website</span><input type="text" value={settingsForm.website} onChange={(e) => setSettingsForm((f) => ({ ...f, website: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
+              <label className="space-y-1"><span className="text-xs font-semibold">Website</span><input type="url" value={settingsForm.website} onChange={(e) => setSettingsForm((f) => ({ ...f, website: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
               <label className="space-y-1"><span className="text-xs font-semibold">Security / Confidentiality Notes</span><input type="text" value={settingsForm.securityNotes} onChange={(e) => setSettingsForm((f) => ({ ...f, securityNotes: e.target.value }))} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" /></label>
             </div>
             <Button type="submit" variant="primary" size="sm" loading={savingSettings}>Save Organization Settings</Button>
