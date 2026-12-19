@@ -23,10 +23,11 @@ test.describe.serial('company support (demo mode)', () => {
     await page.goto('/login?redirect=/company/support');
     await enterPreview(page, 'company');
     await expect(page).toHaveURL(/\/company\/support/);
+    await expect(page.getByText(/create support ticket/i)).toBeVisible({ timeout: 10000 });
 
     const subject = `E2E support ${Date.now()}`;
-    await page.getByLabel(/subject/i).fill(subject);
-    await page.getByLabel(/description/i).fill('Synthetic support ticket created by Playwright for workflow verification.');
+    await page.getByPlaceholder(/^subject$/i).fill(subject);
+    await page.getByPlaceholder(/describe the issue/i).fill('Synthetic support ticket created by Playwright for workflow verification.');
     await page.getByRole('button', { name: /submit support ticket/i }).click();
     await expect(page.getByText(/support ticket submitted/i)).toBeVisible();
 
