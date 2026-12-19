@@ -43,12 +43,17 @@ import {
   qaReviewDecisionSchema,
 } from '../../validators/schemas';
 import { createPart5AdminCommercialRouter } from './commercialRouter';
+import { createPersistentSupabaseRouter } from './persistentRouter';
 
 export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   const router = express.Router();
   const store = getPlatformStore(sharedOpportunitiesCatalog);
 
   router.use(attachAuth);
+
+  // Persistent Supabase-backed workflows for verified Supabase sessions.
+  // Development preview sessions fall through to the existing preview routes.
+  router.use(createPersistentSupabaseRouter());
 
   const authRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,

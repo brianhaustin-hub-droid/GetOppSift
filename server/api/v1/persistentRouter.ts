@@ -1,0 +1,1344 @@
+import express, { NextFunction, Response } from 'express';
+import { z } from 'zod';
+import type { AuthenticatedRequest } from '../../middleware/auth';
+import { requireAuth, requireCompanyPermission, requireRole } from '../../middleware/auth';
+import {
+  adminAssessmentCreateSchema,
+  adminCsvImportSchema,
+  adminPlatformSettingsSchema,
+  adminQuestionCreateSchema,
+  adminVerificationDecisionSchema,
+  companyInvitationCreateSchema,
+  companyOnboardingSchema,
+  companyProjectCreateSchema,
+  companyTeamInviteSchema,
+  datasetCreateSchema,
+  qaReviewDecisionSchema,
+} from '../../validators/schemas';
+import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
+import {
+  acceptTask,
+  addAdminSupportReply,
+  addSupportReply,
+  adminClient,
+  applyToOpportunity,
+  applyToProject,
+  completeTraining,
+  completeTrainingStep,
+  createCompanyInvitation,
+  createCompanyProject,
+  createDataset,
+  createSupportTicket,
+  createTeamInvitation,
+  decideQaReview,
+  decideVerification,
+  getAdminFinance,
+  getCompanyBilling,
+  getCompanyWorkspace,
+  getContributorProject,
+  getContributorTask,
+  getIdentityVerification,
+  getLinkedInVerification,
+  getOrCreateContributorProfile,
+  getOrganizationBundle,
+  getPlatformSettings,
+  getPortfolio,
+  getPreferences,
+  getProjectQualification,
+  getProjectTraining,
+  getPublicPortfolio,
+  initiateIdentityVerification,
+  listAdminAssessments,
+  listAllOrganizations,
+  listAllSupportTickets,
+  listAllPortfolios,
+  listAllProjects,
+  listAssessmentAttempts,
+  listAssessmentResults,
+  listAuditLogs,
+  listCompanyInvitations,
+  listContributorProjects,
+  listContributorTasks,
+  listDatasets,
+  listDisputes,
+  listEarnings,
+  listNotifications,
+  listOpportunities,
+  listOpportunityApplications,
+  listOrganizationMembers,
+  listOrganizationNotifications,
+  listOrganizationProjects,
+  listPayouts,
+  listProjectInvitations,
+  listPublishedAssessments,
+  listQuestionBank,
+  listSavedOpportunityIds,
+  listSubmissions,
+  listSupportTickets,
+  listTalentCandidates,
+  listTimeSessions,
+  listVerificationQueue,
+  markNotificationRead,
+  opportunityToRow,
+  provisionCompany,
+  saveAssessmentDraft,
+  saveTaskSubmission,
+  startAssessmentAttempt,
+  startTimeSession,
+  submitAssessmentAttempt,
+  submitLinkedInVerification,
+  summarizeEarnings,
+  toggleSavedOpportunity,
+  toggleShortlist,
+  updateCompanyProject,
+  updateContributorProfile,
+  updateOrganization,
+  updatePlatformSettings,
+  updatePortfolio,
+  updatePreferences,
+  updateTimeSession,
+  writeAudit,
+} from '../../repositories/supabasePlatformRepository';
+
+const identitySessionSchema = z.object({
+  countryCode: z.string().trim().min(2).max(80),
+  documentType: z.enum(['passport', 'national_id', 'drivers_license']),
+});
+
+const linkedInSchema = z.object({
+  profileUrl: z.string().trim().url().max(300),
+  ownershipConfirmed: z.literal(true),
+  reviewConsentAccepted: z.literal(true),
+});
+
+const answersSchema = z.object({
+  answers: z.record(z.string(), z.unknown()).default({}),
+});
+
+const coverNoteSchema = z.object({
+  coverNote: z.string().trim().max(2000).default(''),
+});
+
+const supportTicketSchema = z.object({
+  subject: z.string().trim().min(3).max(160),
+  category: z.enum(['assessment', 'account', 'project', 'task', 'compensation', 'verification', 'general']),
+  description: z.string().trim().min(10).max(4000),
+  attachmentNames: z.array(z.string().trim().max(160)).max(10).default([]),
+});
+
+const replySchema = z.object({ body: z.string().trim().min(1).max(4000) });
+
+const provisionSchema = z.object({
+  organizationName: z.string().trim().min(2).max(160),
+  country: z.string().trim().max(80).default(''),
+});
+
+const timeActionSchema = z.object({
+  action: z.enum(['pause', 'resume', 'end', 'submit']),
+});
+
+const startTimeSchema = z.object({
+  projectId: z.string().uuid(),
+  taskId: z.string().uuid().nullable().optional(),
+});
+
+const preferencesSchema = z.object({
+  preferredLanguage: z.string().trim().max(60).optional(),
+  timezone: z.string().trim().max(80).optional(),
+  countryCode: z.string().trim().max(80).optional(),
+  notifications: z.record(z.string(), z.boolean()).optional(),
+  privacy: z.record(z.string(), z.unknown()).optional(),
+});
+
+function sendError(req: AuthenticatedRequest, res: Response, error: unknown) {
+  const e = error as Error & { status?: number; code?: string };
+  const status = e.status || 500;
+  const code = e.code || (status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : 'persistence_error');
+  const message =
+    status >= 500
+      ? 'The persistent backend could not complete this request.'
+      : e.message || 'Request could not be completed.';
+  res.status(status).json({ ok: false, requestId: req.requestId, error: { code, message } });
+}
+
+function validation(req: AuthenticatedRequest, res: Response, details: unknown) {
+  res.status(400).json({
+    ok: false,
+    requestId: req.requestId,
+    error: {
+      code: 'validation_error',
+      message: 'Please review the submitted fields and correct any invalid inputs.',
+      details,
+    },
+  });
+}
+
+/**
+ * Persistent Supabase-backed routes. Mounted before the legacy in-memory
+ * routes. It handles only verified Supabase sessions; preview sessions fall
+ * through to the existing development preview routes unchanged.
+ */
+export function createPersistentSupabaseRouter() {
+  const router = express.Router();
+
+  router.use((req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/portfolios/public/') || req.auth?.authSource === 'supabase') {
+      next();
+      return;
+    }
+    next('router');
+  });
+
+  // Public persistent portfolio lookup (no auth required).
+  router.get('/portfolios/public/:slug', async (req, res, next) => {
+    try {
+      const slug = String(req.params.slug || '').trim().toLowerCase();
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+        res.status(400).json({ ok: false, error: { code: 'invalid_slug', message: 'Invalid portfolio slug.' } });
+        return;
+      }
+      const portfolio = await getPublicPortfolio(slug);
+      if (!portfolio) {
+        // Allow development preview portfolios (in-memory) to fall through.
+        next();
+        return;
+      }
+      res.json({ ok: true, portfolio });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Contributor workspace
+  // -------------------------------------------------------------------------
+
+  router.get('/contributor/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const profile = await getOrCreateContributorProfile({
+        uid: req.auth!.uid,
+        displayName: req.auth!.displayName,
+        email: req.auth!.email,
+        countryCode: req.auth!.countryCode,
+      });
+      res.json({ ok: true, requestId: req.requestId, profile });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.put('/contributor/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = req.body as Record<string, unknown>;
+      const profile = await updateContributorProfile(req.auth!.uid, body);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'contributor_profile_updated',
+        targetType: 'contributor_profile',
+        targetId: req.auth!.uid,
+        summary: 'Updated contributor profile',
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, profile });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/portfolio', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const portfolio = await getPortfolio(req.auth!.uid, {
+        displayName: req.auth!.displayName,
+        email: req.auth!.email,
+        countryCode: req.auth!.countryCode,
+      });
+      res.json({ ok: true, requestId: req.requestId, portfolio });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.put('/contributor/portfolio', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const portfolio = await updatePortfolio(req.auth!.uid, req.body as Record<string, unknown>);
+      res.json({ ok: true, requestId: req.requestId, portfolio });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/verification/identity', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, verification: await getIdentityVerification(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/verification/identity/session', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = identitySessionSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const verification = await initiateIdentityVerification(req.auth!.uid, parsed.data.countryCode, parsed.data.documentType);
+      res.status(201).json({ ok: true, requestId: req.requestId, verification });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/verification/linkedin', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, verification: await getLinkedInVerification(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/verification/linkedin', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = linkedInSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const verification = await submitLinkedInVerification(req.auth!.uid, parsed.data);
+      res.status(201).json({ ok: true, requestId: req.requestId, verification });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/assessments', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const [assessments, attempts, results] = await Promise.all([
+        listPublishedAssessments(),
+        listAssessmentAttempts(req.auth!.uid),
+        listAssessmentResults(req.auth!.uid),
+      ]);
+      res.json({ ok: true, requestId: req.requestId, assessments, attempts, results });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/assessments/:assessmentId/questions', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const assessments = await listPublishedAssessments();
+      const assessment = assessments.find((a) => a.id === req.params.assessmentId);
+      if (!assessment) {
+        res.status(404).json({ ok: false, error: { code: 'not_found', message: 'Assessment not found.' } });
+        return;
+      }
+      res.json({ ok: true, requestId: req.requestId, assessment });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/assessments/:assessmentId/attempts', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const attempt = await startAssessmentAttempt(req.auth!.uid, req.params.assessmentId);
+      res.status(201).json({ ok: true, requestId: req.requestId, attempt });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.patch('/contributor/assessment-attempts/:attemptId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = answersSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const attempt = await saveAssessmentDraft(req.auth!.uid, req.params.attemptId, parsed.data.answers);
+      res.json({ ok: true, requestId: req.requestId, attempt });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/assessment-attempts/:attemptId/submit', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = answersSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const result = await submitAssessmentAttempt(req.auth!.uid, req.params.attemptId, parsed.data.answers);
+      res.json({ ok: true, requestId: req.requestId, result });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/assessment-results', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, results: await listAssessmentResults(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/opportunities/saved', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, savedIds: await listSavedOpportunityIds(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/opportunities/:opportunityId/saved', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const savedIds = await toggleSavedOpportunity(req.auth!.uid, req.params.opportunityId);
+      res.json({ ok: true, requestId: req.requestId, savedIds });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/opportunities/:opportunityId/applications', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = coverNoteSchema.safeParse(req.body || {});
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const application = await applyToOpportunity(req.auth!.uid, req.params.opportunityId, parsed.data.coverNote);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'opportunity_application_submitted',
+        targetType: 'opportunity',
+        targetId: req.params.opportunityId,
+        summary: 'Submitted an opportunity application',
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, application });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/opportunity-applications', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, applications: await listOpportunityApplications(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/invitations', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, invitations: await listProjectInvitations(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/projects', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, projects: await listContributorProjects(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/projects/:projectId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, project: await getContributorProject(req.auth!.uid, req.params.projectId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/projects/:projectId/invitations', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const invitations = (await listProjectInvitations(req.auth!.uid)).filter((i) => i.projectId === req.params.projectId);
+      res.json({ ok: true, requestId: req.requestId, invitations });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/projects/:projectId/qualification', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, qualification: await getProjectQualification(req.auth!.uid, req.params.projectId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/projects/:projectId/training', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, training: await getProjectTraining(req.auth!.uid, req.params.projectId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/projects/:projectId/training/steps/:stepId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const training = await completeTrainingStep(req.auth!.uid, req.params.projectId, req.params.stepId);
+      res.json({ ok: true, requestId: req.requestId, training });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/projects/:projectId/training/complete', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const training = await completeTraining(req.auth!.uid, req.params.projectId);
+      res.json({ ok: true, requestId: req.requestId, training });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/projects/:projectId/apply', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const project = await applyToProject(req.auth!.uid, req.params.projectId);
+      res.status(201).json({ ok: true, requestId: req.requestId, project });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/tasks', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, tasks: await listContributorTasks(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/tasks/:taskId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, task: await getContributorTask(req.auth!.uid, req.params.taskId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/tasks/:taskId/accept', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const assignment = await acceptTask(req.auth!.uid, req.params.taskId);
+      res.json({ ok: true, requestId: req.requestId, assignment });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/submissions', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, submissions: await listSubmissions(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.put('/contributor/tasks/:taskId/draft', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const submission = await saveTaskSubmission(req.auth!.uid, req.params.taskId, (req.body?.responsePayload || req.body || {}) as Record<string, unknown>, false);
+      res.json({ ok: true, requestId: req.requestId, submission });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/tasks/:taskId/submit', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const submission = await saveTaskSubmission(req.auth!.uid, req.params.taskId, (req.body?.responsePayload || req.body || {}) as Record<string, unknown>, true);
+      res.status(201).json({ ok: true, requestId: req.requestId, submission });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/time-sessions', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, sessions: await listTimeSessions(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/time-sessions', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = startTimeSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const session = await startTimeSession(req.auth!.uid, parsed.data.projectId, parsed.data.taskId || null);
+      res.status(201).json({ ok: true, requestId: req.requestId, session });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.patch('/contributor/time-sessions/:sessionId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = timeActionSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const session = await updateTimeSession(req.auth!.uid, req.params.sessionId, parsed.data.action);
+      res.json({ ok: true, requestId: req.requestId, session });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/earnings', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const ledger = await listEarnings(req.auth!.uid);
+      res.json({ ok: true, requestId: req.requestId, ledger, summary: summarizeEarnings(ledger) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/payouts', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        payouts: await listPayouts(req.auth!.uid),
+        providerReadiness: {
+          configured: false,
+          supportedCurrencies: ['USD', 'EUR', 'GBP', 'CAD', 'AUD'],
+          countryNotice: 'International payout onboarding is enabled when you qualify for payable project work.',
+        },
+      });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/notifications', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, notifications: await listNotifications(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/notifications/:notificationId/read', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, notifications: await markNotificationRead(req.auth!.uid, req.params.notificationId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/notifications/read-all', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, notifications: await markNotificationRead(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/support', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, tickets: await listSupportTickets(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/support', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = supportTicketSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const ticket = await createSupportTicket(req.auth!.uid, parsed.data);
+      res.status(201).json({ ok: true, requestId: req.requestId, ticket });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/support/:ticketId/replies', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = replySchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const ticket = await addSupportReply(req.auth!.uid, req.params.ticketId, req.auth!.displayName, parsed.data.body);
+      res.status(201).json({ ok: true, requestId: req.requestId, ticket });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/preferences', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, preferences: await getPreferences(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.put('/contributor/preferences', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = preferencesSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const preferences = await updatePreferences(req.auth!.uid, parsed.data as never);
+      res.json({ ok: true, requestId: req.requestId, preferences });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Company workspace
+  // -------------------------------------------------------------------------
+
+  router.post('/companies/provision', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = provisionSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const result = await provisionCompany(req.auth!.uid, req.auth!.email, req.auth!.displayName, parsed.data);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'company',
+        action: 'company_provisioned',
+        targetType: 'organization',
+        targetId: result.organization.id,
+        summary: `Provisioned organization "${result.organization.name}" with owner membership`,
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, ...result });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get(
+    '/companies/organization',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const bundle = await getOrganizationBundle(req.auth!.organizationId!);
+        if (!bundle) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'org_not_found', message: 'Organization not found.' } });
+          return;
+        }
+        res.json({ ok: true, requestId: req.requestId, ...bundle });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.put(
+    '/companies/onboarding',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = companyOnboardingSchema.safeParse(req.body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      try {
+        const organization = await updateOrganization(req.auth!.organizationId!, parsed.data);
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'company_onboarding_updated',
+          targetType: 'organization',
+          targetId: organization.id,
+          summary: `Updated company onboarding (step ${organization.onboardingStep}/10, completed=${organization.onboardingCompleted})`,
+          requestId: req.requestId,
+        });
+        res.json({ ok: true, requestId: req.requestId, organization });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/team/invitations',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = companyTeamInviteSchema.safeParse(req.body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      try {
+        const invitation = await createTeamInvitation(req.auth!.organizationId!, req.auth!.uid, parsed.data.email, parsed.data.role);
+        res.status(201).json({ ok: true, requestId: req.requestId, invitation });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/projects',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.json({ ok: true, requestId: req.requestId, projects: await listOrganizationProjects(req.auth!.organizationId!) });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/projects',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = companyProjectCreateSchema.safeParse(req.body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      try {
+        const project = await createCompanyProject(req.auth!.organizationId!, req.auth!.uid, parsed.data);
+        res.status(201).json({ ok: true, requestId: req.requestId, project });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.patch(
+    '/companies/projects/:projectId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const project = await updateCompanyProject(req.auth!.organizationId!, req.params.projectId, req.body as Record<string, unknown>);
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'company_project_updated',
+          targetType: 'project',
+          targetId: project.id,
+          summary: `Updated project "${project.title}"`,
+          requestId: req.requestId,
+        });
+        res.json({ ok: true, requestId: req.requestId, project });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/talent',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : '';
+        const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+        const candidates = await listTalentCandidates(req.auth!.organizationId!, projectId, q);
+        const invitations = await listCompanyInvitations(req.auth!.organizationId!);
+        res.json({ ok: true, requestId: req.requestId, candidates, invitations });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/talent/:contributorUid/shortlist',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const shortlisted = await toggleShortlist(req.auth!.organizationId!, req.params.contributorUid, req.auth!.uid);
+        res.json({ ok: true, requestId: req.requestId, shortlisted });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/invitations',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.json({ ok: true, requestId: req.requestId, invitations: await listCompanyInvitations(req.auth!.organizationId!) });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/invitations',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = companyInvitationCreateSchema.safeParse(req.body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      try {
+        const invitation = await createCompanyInvitation(
+          req.auth!.organizationId!,
+          parsed.data.projectId,
+          parsed.data.contributorUid,
+          parsed.data.message,
+        );
+        res.status(201).json({ ok: true, requestId: req.requestId, invitation });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/workspace',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.json({ ok: true, requestId: req.requestId, ...(await getCompanyWorkspace(req.auth!.organizationId!)) });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/quality/:reviewId/decision',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer']),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = qaReviewDecisionSchema.safeParse(req.body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      try {
+        const review = await decideQaReview(
+          req.params.reviewId,
+          req.auth!.organizationId!,
+          req.auth!.uid,
+          req.auth!.role,
+          parsed.data,
+        );
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'qa_review_decision',
+          targetType: 'submission_review',
+          targetId: review.id,
+          summary: `Marked submission ${review.submissionReference} as ${parsed.data.status}`,
+          requestId: req.requestId,
+        });
+        res.json({ ok: true, requestId: req.requestId, review });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/datasets',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.json({ ok: true, requestId: req.requestId, datasets: await listDatasets(req.auth!.organizationId!) });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/datasets',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = datasetCreateSchema.safeParse(req.body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      try {
+        const dataset = await createDataset(req.auth!.organizationId!, parsed.data);
+        res.status(201).json({ ok: true, requestId: req.requestId, dataset });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/billing',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'billing_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.json({ ok: true, requestId: req.requestId, billingSummary: await getCompanyBilling(req.auth!.organizationId!) });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/notifications',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.json({ ok: true, requestId: req.requestId, notifications: await listOrganizationNotifications(req.auth!.organizationId!) });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Administrator workspace
+  // -------------------------------------------------------------------------
+
+  router.use('/admin', requireAuth, requireRole('admin'));
+
+  router.get('/admin/overview', async (req: AuthenticatedRequest, res) => {
+    try {
+      const [portfolios, organizations, projects, opportunities, verifications, disputes] = await Promise.all([
+        listAllPortfolios(),
+        listAllOrganizations(),
+        listAllProjects(),
+        listOpportunities(false),
+        listVerificationQueue(),
+        listDisputes(),
+      ]);
+      const admin = adminClient();
+      const { count: pendingQa } = await admin.from('qa_reviews').select('id', { count: 'exact', head: true }).eq('status', 'pending_review');
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        metrics: {
+          totalContributors: portfolios.length,
+          totalCompanies: organizations.length,
+          pendingVerifications: verifications.filter((v) => v.status === 'pending_review').length,
+          activeAndReviewProjects: projects.length,
+          publishedOpportunities: opportunities.filter((o) => o.publicationStatus === 'published').length,
+          draftOpportunities: opportunities.filter((o) => o.publicationStatus === 'draft').length,
+          pendingQaReviews: pendingQa || 0,
+          openDisputes: disputes.filter((d) => d.status === 'open').length,
+        },
+      });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/contributors', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, contributors: await listAllPortfolios() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, companies: await listAllOrganizations() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.patch('/admin/companies/:orgId/status', async (req: AuthenticatedRequest, res) => {
+    const status = req.body?.verificationStatus;
+    if (!['verified', 'pending_review', 'action_required'].includes(status)) {
+      res.status(400).json({ ok: false, error: { code: 'invalid_status', message: 'Invalid verification status.' } });
+      return;
+    }
+    try {
+      const company = await updateOrganization(req.params.orgId, { verificationStatus: status });
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_company_status_updated',
+        targetType: 'organization',
+        targetId: company.id,
+        summary: `Set organization "${company.name}" verificationStatus to ${status}`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, company });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/opportunities', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, opportunities: await listOpportunities(false) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/opportunities/import-csv', async (req: AuthenticatedRequest, res) => {
+    const parsed = adminCsvImportSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const existing = await listOpportunities(false);
+      const { report, validOpportunities } = parseAndValidateOpportunitiesCsv(parsed.data.csvText, {
+        existingSlugs: new Set(existing.map((o) => o.slug)),
+        publishImmediately: parsed.data.publishImmediately,
+      });
+      if (!parsed.data.dryRun && validOpportunities.length > 0) {
+        const { error } = await adminClient()
+          .from('opportunities')
+          .insert(validOpportunities.map((o) => opportunityToRow(o, req.auth!.uid)));
+        if (error) throw error;
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: 'admin',
+          action: 'admin_opportunities_csv_import',
+          targetType: 'opportunity_catalogue',
+          targetId: 'batch_csv',
+          summary: `Imported ${validOpportunities.length} opportunities (publish=${parsed.data.publishImmediately})`,
+          requestId: req.requestId,
+        });
+      }
+      res.json({ ok: true, requestId: req.requestId, dryRun: parsed.data.dryRun, report });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/assessments', async (req: AuthenticatedRequest, res) => {
+    try {
+      const [assessments, questionBank] = await Promise.all([listAdminAssessments(), listQuestionBank()]);
+      res.json({ ok: true, requestId: req.requestId, assessments, questionBank });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/question-bank', async (req: AuthenticatedRequest, res) => {
+    const parsed = adminQuestionCreateSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const { data, error } = await adminClient()
+        .from('assessment_questions')
+        .insert({
+          domain: parsed.data.domain,
+          format: parsed.data.format,
+          difficulty: parsed.data.difficulty,
+          prompt: parsed.data.prompt,
+          rubric_notes: parsed.data.rubricNotes,
+          tags: parsed.data.tags,
+          status: 'approved',
+        })
+        .select('*')
+        .single<Record<string, unknown>>();
+      if (error) throw error;
+      const question = {
+        id: String(data.id),
+        domain: String(data.domain),
+        format: parsed.data.format,
+        difficulty: parsed.data.difficulty,
+        prompt: String(data.prompt),
+        rubricNotes: String(data.rubric_notes || ''),
+        tags: parsed.data.tags,
+        status: 'approved' as const,
+        updatedAt: new Date(String(data.updated_at)).toISOString(),
+      };
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_question_created',
+        targetType: 'assessment_question',
+        targetId: question.id,
+        summary: 'Added a question to the assessment question bank',
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, question });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/assessments', async (req: AuthenticatedRequest, res) => {
+    const parsed = adminAssessmentCreateSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const { data, error } = await adminClient()
+        .from('assessments')
+        .insert({
+          title: parsed.data.title,
+          category: parsed.data.category,
+          version: parsed.data.version,
+          passing_score_percent: parsed.data.passingScorePercent,
+          time_limit_minutes: parsed.data.timeLimitMinutes,
+          status: 'draft',
+        })
+        .select('*')
+        .single<Record<string, unknown>>();
+      if (error) throw error;
+      const { error: qe } = await adminClient()
+        .from('assessment_questions')
+        .update({ assessment_id: data.id })
+        .in('id', parsed.data.questionIds);
+      if (qe) throw qe;
+      const assessment = {
+        id: String(data.id),
+        title: String(data.title),
+        category: String(data.category),
+        version: String(data.version),
+        passingScorePercent: Number(data.passing_score_percent),
+        timeLimitMinutes: data.time_limit_minutes === null ? null : Number(data.time_limit_minutes),
+        status: 'draft' as const,
+        questionIds: parsed.data.questionIds,
+        updatedAt: new Date(String(data.updated_at)).toISOString(),
+      };
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_assessment_created',
+        targetType: 'assessment',
+        targetId: assessment.id,
+        summary: `Created draft assessment "${assessment.title}"`,
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, assessment });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/projects', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, projects: await listAllProjects() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.patch('/admin/projects/:projectId/status', async (req: AuthenticatedRequest, res) => {
+    const status = req.body?.status;
+    if (!['under_review', 'active', 'paused', 'completed', 'archived'].includes(status)) {
+      res.status(400).json({ ok: false, error: { code: 'invalid_status', message: 'Invalid project status.' } });
+      return;
+    }
+    try {
+      const project = await updateCompanyProject('', req.params.projectId, { status }, true);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_project_status_updated',
+        targetType: 'project',
+        targetId: project.id,
+        summary: `Set project "${project.title}" status to ${status}`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, project });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/verifications', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, verifications: await listVerificationQueue() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/verifications/:id/decision', async (req: AuthenticatedRequest, res) => {
+    const parsed = adminVerificationDecisionSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const verification = await decideVerification(req.params.id, parsed.data);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_verification_decision',
+        targetType: verification.subjectType,
+        targetId: verification.subjectId,
+        summary: `Verification review for ${verification.subjectName} marked ${parsed.data.status}`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, verification });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/support-tickets', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, tickets: await listAllSupportTickets() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/support-tickets/:ticketId/replies', async (req: AuthenticatedRequest, res) => {
+    const parsed = replySchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const ticket = await addAdminSupportReply(req.params.ticketId, `OppSift Support (${req.auth!.displayName})`, parsed.data.body);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_support_reply',
+        targetType: 'support_ticket',
+        targetId: ticket.id,
+        summary: `Replied to support ticket ${ticket.referenceNumber}`,
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, ticket });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/finance', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, finance: await getAdminFinance() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/disputes', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, disputes: await listDisputes() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/audit-logs', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, logs: await listAuditLogs() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/settings', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, settings: await getPlatformSettings() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.put('/admin/settings', async (req: AuthenticatedRequest, res) => {
+    const parsed = adminPlatformSettingsSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const settings = await updatePlatformSettings(parsed.data, req.auth!.uid);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_settings_updated',
+        targetType: 'platform_settings',
+        targetId: 'global',
+        summary: 'Updated OppSift global governance settings',
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, settings });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  return router;
+}
