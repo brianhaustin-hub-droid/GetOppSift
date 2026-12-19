@@ -22,7 +22,7 @@ test.describe.serial('company support (demo mode)', () => {
   test('company user can create, search, filter and reply to a support ticket', async ({ page }) => {
     await page.goto('/login?redirect=/company/support');
     await enterPreview(page, 'company');
-    await expect(page).toHaveURL(/\/company\/support$/);
+    await expect.poll(async () => new URL(page.url()).pathname).toBe('/company/support');
     await expect(page.getByText(/loading organization settings/i)).toBeHidden({ timeout: 10000 });
     await expect(page.getByText(/company support/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/total tickets/i)).toBeVisible({ timeout: 10000 });
@@ -49,7 +49,7 @@ test.describe.serial('company support (demo mode)', () => {
   test('administrator can reply to and resolve the company ticket', async ({ page }) => {
     await page.goto('/login?redirect=/admin/support');
     await enterPreview(page, 'admin');
-    await expect(page).toHaveURL(/\/admin\/support$/);
+    await expect.poll(async () => new URL(page.url()).pathname).toBe('/admin/support');
 
     const subject = /E2E support/;
     const ticketCard = page.locator('div.rounded-2xl').filter({ hasText: subject }).first();
@@ -68,7 +68,7 @@ test.describe.serial('company support (demo mode)', () => {
   test('company user sees administrator response and resolved status', async ({ page }) => {
     await page.goto('/login?redirect=/company/support');
     await enterPreview(page, 'company');
-    await expect(page).toHaveURL(/\/company\/support$/);
+    await expect.poll(async () => new URL(page.url()).pathname).toBe('/company/support');
 
     const subject = /E2E support/;
     const ticketButton = page.getByRole('button', { name: subject }).first();
