@@ -44,6 +44,11 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
     await expect(page.getByText(/loading submission history/i)).toBeHidden({ timeout: 10000 });
     const emptyState = page.getByText(/no task submissions recorded yet/i);
     const submissionCards = page.locator('article');
+    await expect
+      .poll(async () => (await emptyState.isVisible()) || (await submissionCards.count()) > 0, {
+        timeout: 10000,
+      })
+      .toBeTruthy();
     if (await emptyState.isVisible()) {
       await expect(emptyState).toBeVisible();
     } else {

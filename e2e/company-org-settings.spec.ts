@@ -83,15 +83,15 @@ test.describe.serial('company organization settings (demo mode)', () => {
     const roleSelect = memberRow.locator('select');
 
     await roleSelect.selectOption('admin');
-    await expect(page.getByText(/team member updated/i)).toBeVisible();
+    await expect(page.getByText(/team member updated/i).first()).toBeVisible();
     await expect(roleSelect).toHaveValue('admin');
 
     await memberRow.getByRole('button', { name: /suspend/i }).click();
-    await expect(page.getByText(/team member updated/i)).toBeVisible();
+    await expect(page.getByText(/team member updated/i).first()).toBeVisible();
     await expect(memberRow.getByRole('button', { name: /reactivate/i })).toBeVisible();
 
     await memberRow.getByRole('button', { name: /reactivate/i }).click();
-    await expect(page.getByText(/team member updated/i)).toBeVisible();
+    await expect(page.getByText(/team member updated/i).first()).toBeVisible();
     await expect(memberRow.getByRole('button', { name: /suspend/i })).toBeVisible();
   });
 });
