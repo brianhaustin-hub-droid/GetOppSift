@@ -527,44 +527,6 @@ Google OAuth is still disabled on the existing Supabase project. No Google clien
 - Company task-batch/task authoring, company support/settings tabs, admin role management, assessment publishing/review decisions and single-opportunity authoring need dedicated APIs and UI wiring.
 - External identity verification, payment processing, payout rails, cloud file storage and hosted pgTAP remain unconfigured or deferred.
 
-## 18. Remaining persistent workflows (Part 7, Chunk 5)
-
-Chunk 5 connects the remaining Part 5 commercial/CRM/discovery/managed-pilot/financial/readiness/demo workflows and the remaining company/admin workflows to the existing Supabase PostgreSQL project. See `docs/chunk5-implementation-map.md` for the full screen/workflow matrix and `docs/api-workflows.md` for the added API routes. Testing details are in `docs/testing.md`.
-
-### Migration applied to the existing project
-
-- `202612190007_chunk5_workflows.sql` was previewed with `db push --dry-run --remote yelrofltqtqopilosxqt` and then applied with pinned CLI `3.7.0`. This was the only pending migration; previous migrations were not reapplied.
-- The migration is additive: defaulted/nullable columns, new workflow tables, indexes, triggers and a service-role-only atomic invitation acceptance function. No table was dropped, reset or seeded.
-- All new tables enable RLS, allow admin SELECT only and grant writes to `service_role` only. Demo deliverables require `is_synthetic = true`.
-- `supabase migration list --remote yelrofltqtqopilosxqt` shows all seven migrations matching local history.
-
-### What changed
-
-- Added `server/repositories/supabasePart5Repository.ts`, `server/repositories/supabaseCompanyAdminRepository.ts` and `server/api/v1/chunk5Router.ts`; mounted the new router before the Chunk 4 persistent router.
-- Part 5 workspace, CRM, discovery, managed pilots, quotations, financial scenarios, funding readiness, enterprise readiness, data room, pitch deck, evidence claims, investor pipeline and synthetic demo records now persist in PostgreSQL for Supabase admin sessions. Same-origin preview sessions still use the legacy in-memory routes.
-- Legacy route order and response shapes are preserved, so existing Part 5 screens keep working through the same endpoints.
-- Company task authoring/publishing, company support, organization settings, team role/suspend and invite revoke/accept, billing settings and invoice metadata are connected.
-- Admin role management, assessment publish/archive and written-result review, single-opportunity authoring/lifecycle, payout operational status review, dispute resolution and support status are connected.
-- Server-side controls include stage/state transition checks, server-calculated quotation margins, use-of-funds validation, `separation_of_duties` for pilot/quotation/funding approval and role/team self-change, and blocking payout `paid` until a payment provider is configured.
-- UI additions are small and preserve the existing design: company task/batch authoring, company support/settings/team/billing settings, admin role assignment, assessment publish/archive, single opportunity create/publish/archive, dispute and support status controls.
-- `/api/demonstrations` reads persistent synthetic demo rows when present and keeps the built-in synthetic fallback.
-
-### Verification
-
-- `bun run lint`: passed.
-- `bun run test`: passed with all default suites; the opt-in live suites skip by default.
-- Live Chunk 5 persistence run: 4 tests, 4 passed, 0 failed, 0 skipped. Post-test cleanup returned all touched tables and synthetic auth users to 0.
-- `bun run build`: passed.
-- Secret scan: no Supabase secret value, `SUPABASE_SECRET_KEY` name or Firebase dependency in the frontend bundle.
-
-### Manual configuration still required
-
-1. Save `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Freebuff Project settings → Secrets so builds use explicit frontend variables. The existing Vite fallback is validated and documented, but should not replace project configuration.
-2. Google OAuth remains blocked: create a Google Cloud OAuth Web client with redirect URI `https://yelrofltqtqopilosxqt.supabase.co/auth/v1/callback`; place client ID/secret only in Supabase Dashboard → Authentication → Providers → Google; set Site URL and redirect URLs; then test a real Google sign-in. Do not paste credentials in chat or repository files.
-3. Payment processing, payout rails, cloud file storage, external KYC and transactional email remain intentionally disabled. Payouts cannot be marked paid without provider settlement.
-4. Hosted pgTAP execution remains deferred under the safety note.
-5. Some new lifecycle APIs are available but have no dedicated UI controls yet; they are listed as partial in `docs/chunk5-implementation-map.md`.
-
 ## Verification commands
 
 ```bash
