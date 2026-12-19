@@ -30,6 +30,7 @@ import {
   CompanyTeamInvitation,
   OrganizationMember,
 } from '../../types/platformExtended';
+import type { SupportTicket } from '../../types/contributorPlatform';
 
 export function CompanyQualityPages() {
   const { projectId } = useParams();
@@ -578,7 +579,13 @@ export function CompanyOrgPages({
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [teamInvites, setTeamInvites] = useState<CompanyTeamInvitation[]>([]);
   const [notifications, setNotifications] = useState<CompanyNotificationItem[]>([]);
-  const [supportTickets, setSupportTickets] = useState<Array<{ id: string; referenceNumber: string; subject: string; status: string; description: string; responses: Array<{ id: string; author: string; body: string }> }>>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
+  const [supportCategory, setSupportCategory] = useState<SupportTicket['category']>('general');
+  const [supportSearch, setSupportSearch] = useState('');
+  const [supportStatusFilter, setSupportStatusFilter] = useState<string>('all');
+  const [supportCategoryFilter, setSupportCategoryFilter] = useState<string>('all');
+  const [creatingSupport, setCreatingSupport] = useState(false);
+  const [expandedTicketId, setExpandedTicketId] = useState<string | null>(null);
   const [supportSubject, setSupportSubject] = useState('');
   const [supportDescription, setSupportDescription] = useState('');
   const [supportReply, setSupportReply] = useState<Record<string, string>>({});
@@ -592,16 +599,24 @@ export function CompanyOrgPages({
 
   async function handleCreateSupport(e: React.FormEvent) {
     e.preventDefault();
-    const res = await platformApiFetch<{ ticket: typeof supportTickets[number] }>('/api/v1/companies/support', {
+    if (supportSubject.trim().length < 3 || supportDescription.trim().length < 10) {
+      pushToast({ tone: 'error', title: 'Invalid ticket', description: 'Subject (3+) and description (10+) are required.' });
+      return;
+    }
+    setCreatingSupport(true);
+    const res = await platformApiFetch<{ ticket: SupportTicket }>('/api/v1/companies/support', {
       method: 'POST',
       token: sessionToken,
-      body: { subject: supportSubject, category: 'general', description: supportDescription },
+      body: { subject: supportSubject.trim(), category: supportCategory, description: supportDescription.trim() },
     });
+    setCreatingSupport(false);
     if (res.ok && res.data?.ticket) {
       setSupportTickets((prev) => [res.data!.ticket, ...prev]);
       setSupportSubject('');
       setSupportDescription('');
-      pushToast({ tone: 'success', title: 'Support ticket submitted' });
+      setSupportCategory('general');
+      setExpandedTicketId(res.data.ticket.id);
+      pushToast({ tone: 'success', title: 'Support ticket submitted', description: res.data.ticket.referenceNumber });
     } else {
       pushToast({ tone: 'error', title: 'Unable to submit ticket', description: res.error?.message });
     }
@@ -610,14 +625,21 @@ export function CompanyOrgPages({
   async function handleSupportReply(ticketId: string) {
     const body = (supportReply[ticketId] || '').trim();
     if (body.length < 1) return;
-    const res = await platformApiFetch<{ ticket: typeof supportTickets[number] }>('/api/v1/companies/support/' + ticketId + '/replies', {
+    setSupportReply((prev) => ({ ...prev, [ticketId + ':sending']: '1' }));
+    const res = await platformApiFetch<{ ticket: SupportTicket }>('/api/v1/companies/support/' + ticketId + '/replies', {
       method: 'POST',
       token: sessionToken,
       body: { body },
     });
+    setSupportReply((prev) => {
+      const next = { ...prev };
+      delete next[ticketId + ':sending'];
+      return next;
+    });
     if (res.ok && res.data?.ticket) {
       setSupportTickets((prev) => prev.map((t) => (t.id === ticketId ? res.data!.ticket : t)));
       setSupportReply((prev) => ({ ...prev, [ticketId]: '' }));
+      pushToast({ tone: 'success', title: 'Reply sent' });
     } else {
       pushToast({ tone: 'error', title: 'Reply failed', description: res.error?.message });
     }
@@ -766,24 +788,60 @@ export function CompanyOrgPages({
         </div>
       ) : section === 'support' ? (
         <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-4"><div className="text-xs text-[#737B91]">Total tickets</div><div className="text-xl font-bold text-[#192448]">{supportTickets.length}</div></div>
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-4"><div className="text-xs text-[#737B91]">Open</div><div className="text-xl font-bold text-[#192448]">{supportTickets.filter((t) => t.status !== 'resolved').length}</div></div>
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-4"><div className="text-xs text-[#737B91]">Awaiting support</div><div className="text-xl font-bold text-[#192448]">{supportTickets.filter((t) => t.status === 'submitted').length}</div></div>
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-4"><div className="text-xs text-[#737B91]">Resolved</div><div className="text-xl font-bold text-[#192448]">{supportTickets.filter((t) => t.status === 'resolved').length}</div></div>
+          </div>
           <form onSubmit={handleCreateSupport} className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
             <div className="flex items-center gap-2">
               <HelpCircle className="w-5 h-5 text-[#3B63F5]" />
-              <h2 className="font-display text-lg font-bold text-[#192448]">Enterprise Account Support</h2>
+              <h2 className="font-display text-lg font-bold text-[#192448]">Create Support Ticket</h2>
             </div>
-            <input type="text" required minLength={3} value={supportSubject} onChange={(e) => setSupportSubject(e.target.value)} placeholder="Subject" className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs" />
-            <textarea required minLength={10} rows={3} value={supportDescription} onChange={(e) => setSupportDescription(e.target.value)} placeholder="Describe the project, calibration, or billing issue..." className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs" />
-            <Button type="submit" variant="primary" size="sm">Submit Support Ticket</Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1"><span className="text-xs font-semibold">Subject</span><input type="text" required minLength={3} value={supportSubject} onChange={(e) => setSupportSubject(e.target.value)} placeholder="Subject" className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs" /></label>
+              <label className="space-y-1"><span className="text-xs font-semibold">Category</span><select value={supportCategory} onChange={(e) => setSupportCategory(e.target.value as SupportTicket['category'])} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs"><option value="general">General</option><option value="assessment">Assessment</option><option value="account">Account</option><option value="project">Project</option><option value="task">Task</option><option value="compensation">Compensation</option><option value="verification">Verification</option></select></label>
+            </div>
+            <label className="space-y-1 block"><span className="text-xs font-semibold">Description</span><textarea required minLength={10} rows={3} value={supportDescription} onChange={(e) => setSupportDescription(e.target.value)} placeholder="Describe the issue..." className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs" /></label>
+            <Button type="submit" variant="primary" size="sm" loading={creatingSupport}>Submit Support Ticket</Button>
           </form>
+          <div className="flex flex-wrap gap-2 items-center">
+            <input type="text" value={supportSearch} onChange={(e) => setSupportSearch(e.target.value)} placeholder="Search reference or subject" className="rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs" />
+            <select value={supportStatusFilter} onChange={(e) => setSupportStatusFilter(e.target.value)} className="rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs"><option value="all">All statuses</option><option value="submitted">Submitted</option><option value="in_review">In review</option><option value="resolved">Resolved</option></select>
+            <select value={supportCategoryFilter} onChange={(e) => setSupportCategoryFilter(e.target.value)} className="rounded-xl border border-[#ECECF5] bg-white px-3 py-2 text-xs"><option value="all">All categories</option><option value="general">General</option><option value="assessment">Assessment</option><option value="account">Account</option><option value="project">Project</option><option value="task">Task</option><option value="compensation">Compensation</option><option value="verification">Verification</option></select>
+          </div>
           <div className="space-y-3">
-            {supportTickets.length === 0 ? (
+            {supportTickets.filter((t) => {
+              const q = supportSearch.trim().toLowerCase();
+              if (q && !t.referenceNumber.toLowerCase().includes(q) && !t.subject.toLowerCase().includes(q)) return false;
+              if (supportStatusFilter !== 'all' && t.status !== supportStatusFilter) return false;
+              if (supportCategoryFilter !== 'all' && t.category !== supportCategoryFilter) return false;
+              return true;
+            }).length === 0 ? (
               <EmptyState icon={<HelpCircle className="w-6 h-6" />} title="No company support tickets" description="Create a ticket to contact Orvantis operations staff." />
-            ) : supportTickets.map((t) => (
+            ) : supportTickets.filter((t) => {
+              const q = supportSearch.trim().toLowerCase();
+              if (q && !t.referenceNumber.toLowerCase().includes(q) && !t.subject.toLowerCase().includes(q)) return false;
+              if (supportStatusFilter !== 'all' && t.status !== supportStatusFilter) return false;
+              if (supportCategoryFilter !== 'all' && t.category !== supportCategoryFilter) return false;
+              return true;
+            }).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).map((t) => (
               <div key={t.id} className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2"><span className="font-bold text-[#192448]">{t.referenceNumber} · {t.subject}</span><StatusTag label={t.status.replace(/_/g, ' ')} tone="lavender" /></div>
-                <p className="text-[#737B91]">{t.description}</p>
-                {(t.responses || []).map((r) => (<div key={r.id} className="rounded-xl bg-[#F8F8FF] p-2"><strong>{r.author}:</strong> {r.body}</div>))}
-                {t.status !== 'resolved' && (<div className="flex gap-2"><input type="text" value={supportReply[t.id] || ''} onChange={(e) => setSupportReply((prev) => ({ ...prev, [t.id]: e.target.value }))} placeholder="Reply to support..." className="flex-1 rounded-xl border border-[#ECECF5] px-3 py-1.5" /><Button variant="secondary" size="sm" onClick={() => handleSupportReply(t.id)}>Reply</Button></div>)}
+                <div className="flex items-center justify-between gap-2"><button type="button" onClick={() => setExpandedTicketId(expandedTicketId === t.id ? null : t.id)} className="font-bold text-[#192448] text-left">{t.referenceNumber} · {t.subject}</button><StatusTag label={t.status.replace(/_/g, ' ')} tone="lavender" /></div>
+                <div className="text-[#737B91]">{t.category.replace(/_/g, ' ')} · Updated {new Date(t.updatedAt).toLocaleString()}</div>
+                {expandedTicketId === t.id && (
+                  <div className="space-y-2 pt-2 border-t border-[#ECECF5]">
+                    <p className="text-[#737B91]">{t.description}</p>
+                    {(t.responses || []).map((r) => (<div key={r.id} className="rounded-xl bg-[#F8F8FF] p-2"><strong>{r.author}:</strong> {r.body}</div>))}
+                    {t.status !== 'resolved' && (
+                      <div className="flex gap-2">
+                        <input type="text" value={supportReply[t.id] || ''} onChange={(e) => setSupportReply((prev) => ({ ...prev, [t.id]: e.target.value }))} placeholder="Reply to support..." className="flex-1 rounded-xl border border-[#ECECF5] px-3 py-1.5" />
+                        <Button variant="secondary" size="sm" onClick={() => handleSupportReply(t.id)} loading={Boolean(supportReply[t.id + ':sending'])}>Reply</Button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

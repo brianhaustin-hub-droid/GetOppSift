@@ -1061,6 +1061,7 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
           status: 'draft_local_preview',
           attachmentNames: input.attachmentNames,
           createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
           responses: [
             {
               id: `resp-${Date.now()}`,

@@ -1619,6 +1619,7 @@ function mapSupportTicket(r: Row): SupportTicket {
     status: String(r.status) as SupportTicket['status'],
     attachmentNames: arr(r.attachment_names),
     createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
     responses: Array.isArray(r.responses) ? (r.responses as SupportTicket['responses']) : [],
   };
 }

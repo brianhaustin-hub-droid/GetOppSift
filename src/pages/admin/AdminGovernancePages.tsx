@@ -218,6 +218,7 @@ export function AdminGovernancePages({
   const [settings, setSettings] = useState<AdminPlatformSettings | null>(null);
   const [healthInfo, setHealthInfo] = useState<Record<string, unknown> | null>(null);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
+  const [supportReply, setSupportReply] = useState<Record<string, string>>({});
   const [roleUsers, setRoleUsers] = useState<Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean }>>([]);
   const [roleFilter, setRoleFilter] = useState('');
 
@@ -302,6 +303,23 @@ export function AdminGovernancePages({
       pushToast({ tone: 'success', title: 'Support status updated' });
     } else {
       pushToast({ tone: 'error', title: 'Support status update failed', description: res.error?.message });
+    }
+  }
+
+  async function handleAdminSupportReply(ticketId: string) {
+    const body = (supportReply[ticketId] || '').trim();
+    if (body.length < 1) return;
+    const res = await platformApiFetch<{ ticket: SupportTicket }>('/api/v1/admin/support-tickets/' + ticketId + '/replies', {
+      method: 'POST',
+      token: sessionToken,
+      body: { body },
+    });
+    if (res.ok && res.data?.ticket) {
+      setSupportTickets((prev) => prev.map((t) => (t.id === ticketId ? res.data!.ticket : t)));
+      setSupportReply((prev) => ({ ...prev, [ticketId]: '' }));
+      pushToast({ tone: 'success', title: 'Support response sent' });
+    } else {
+      pushToast({ tone: 'error', title: 'Support response failed', description: res.error?.message });
     }
   }
 
@@ -401,15 +419,21 @@ export function AdminGovernancePages({
                   <StatusTag label={ticket.status.replace(/_/g, ' ')} tone="lavender" />
                 </div>
                 <p className="text-xs text-[#737B91]">{ticket.category.replace(/_/g, ' ')} · {ticket.description}</p>
-                {ticket.responses.length > 0 && (
-                  <p className="text-xs text-[#4C5570]">
-                    {ticket.responses.length} reply item(s). Latest: {ticket.responses[ticket.responses.length - 1].body}
-                  </p>
-                )}
+                <div className="space-y-1.5 pt-1">
+                  {ticket.responses.map((r) => (
+                    <div key={r.id} className="rounded-xl bg-[#F8F8FF] p-2 text-xs"><strong>{r.author}:</strong> {r.body}</div>
+                  ))}
+                </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   {['submitted', 'draft_local_preview'].includes(ticket.status) && <Button variant="secondary" size="sm" onClick={() => handleSupportStatus(ticket.id, 'in_review')}>Mark In Review</Button>}
                   {ticket.status === 'in_review' && <Button variant="primary" size="sm" onClick={() => handleSupportStatus(ticket.id, 'resolved')}>Mark Resolved</Button>}
                 </div>
+                {ticket.status !== 'resolved' && (
+                  <div className="flex gap-2 pt-1">
+                    <input type="text" value={supportReply[ticket.id] || ''} onChange={(e) => setSupportReply((prev) => ({ ...prev, [ticket.id]: e.target.value }))} placeholder="Reply to company..." className="flex-1 rounded-xl border border-[#ECECF5] px-3 py-1.5 text-xs" />
+                    <Button variant="secondary" size="sm" onClick={() => handleAdminSupportReply(ticket.id)}>Reply</Button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

@@ -37,6 +37,7 @@ function mapSupportTicket(r: Row): SupportTicket & { organizationId?: string | n
     status: String(r.status) as SupportTicket['status'],
     attachmentNames: Array.isArray(r.attachment_names) ? r.attachment_names.map(String) : [],
     createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
     responses: Array.isArray(r.responses) ? (r.responses as SupportTicket['responses']) : [],
     organizationId: r.organization_id ? String(r.organization_id) : null,
     requesterScope: String(r.requester_scope || 'contributor'),

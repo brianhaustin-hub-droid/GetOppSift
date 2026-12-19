@@ -552,11 +552,13 @@ export interface SupportTicket {
   status: 'draft_local_preview' | 'submitted' | 'in_review' | 'resolved';
   attachmentNames: string[];
   createdAt: string;
+  updatedAt: string;
   responses: Array<{
     id: string;
     author: string;
     body: string;
     createdAt: string;
+    authorRole?: string;
   }>;
 }
 
