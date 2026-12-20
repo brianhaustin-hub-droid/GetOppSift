@@ -8,6 +8,7 @@ import type {
   CompanyTeamInvitation,
   OrganizationMember,
   CompanyTaskBatch,
+  CompanyQAReviewItem,
   ContributorPortfolio,
   PreviewSessionAccount,
 } from '../../../src/types/platformExtended';
@@ -1093,7 +1094,307 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'contributor_not_found', message: 'Contributor account not found.' } });
         return;
       }
-      res.status(201).json({ ok: true, requestId: req.requestId, assignment: { taskId: task.id, contributorId } });
+      const now = new Date().toISOString();
+      const assignmentKey = `${task.id}:${contributorId}`;
+      const assignment = {
+        id: `assign-${crypto.randomBytes(4).toString('hex')}`,
+        taskId: task.id,
+        contributorUid: contributorId,
+        organizationId: orgId,
+        projectId: project.id,
+        status: 'available',
+        assignedAt: now,
+        updatedAt: now,
+      };
+      store.companyTaskAssignments.set(assignmentKey, assignment);
+      res.status(201).json({ ok: true, requestId: req.requestId, assignment: { id: assignment.id, taskId: task.id, contributorId, status: assignment.status } });
+    },
+  );
+
+  // Development-preview cross-role task visibility for assigned company tasks.
+  function buildContributorTask(task: Record<string, unknown>) {
+    const project = store.projectsById.get(String(task.projectId));
+    return {
+      id: String(task.id),
+      projectId: String(task.projectId),
+      projectTitle: String(project?.title || 'Company Project'),
+      title: String(task.title || 'Assigned Task'),
+      format: 'written_response_generation',
+      instructions: Array.isArray(task.instructions) ? task.instructions.map(String) : [],
+      requiredSkills: Array.isArray(task.requiredSkills) ? task.requiredSkills.map(String) : [],
+      compensationModel: 'task_based',
+      compensationRate: null,
+      currency: String(project?.currency || 'USD'),
+      qualityCriteria: [],
+      estimatedMinutes: null,
+      deadlineAt: null,
+      submissionExpectations: [],
+      supportingMaterial: [],
+      isPracticeExercise: false,
+      payload: {},
+    };
+  }
+
+  router.get(
+    '/contributor/tasks',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const assignments = Array.from(store.companyTaskAssignments.values()).filter(
+        (a) => a.contributorUid === uid,
+      );
+      const items = assignments
+        .map((a) => {
+          const task = store.tasksById.get(String(a.taskId));
+          if (!task) return null;
+          const project = store.projectsById.get(String(task.projectId));
+          if (!project || project.organizationId !== a.organizationId) return null;
+          return {
+            task: buildContributorTask(task),
+            assignment: {
+              taskId: String(a.taskId),
+              contributorUid: uid,
+              status: String(a.status || 'available'),
+              acceptedAt: a.status === 'accepted' ? String(a.updatedAt) : null,
+              updatedAt: String(a.updatedAt),
+            },
+          };
+        })
+        .filter(Boolean);
+      res.json({ ok: true, requestId: req.requestId, tasks: items });
+    },
+  );
+
+  router.get(
+    '/contributor/tasks/:taskId',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const assignment = store.companyTaskAssignments.get(`${req.params.taskId}:${uid}`);
+      if (!assignment) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'Task is not assigned to this contributor.' } });
+        return;
+      }
+      const task = store.tasksById.get(req.params.taskId);
+      if (!task) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Task not found.' } });
+        return;
+      }
+      const project = store.projectsById.get(String(task.projectId));
+      if (!project || project.organizationId !== assignment.organizationId) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_tenant', message: 'Unauthorized task.' } });
+        return;
+      }
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        task: buildContributorTask(task),
+        assignment: {
+          taskId: String(assignment.taskId),
+          contributorUid: uid,
+          status: String(assignment.status || 'available'),
+          acceptedAt: assignment.status === 'accepted' ? String(assignment.updatedAt) : null,
+          updatedAt: String(assignment.updatedAt),
+        },
+      });
+    },
+  );
+
+  router.post(
+    '/contributor/tasks/:taskId/accept',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const key = `${req.params.taskId}:${uid}`;
+      const assignment = store.companyTaskAssignments.get(key);
+      if (!assignment) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'Task is not assigned to this contributor.' } });
+        return;
+      }
+      const now = new Date().toISOString();
+      const updated = { ...assignment, status: 'accepted', updatedAt: now };
+      store.companyTaskAssignments.set(key, updated);
+      res.json({ ok: true, requestId: req.requestId, assignment: { taskId: req.params.taskId, contributorUid: uid, status: 'accepted', acceptedAt: now, updatedAt: now } });
+    },
+  );
+
+  router.post(
+    '/contributor/tasks/:taskId/draft',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const key = `${req.params.taskId}:${uid}`;
+      const assignment = store.companyTaskAssignments.get(key);
+      if (!assignment) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'Task is not assigned to this contributor.' } });
+        return;
+      }
+      const task = store.tasksById.get(req.params.taskId);
+      if (!task) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Task not found.' } });
+        return;
+      }
+      const project = store.projectsById.get(String(task.projectId));
+      const body = (req.body || {}) as Record<string, unknown>;
+      const payload = (body.responsePayload && typeof body.responsePayload === 'object') ? body.responsePayload as Record<string, unknown> : {};
+      const now = new Date().toISOString();
+      const submissionId = `sub-${crypto.randomBytes(4).toString('hex')}`;
+      // Reuse existing submission for this task/contributor if present
+      const existing = Array.from(store.companyTaskSubmissions.values()).find(
+        (s) => s.taskId === req.params.taskId && s.contributorUid === uid,
+      );
+      const submission = existing
+        ? { ...existing, responsePayload: payload, status: 'draft', updatedAt: now }
+        : {
+            id: submissionId,
+            taskId: req.params.taskId,
+            contributorUid: uid,
+            organizationId: assignment.organizationId,
+            projectId: String(task.projectId),
+            taskTitle: String(task.title || 'Assigned Task'),
+            projectTitle: String(project?.title || 'Company Project'),
+            submissionReference: `ASN-${req.params.taskId.slice(-4).toUpperCase()}`,
+            responsePayload: payload,
+            status: 'draft',
+            reviewerFeedback: null,
+            submittedAt: null,
+            updatedAt: now,
+          };
+      store.companyTaskSubmissions.set(String(submission.id), submission);
+      const updatedAssignment = { ...assignment, status: 'in_progress', updatedAt: now };
+      store.companyTaskAssignments.set(key, updatedAssignment);
+      res.json({ ok: true, requestId: req.requestId, submission });
+    },
+  );
+
+  router.post(
+    '/contributor/tasks/:taskId/submit',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const key = `${req.params.taskId}:${uid}`;
+      const assignment = store.companyTaskAssignments.get(key);
+      if (!assignment) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'Task is not assigned to this contributor.' } });
+        return;
+      }
+      const task = store.tasksById.get(req.params.taskId);
+      if (!task) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Task not found.' } });
+        return;
+      }
+      const project = store.projectsById.get(String(task.projectId));
+      const body = (req.body || {}) as Record<string, unknown>;
+      const payload = (body.responsePayload && typeof body.responsePayload === 'object') ? body.responsePayload as Record<string, unknown> : {};
+      const now = new Date().toISOString();
+      const existing = Array.from(store.companyTaskSubmissions.values()).find(
+        (s) => s.taskId === req.params.taskId && s.contributorUid === uid,
+      );
+      const submission = existing
+        ? { ...existing, responsePayload: payload, status: 'awaiting_review', submittedAt: now, updatedAt: now }
+        : {
+            id: `sub-${crypto.randomBytes(4).toString('hex')}`,
+            taskId: req.params.taskId,
+            contributorUid: uid,
+            organizationId: assignment.organizationId,
+            projectId: String(task.projectId),
+            taskTitle: String(task.title || 'Assigned Task'),
+            projectTitle: String(project?.title || 'Company Project'),
+            submissionReference: `ASN-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+            responsePayload: payload,
+            status: 'awaiting_review',
+            reviewerFeedback: null,
+            submittedAt: now,
+            updatedAt: now,
+          };
+      store.companyTaskSubmissions.set(String(submission.id), submission);
+      const updatedAssignment = { ...assignment, status: 'awaiting_review', updatedAt: now };
+      store.companyTaskAssignments.set(key, updatedAssignment);
+
+      // Create a company QA review item so existing quality workflow can review it.
+      const contributorAccount = store.accounts.get(uid);
+      const reviewId = `rev-${crypto.randomBytes(4).toString('hex')}`;
+      const review = {
+        id: reviewId,
+        projectId: String(task.projectId),
+        projectTitle: String(project?.title || 'Company Project'),
+        taskTitle: String(task.title || 'Assigned Task'),
+        submissionReference: String(submission.submissionReference),
+        contributorUid: uid,
+        contributorName: String(contributorAccount?.displayName || 'Contributor'),
+        submittedAt: now,
+        qualityMode: 'single_review',
+        status: 'pending_review',
+        rubricScores: {},
+        reviewerUid: null,
+        reviewerNotes: '',
+        responseExcerpt: JSON.stringify(payload).slice(0, 240),
+        isPreviewRecord: true,
+      };
+      store.qaReviewsById.set(reviewId, review as CompanyQAReviewItem);
+
+      res.status(201).json({ ok: true, requestId: req.requestId, submission, reviewId });
+    },
+  );
+
+  router.get(
+    '/contributor/tasks/:taskId/submission',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const submission = Array.from(store.companyTaskSubmissions.values())
+        .filter((s) => s.taskId === req.params.taskId && s.contributorUid === uid)
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+      if (!submission) {
+        res.json({ ok: true, requestId: req.requestId, submission: null });
+        return;
+      }
+      const review = Array.from(store.qaReviewsById.values()).find(
+        (r) => r.submissionReference === submission.submissionReference && r.contributorUid === uid,
+      );
+      const mappedStatus = review
+        ? review.status === 'approved'
+          ? 'approved'
+          : review.status === 'revision_requested'
+            ? 'revision_required'
+            : review.status === 'rejected'
+              ? 'rejected'
+              : 'awaiting_review'
+        : String(submission.status);
+      const mappedFeedback = review && review.reviewerNotes ? String(review.reviewerNotes) : submission.reviewerFeedback;
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        submission: { ...submission, status: mappedStatus, reviewerFeedback: mappedFeedback },
+        review: review || null,
+      });
+    },
+  );
+
+  router.get(
+    '/companies/tasks/:taskId/submissions',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const task = store.tasksById.get(req.params.taskId);
+      if (!task) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Task not found.' } });
+        return;
+      }
+      const project = store.projectsById.get(String(task.projectId));
+      if (!project || project.organizationId !== orgId) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_tenant', message: 'Unauthorized organization task.' } });
+        return;
+      }
+      const submissions = Array.from(store.companyTaskSubmissions.values()).filter((s) => s.taskId === req.params.taskId);
+      res.json({ ok: true, requestId: req.requestId, submissions });
     },
   );
 

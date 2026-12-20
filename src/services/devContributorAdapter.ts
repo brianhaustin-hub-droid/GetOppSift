@@ -25,6 +25,7 @@ import {
   ServiceResult,
 } from './contributorContracts';
 import { fetchPublishedOpportunities } from './opportunitiesService';
+import { platformApiFetch } from './platformApi';
 
 function ok<T>(data: T): ServiceResult<T> {
   return { ok: true, data };
@@ -235,7 +236,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
  * Strictly gated by import.meta.env.DEV so Vite dead-code eliminates it from production builds.
  * Never produces real credentials, official qualifications, or payable earnings.
  */
-export function createDevPreviewAdapter(): ContributorPlatformAdapter {
+export function createDevPreviewAdapter(sessionToken?: string | null): ContributorPlatformAdapter {
   if (!import.meta.env.DEV) {
     return createProductionBoundaryAdapter();
   }
@@ -833,82 +834,124 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
       },
     },
     tasks: {
-      listTasks: async () =>
-        ok(
-          practiceTasks.map((task) => ({
-            task,
-            assignment: taskAssignments[task.id],
-          })),
-        ),
+      listTasks: async () => {
+        const practiceItems = practiceTasks.map((task) => ({
+          task,
+          assignment: taskAssignments[task.id],
+        }));
+        if (!sessionToken) return ok(practiceItems);
+        const res = await platformApiFetch<{ tasks: Array<{ task: Task; assignment: TaskAssignment }> }>(
+          '/api/v1/contributor/tasks',
+          { token: sessionToken },
+        );
+        if (!res.ok || !res.data?.tasks) return ok(practiceItems);
+        return ok([...res.data.tasks, ...practiceItems]);
+      },
       getTask: async (taskId) => {
-        const task = practiceTasks.find((t) => t.id === taskId);
-        if (!task) return ok(null);
-        return ok({ task, assignment: taskAssignments[task.id] });
+        const practiceTask = practiceTasks.find((t) => t.id === taskId);
+        if (practiceTask) {
+          return ok({ task: practiceTask, assignment: taskAssignments[taskId] });
+        }
+        if (!sessionToken) return ok(null);
+        const res = await platformApiFetch<{ task: Task; assignment: TaskAssignment }>(
+          `/api/v1/contributor/tasks/${taskId}`,
+          { token: sessionToken },
+        );
+        if (!res.ok) return ok(null);
+        return ok(res.data || null);
       },
       acceptTask: async (taskId) => {
         const current = taskAssignments[taskId];
-        if (!current) return unconfigured('Task not found.');
-        const updated: TaskAssignment = {
-          ...current,
-          status: 'accepted',
-          acceptedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        taskAssignments[taskId] = updated;
-        return ok(updated);
+        if (current) {
+          const updated: TaskAssignment = {
+            ...current,
+            status: 'accepted',
+            acceptedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          taskAssignments[taskId] = updated;
+          return ok(updated);
+        }
+        if (!sessionToken) return unconfigured('Task not found.');
+        const res = await platformApiFetch<{ assignment: TaskAssignment }>(
+          `/api/v1/contributor/tasks/${taskId}/accept`,
+          { method: 'POST', token: sessionToken },
+        );
+        if (!res.ok || !res.data?.assignment) return unconfigured('Task not found.');
+        return ok(res.data.assignment);
       },
     },
       submissions: {
         listSubmissions: async () => ok([...submissions]),
       saveTaskDraft: async (taskId, responsePayload) => {
-        const task = practiceTasks.find((t) => t.id === taskId);
-        const existing = submissions.find((s) => s.taskId === taskId);
-        const next: TaskSubmission = {
-          id: existing?.id || `sub-${Date.now().toString(36)}`,
-          taskId,
-          taskTitle: task?.title || 'Practice Task',
-          projectId: task?.projectId || 'preview-project-eval',
-          projectTitle: task?.projectTitle || 'Practice Workspace',
-          submissionReference: existing?.submissionReference || `PRV-${taskId.slice(-4).toUpperCase()}`,
-          status: 'draft',
-          responsePayload,
-          reviewerFeedback: null,
-          submittedAt: null,
-          updatedAt: new Date().toISOString(),
-          isPracticeExercise: true,
-        };
-        submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
-        taskAssignments[taskId] = {
-          ...taskAssignments[taskId],
-          status: 'in_progress',
-          updatedAt: new Date().toISOString(),
-        };
-        return ok(next);
+        const practiceTask = practiceTasks.find((t) => t.id === taskId);
+        if (practiceTask) {
+          const task = practiceTask;
+          const existing = submissions.find((s) => s.taskId === taskId);
+          const next: TaskSubmission = {
+            id: existing?.id || `sub-${Date.now().toString(36)}`,
+            taskId,
+            taskTitle: task?.title || 'Practice Task',
+            projectId: task?.projectId || 'preview-project-eval',
+            projectTitle: task?.projectTitle || 'Practice Workspace',
+            submissionReference: existing?.submissionReference || `PRV-${taskId.slice(-4).toUpperCase()}`,
+            status: 'draft',
+            responsePayload,
+            reviewerFeedback: null,
+            submittedAt: null,
+            updatedAt: new Date().toISOString(),
+            isPracticeExercise: true,
+          };
+          submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
+          taskAssignments[taskId] = {
+            ...taskAssignments[taskId],
+            status: 'in_progress',
+            updatedAt: new Date().toISOString(),
+          };
+          return ok(next);
+        }
+        if (!sessionToken) return unconfigured('Task not found.');
+        const res = await platformApiFetch<{ submission: TaskSubmission }>(
+          `/api/v1/contributor/tasks/${taskId}/draft`,
+          { method: 'POST', token: sessionToken, body: { responsePayload } },
+        );
+        if (!res.ok || !res.data?.submission) return unconfigured('Unable to save draft.');
+        return ok(res.data.submission);
       },
       submitTask: async (taskId, responsePayload) => {
-        const task = practiceTasks.find((t) => t.id === taskId);
-        const next: TaskSubmission = {
-          id: `sub-${Date.now().toString(36)}`,
-          taskId,
-          taskTitle: task?.title || 'Practice Task',
-          projectId: task?.projectId || 'preview-project-eval',
-          projectTitle: task?.projectTitle || 'Practice Workspace',
-          submissionReference: `PRV-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-          status: 'awaiting_review',
-          responsePayload,
-          reviewerFeedback:
-            'Practice submission recorded in preview session. Tasks require reviewer approval and are never auto-approved on submit.',
-          submittedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          isPracticeExercise: true,
-        };
-        submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
-        taskAssignments[taskId] = {
-          ...taskAssignments[taskId],
-          status: 'awaiting_review',
-          updatedAt: new Date().toISOString(),
-        };
-        return ok(next);
+        const practiceTask = practiceTasks.find((t) => t.id === taskId);
+        if (practiceTask) {
+          const task = practiceTask;
+          const next: TaskSubmission = {
+            id: `sub-${Date.now().toString(36)}`,
+            taskId,
+            taskTitle: task?.title || 'Practice Task',
+            projectId: task?.projectId || 'preview-project-eval',
+            projectTitle: task?.projectTitle || 'Practice Workspace',
+            submissionReference: `PRV-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+            status: 'awaiting_review',
+            responsePayload,
+            reviewerFeedback:
+              'Practice submission recorded in preview session. Tasks require reviewer approval and are never auto-approved on submit.',
+            submittedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            isPracticeExercise: true,
+          };
+          submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
+          taskAssignments[taskId] = {
+            ...taskAssignments[taskId],
+            status: 'awaiting_review',
+            updatedAt: new Date().toISOString(),
+          };
+          return ok(next);
+        }
+        if (!sessionToken) return unconfigured('Task not found.');
+        const res = await platformApiFetch<{ submission: TaskSubmission }>(
+          `/api/v1/contributor/tasks/${taskId}/submit`,
+          { method: 'POST', token: sessionToken, body: { responsePayload } },
+        );
+        if (!res.ok || !res.data?.submission) return unconfigured('Unable to submit task.');
+        return ok(res.data.submission);
       },
     },
     timeTracking: {

@@ -55,7 +55,7 @@ export function ContributorSessionProvider({ children }: { children: React.React
     if (import.meta.env.DEV && isPreviewActive && !devAdapter) {
       import('../services/devContributorAdapter').then((mod) => {
         if (active) {
-          setDevAdapter(mod.createDevPreviewAdapter());
+          setDevAdapter(mod.createDevPreviewAdapter(sessionToken));
         }
       });
     } else if (!isPreviewActive && devAdapter) {
@@ -64,7 +64,7 @@ export function ContributorSessionProvider({ children }: { children: React.React
     return () => {
       active = false;
     };
-  }, [isPreviewActive, devAdapter]);
+  }, [isPreviewActive, devAdapter, sessionToken]);
 
   const adapter = useMemo<ContributorPlatformAdapter>(() => {
     if (import.meta.env.DEV && isPreviewActive && devAdapter) {

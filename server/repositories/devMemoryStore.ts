@@ -36,6 +36,8 @@ export interface PlatformStoreState {
   datasetsById: Map<string, CompanyDataset>;
   taskBatchesById: Map<string, CompanyTaskBatch>;
   tasksById: Map<string, Record<string, unknown>>;
+  companyTaskAssignments: Map<string, Record<string, unknown>>;
+  companyTaskSubmissions: Map<string, Record<string, unknown>>;
   qaReviewsById: Map<string, CompanyQAReviewItem>;
   invoicesByOrgId: Map<string, CompanyInvoice[]>;
   notificationsByOrgId: Map<string, CompanyNotificationItem[]>;
@@ -73,6 +75,8 @@ function createEmptyStore(initialOpportunities: Opportunity[]): PlatformStoreSta
     datasetsById: new Map(),
     taskBatchesById: new Map(),
     tasksById: new Map(),
+    companyTaskAssignments: new Map(),
+    companyTaskSubmissions: new Map(),
     qaReviewsById: new Map(),
     invoicesByOrgId: new Map(),
     notificationsByOrgId: new Map(),
