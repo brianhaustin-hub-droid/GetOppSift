@@ -75,6 +75,10 @@ describe('Chunk 6.2 — contact submissions (local, no DB)', () => {
   let localBase = '';
 
   before(async () => {
+    const admin = getSupabaseAdminClient();
+    if (admin) {
+      try { await admin.from('contact_rate_limits').delete().neq('ip_hash', ''); } catch { /* ignore */ }
+    }
     const { app, apiErrorHandler } = createOppSiftBaseApp([]);
     app.use('/api', apiErrorHandler);
     localServer = http.createServer(app);

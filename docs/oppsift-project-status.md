@@ -103,7 +103,16 @@ OppSift is a platform that connects organizations with vetted contributors for A
 
 ## Current development phase
 
-- Admin Phase 2B.3: Organization Governance, Company Membership and Role Management (implemented, demo-tested).
+- Admin Phase 2B.4: Audit Trail Integrity and Governance Verification (implemented, demo-tested).
+- Functionality closure sprint: inventory, defect register, test flakiness fix.
+
+## Sprint: Functionality Closure
+
+- Unit tests: 47/47 passed.
+- Lint: passed. Build: passed.
+- Playwright desktop Chromium: 68 passed, 25 failed (browser launch blocked by missing libglib in sandbox; API tests pass).
+- Contact rate-limit flakiness fixed (D-01).
+- New docs: oppsift-complete-functionality-inventory.md, oppsift-defect-register.md.
 
 ## Prioritized next development phases
 
