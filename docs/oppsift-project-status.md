@@ -113,9 +113,11 @@ OppSift is a platform that connects organizations with vetted contributors for A
 - Supabase migrations 202612190009 through 202612200013 deployed to project yelrofltqtqopilosxqt (all 13 migrations matched).
 - Browser tests now run locally after installing shared libraries into a private prefix.
 - Playwright desktop Chromium: 137 passed, 1 skipped, 0 failed.
-- Playwright mobile: 134 passed, 1 failed, 2 skipped (failure fixed via preview store reset; rerun pending).
+- Playwright mobile: 137 passed, 1 skipped, 0 failed.
+- Combined Chromium + mobile run: 274 passed, 2 skipped, 0 failed.
+- GitHub Actions run 50692372907 on commit 2d133cc: success.
 - Contact rate-limit flakiness fixed (D-01).
-- Preview store isolation fixed (D-07); admin account selector fixed (D-08).
+- Preview store isolation fixed (D-07); admin account selector fixed (D-08); cross-project store leak fixed (D-09).
 - New docs: oppsift-complete-functionality-inventory.md, oppsift-defect-register.md.
 
 ## Prioritized next development phases
