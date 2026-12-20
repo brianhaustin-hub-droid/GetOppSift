@@ -32,6 +32,8 @@ test.describe.serial('company team governance', () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect([200, 403, 409]).toContain(res.status());
+    // Restore the seeded preview store so later specs see the original ownership.
+    await request.post('/api/v1/auth/preview/reset');
   });
 
   test('browser company team page loads', async ({ page }) => {
