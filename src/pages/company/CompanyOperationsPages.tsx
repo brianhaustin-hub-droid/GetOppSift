@@ -448,22 +448,31 @@ export function CompanyBillingPages({
     paymentProviderConfigured: boolean;
     totalEstimatedBudgetCap: number;
     invoices: CompanyInvoice[];
+    transactions: Array<{ id: string; reference: string; amount: number; currency: string; date: string; status: string; method?: string; invoiceNumber?: string }>;
   } | null>(null);
+  const [projects, setProjects] = useState<CompanyProject[]>([]);
   const [billingEmail, setBillingEmail] = useState('');
   const [billingCurrency, setBillingCurrency] = useState('USD');
   const [billingNotes, setBillingNotes] = useState('');
   const [savingBilling, setSavingBilling] = useState(false);
+  const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null);
 
   async function handleSaveBilling(e: React.FormEvent) {
     e.preventDefault();
     setSavingBilling(true);
-    const res = await platformApiFetch('/api/v1/companies/billing/settings', {
-      method: 'PATCH',
-      token: sessionToken,
-      body: { billingContactEmail: billingEmail, billingCurrency, invoiceNotes: billingNotes },
-    });
+    const res = await platformApiFetch<{ organization?: { billingCurrency?: string; billingContactEmail?: string } }>(
+      '/api/v1/companies/billing/settings',
+      {
+        method: 'PATCH',
+        token: sessionToken,
+        body: { billingContactEmail: billingEmail, billingCurrency, invoiceNotes: billingNotes },
+      },
+    );
     setSavingBilling(false);
     if (res.ok) {
+      setBilling((prev) =>
+        prev ? { ...prev, currency: billingCurrency, billingContactEmail: billingEmail } : prev,
+      );
       pushToast({ tone: 'success', title: 'Billing settings saved' });
     } else {
       pushToast({ tone: 'error', title: 'Unable to save billing settings', description: res.error?.message });
@@ -473,14 +482,16 @@ export function CompanyBillingPages({
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const res = await platformApiFetch<{ billingSummary: typeof billing }>(
-        '/api/v1/companies/billing',
-        { token: sessionToken },
-      );
+      const [billingRes, projectsRes] = await Promise.all([
+        platformApiFetch<{ billingSummary: typeof billing }>('/api/v1/companies/billing', { token: sessionToken }),
+        platformApiFetch<{ projects: CompanyProject[] }>('/api/v1/companies/projects', { token: sessionToken }),
+      ]);
       if (!cancelled) {
-        setBilling(res.data?.billingSummary || null);
-        setBillingEmail(res.data?.billingSummary?.billingContactEmail || '');
-        setBillingCurrency(res.data?.billingSummary?.currency || 'USD');
+        const summary = billingRes.data?.billingSummary || null;
+        setBilling(summary ? { ...summary, transactions: summary.transactions || [] } : null);
+        setBillingEmail(summary?.billingContactEmail || '');
+        setBillingCurrency(summary?.currency || 'USD');
+        setProjects(projectsRes.data?.projects || []);
         setLoading(false);
       }
     }
@@ -489,6 +500,11 @@ export function CompanyBillingPages({
       cancelled = true;
     };
   }, [sessionToken]);
+
+  const invoices = billing?.invoices || [];
+  const transactions = billing?.transactions || [];
+  const paidTotal = invoices.filter((i) => i.status === 'paid').reduce((a, i) => a + i.amount, 0);
+  const outstandingTotal = invoices.filter((i) => i.status !== 'paid').reduce((a, i) => a + i.amount, 0);
 
   return (
     <CompanyShell
@@ -510,11 +526,23 @@ export function CompanyBillingPages({
         <LoadingState label="Loading billing overview..." />
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
               <div className="text-xs text-[#737B91]">Planned Project Budget Caps</div>
               <div className="font-mono-data text-2xl font-bold text-[#192448] mt-1">
                 {billing.currency} {billing.totalEstimatedBudgetCap.toLocaleString()}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
+              <div className="text-xs text-[#737B91]">Outstanding Balance</div>
+              <div className="font-mono-data text-2xl font-bold text-[#192448] mt-1">
+                {billing.currency} {outstandingTotal.toLocaleString()}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
+              <div className="text-xs text-[#737B91]">Amount Paid</div>
+              <div className="font-mono-data text-2xl font-bold text-[#192448] mt-1">
+                {billing.currency} {paidTotal.toLocaleString()}
               </div>
             </div>
             <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
@@ -523,10 +551,34 @@ export function CompanyBillingPages({
                 {billing.billingContactEmail || 'Not configured'}
               </div>
             </div>
-            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5">
-              <div className="text-xs text-[#737B91]">Payment Collection Status</div>
-              <div className="pt-2">
-                <StatusTag label="Invoice-ready architecture (No card stored)" tone="neutral" />
+          </div>
+
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-bold text-[#192448]">Payment Processing</div>
+              <StatusTag label={billing.paymentProviderConfigured ? 'Configured' : 'Not configured'} tone={billing.paymentProviderConfigured ? 'success' : 'neutral'} />
+            </div>
+            {!billing.paymentProviderConfigured && (
+              <p className="text-xs text-[#737B91]">
+                External payment execution is not configured. Invoices and usage records remain viewable; no charges are initiated and no payments are fabricated.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3">
+            <h2 className="font-display text-base font-bold text-[#192448]">Usage Summary</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+              <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3">
+                <div className="text-xs text-[#737B91]">Projects</div>
+                <div className="font-mono-data text-lg font-bold text-[#192448]">{projects.length}</div>
+              </div>
+              <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3">
+                <div className="text-xs text-[#737B91]">Invoices</div>
+                <div className="font-mono-data text-lg font-bold text-[#192448]">{invoices.length}</div>
+              </div>
+              <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3">
+                <div className="text-xs text-[#737B91]">Transactions</div>
+                <div className="font-mono-data text-lg font-bold text-[#192448]">{transactions.length}</div>
               </div>
             </div>
           </div>
@@ -544,23 +596,74 @@ export function CompanyBillingPages({
             </form>
           )}
 
-          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
-            <h2 className="font-display text-base font-bold text-[#192448] flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-[#3B63F5]" />
-              Invoices &amp; Transactions
-            </h2>
-            {billing.invoices.length === 0 ? (
-              <p className="text-sm text-[#737B91]">
-                No invoices generated yet. Approved contributor work settles into monthly invoice cycles once live billing is activated.
-              </p>
-            ) : (
-              billing.invoices.map((inv) => (
-                <div key={inv.id} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4">
-                  {inv.invoiceNumber} — {inv.currency} {inv.amount}
+          {(tab === 'overview' || tab === 'invoices') && (
+            <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+              <h2 className="font-display text-base font-bold text-[#192448] flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#3B63F5]" />
+                Invoices
+              </h2>
+              {invoices.length === 0 ? (
+                <p className="text-sm text-[#737B91]">
+                  No invoices generated yet. Approved contributor work settles into monthly invoice cycles once live billing is activated.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {invoices.map((inv) => (
+                    <div key={inv.id} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-sm font-bold text-[#192448]">{inv.invoiceNumber}</div>
+                        <StatusTag label={inv.status.replace(/_/g, ' ')} tone={inv.status === 'paid' ? 'success' : 'lavender'} />
+                      </div>
+                      <div className="text-xs text-[#737B91]">
+                        {inv.currency} {inv.amount.toLocaleString()} · Issued {inv.issuedAt ? new Date(inv.issuedAt).toLocaleDateString() : '—'} · Due {inv.dueDate ? new Date(inv.dueDate).toLocaleDateString() : '—'} · {inv.periodLabel || 'No period'}
+                      </div>
+                      <button type="button" onClick={() => setExpandedInvoiceId(expandedInvoiceId === inv.id ? null : inv.id)} className="text-xs text-[#3B63F5] font-semibold">
+                        {expandedInvoiceId === inv.id ? 'Hide details' : 'View details'}
+                      </button>
+                      {expandedInvoiceId === inv.id && (
+                        <div className="rounded-xl bg-white border border-[#ECECF5] p-3 text-xs space-y-1">
+                          <div><span className="font-semibold">Reference:</span> {inv.invoiceNumber}</div>
+                          <div><span className="font-semibold">Organization:</span> {inv.organizationId}</div>
+                          <div><span className="font-semibold">Status:</span> {inv.status}</div>
+                          <div><span className="font-semibold">Issued:</span> {inv.issuedAt || '—'}</div>
+                          <div><span className="font-semibold">Due:</span> {inv.dueDate || '—'}</div>
+                          <div><span className="font-semibold">Amount:</span> {inv.currency} {inv.amount.toLocaleString()}</div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))
-            )}
-          </section>
+              )}
+            </section>
+          )}
+
+          {tab === 'transactions' && (
+            <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+              <h2 className="font-display text-base font-bold text-[#192448] flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#3B63F5]" />
+                Payment History
+              </h2>
+              {transactions.length === 0 ? (
+                <p className="text-sm text-[#737B91]">
+                  No payment records found. Payments are only shown when verified records exist; no payments are fabricated.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {transactions.map((tx) => (
+                    <div key={tx.id} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-[#192448]">{tx.reference}</div>
+                        <StatusTag label={tx.status} tone={tx.status === 'paid' ? 'success' : 'lavender'} />
+                      </div>
+                      <div className="text-[#737B91] mt-1">
+                        {tx.currency} {tx.amount.toLocaleString()} · {tx.date ? new Date(tx.date).toLocaleDateString() : '—'}{tx.method ? ` · ${tx.method}` : ''}{tx.invoiceNumber ? ` · Invoice ${tx.invoiceNumber}` : ''}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
     </CompanyShell>

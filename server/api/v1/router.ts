@@ -1417,6 +1417,44 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     },
   );
 
+  // In-memory preview billing settings.
+  router.patch(
+    '/companies/billing/settings',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'billing_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const org = store.organizationsById.get(orgId);
+      if (!org) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'org_not_found', message: 'Organization not found.' } });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const updated: CompanyOrganization = { ...org, updatedAt: new Date().toISOString() };
+      if (typeof body.billingContactEmail === 'string') {
+        const value = String(body.billingContactEmail).trim();
+        if (value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+          res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Billing contact email is invalid.' } });
+          return;
+        }
+        updated.billingContactEmail = value;
+      }
+      if (typeof body.billingCurrency === 'string') {
+        const allowed = ['USD', 'EUR', 'GBP', 'CAD', 'AUD'];
+        if (!allowed.includes(String(body.billingCurrency))) {
+          res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Unsupported billing currency.' } });
+          return;
+        }
+        updated.billingCurrency = String(body.billingCurrency);
+      }
+      if (typeof body.invoiceNotes === 'string') {
+        updated.securityNotes = String(body.invoiceNotes).trim();
+      }
+      store.organizationsById.set(orgId, updated);
+      res.json({ ok: true, requestId: req.requestId, organization: updated });
+    },
+  );
+
   router.get(
     '/companies/notifications',
     requireAuth,
