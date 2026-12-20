@@ -901,6 +901,51 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   );
 
   // In-memory preview task authoring (development preview sessions only).
+  router.post(
+    '/companies/tasks/batches',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const body = (req.body || {}) as Record<string, unknown>;
+      const projectId = typeof body.projectId === 'string' ? body.projectId : '';
+      const project = store.projectsById.get(projectId);
+      if (!project || project.organizationId !== orgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Project not found in your organization.' } });
+        return;
+      }
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      if (title.length < 3) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Batch title is too short.' } });
+        return;
+      }
+      const totalItems = typeof body.totalItems === 'number' && Number.isFinite(body.totalItems) ? Math.max(0, Math.trunc(body.totalItems)) : 0;
+      const id = `batch-${crypto.randomBytes(4).toString('hex')}`;
+      const batch: CompanyTaskBatch = {
+        id,
+        projectId: project.id,
+        title,
+        totalItems,
+        completedItems: 0,
+        inReviewItems: 0,
+        status: 'draft',
+        createdAt: new Date().toISOString(),
+      };
+      store.taskBatchesById.set(id, batch);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_task_batch_created',
+        targetType: 'task_batch',
+        targetId: id,
+        summary: `Created task batch "${title}"`,
+        requestId: req.requestId,
+      });
+      res.status(201).json({ ok: true, requestId: req.requestId, batch });
+    },
+  );
+
   router.get(
     '/companies/tasks',
     requireAuth,

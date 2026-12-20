@@ -565,12 +565,13 @@ export function CompanyWorkspaceAndTasksPage({
     }
   }
 
-  async function openAssign(taskId: string, projectId: string) {
+  async function openAssign(taskId: string, projectId: string, searchQuery = '') {
     setAssignTaskId(taskId);
     setAssignContributorId('');
-    setAssignSearch('');
+    setAssignSearch(searchQuery);
+    const query = searchQuery.trim() ? '&q=' + encodeURIComponent(searchQuery.trim()) : '';
     const res = await platformApiFetch<{ candidates: ContributorMatchCandidate[] }>(
-      '/api/v1/companies/talent?projectId=' + projectId + (assignSearch ? '&q=' + encodeURIComponent(assignSearch) : ''),
+      '/api/v1/companies/talent?projectId=' + projectId + query,
       { token: sessionToken },
     );
     setAssignCandidates(res.data?.candidates || []);
@@ -777,7 +778,7 @@ export function CompanyWorkspaceAndTasksPage({
                         {t.status === 'draft' && (<Button variant="primary" size="sm" onClick={() => updateTaskStatus(t.id, 'published')}>Publish</Button>)}
                         {t.status !== 'archived' && (<Button variant="secondary" size="sm" onClick={() => updateTaskStatus(t.id, 'archived')}>Archive</Button>)}
                         {t.status === 'published' && (
-                          <Button variant="secondary" size="sm" onClick={() => openAssign(t.id, t.projectId)}>Assign Contributor</Button>
+                          <Button variant="secondary" size="sm" onClick={() => { setAssignSearch(''); void openAssign(t.id, t.projectId, ''); }}>Assign Contributor</Button>
                         )}
                       </div>
                     </div>
@@ -785,7 +786,7 @@ export function CompanyWorkspaceAndTasksPage({
                       <div className="rounded-xl bg-white border border-[#ECECF5] p-3 space-y-2">
                         <div className="flex gap-2">
                           <input value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} placeholder="Search contributors" className="flex-1 rounded-xl border border-[#ECECF5] px-2 py-1 text-xs" />
-                          <Button variant="secondary" size="sm" onClick={() => openAssign(t.id, t.projectId)}>Search</Button>
+                          <Button variant="secondary" size="sm" onClick={() => void openAssign(t.id, t.projectId, assignSearch)}>Search</Button>
                         </div>
                         <select value={assignContributorId} onChange={(e) => setAssignContributorId(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-white px-2 py-1 text-xs">
                           <option value="">Select contributor</option>
