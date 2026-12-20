@@ -53,5 +53,3 @@ grant select on public.organization_status_events to authenticated;
 grant select, insert on public.organization_status_events to service_role;
 
 -- Membership removal audit history is recorded via writeAudit; no new table needed.
-" instructions">
-Add organization lifecycle schema migration

@@ -75,5 +75,3 @@ Preview mode uses in-memory state. Browser tests require shared system libraries
 ## Live Supabase Limitations
 
 Migration deployment requires `CONVEX_DEPLOY_KEY`? No — Supabase deployment requires the Supabase deploy/management credentials configured in the environment. The migration is added but not deployed.
-" instructions">
-Create organization governance documentation

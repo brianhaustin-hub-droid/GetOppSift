@@ -54,5 +54,3 @@ Routes under /admin/*: dashboard, contributors, companies, organizations, roles,
 ## Known Defects
 
 See docs/oppsift-defect-register.md.
-" instructions">
-Create inventory doc

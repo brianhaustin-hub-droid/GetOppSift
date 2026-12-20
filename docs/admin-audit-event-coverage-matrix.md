@@ -23,5 +23,3 @@
 - Actor attribution for backend-only or system-initiated actions.
 - Membership status history table (only audit_logs, no dedicated membership events table).
 - Audit log search, filtering, pagination.
-" instructions">
-Create event coverage matrix doc

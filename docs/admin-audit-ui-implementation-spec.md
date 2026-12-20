@@ -23,5 +23,3 @@
 
 - Do not modify existing UI in this phase.
 - Any UI change requires backend pagination support (not yet implemented).
-" instructions">
-Create audit UI spec doc

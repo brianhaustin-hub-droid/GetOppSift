@@ -16,5 +16,3 @@
 - Tenant isolation enforced in repository queries (org-scoped).
 - Append-only audit triggers in place.
 - Last-owner protection and separation of duties enforced for governance endpoints.
-" instructions">
-Create defect register

@@ -35,5 +35,3 @@ See `docs/admin-audit-event-coverage-matrix.md`.
 
 - Migrations added through Phase 2B.3 are not deployed to live Supabase (no deploy key configured).
 - No new migration added in Phase 2B.4 (new-files-only rule).
-" instructions">
-Create audit integrity review doc

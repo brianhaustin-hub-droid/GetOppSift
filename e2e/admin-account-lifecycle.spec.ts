@@ -251,7 +251,7 @@ test.describe.serial('admin account lifecycle', () => {
     await page.goto('/login?redirect=' + encodeURIComponent('/admin/accounts'));
     await page.getByRole('button', { name: /enter administrator preview/i }).click();
     await expect.poll(async () => new URL(page.url()).pathname).toBe('/admin/accounts');
-    await expect(page.getByText(/Account Management/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /Account Management/i })).toBeVisible({ timeout: 10000 });
   });
 
   test('contributor is denied the accounts page in browser', async ({ page }) => {
