@@ -59,7 +59,7 @@ test('company assignment, contributor delivery, revision and approval lifecycle 
     const taskCard = contributorPage.locator('article').filter({ hasText: title }).first();
     await expect(taskCard).toBeVisible({ timeout: 15000 });
     await taskCard.getByRole('link', { name: /instructions & terms/i }).click();
-    await expect(contributorPage.getByRole('heading', { name: title })).toBeVisible();
+    await expect(contributorPage.getByRole('heading', { name: title }).first()).toBeVisible();
     await expect(contributorPage.getByText('Write a detailed evaluation summary.')).toBeVisible();
     await contributorPage.getByRole('button', { name: /accept task & open workspace/i }).click();
     await expect(contributorPage).toHaveURL(/\/contributor\/workspace\/task-/);
@@ -69,7 +69,15 @@ test('company assignment, contributor delivery, revision and approval lifecycle 
     await answer.fill('First draft answer.');
     await contributorPage.getByRole('button', { name: /save draft/i }).click();
     await expect(contributorPage.getByText(/draft saved/i)).toBeVisible();
+    const checklistTab = contributorPage.getByRole('button', { name: 'Checklist' });
+    if (await checklistTab.isVisible()) {
+      await checklistTab.click();
+    }
     await expect(contributorPage.getByText(/^draft$/i)).toBeVisible();
+    const workspaceTab = contributorPage.getByRole('button', { name: 'Workspace' });
+    if (await workspaceTab.isVisible()) {
+      await workspaceTab.click();
+    }
     await answer.fill('Updated draft answer before submission.');
     await contributorPage.getByRole('button', { name: /save draft/i }).click();
     await expect(contributorPage.getByText(/draft saved/i)).toBeVisible();
@@ -157,11 +165,12 @@ test('cross-role submission security and invalid transitions (demo mode)', async
   expect((await request.post('/api/v1/contributor/tasks/any/submit', { data: {} })).status()).toBe(401);
 
   // Create and publish an unassigned task; contributor cannot access it.
+  const securityTitle = `Unassigned security task ${Date.now()}`;
   const created = await request.post('/api/v1/companies/tasks', {
     headers: { Authorization: `Bearer ${companyToken}` },
     data: {
       projectId: 'proj-preview-code-eval',
-      title: `Unassigned security task ${Date.now()}`,
+      title: securityTitle,
       instructions: ['Private instruction'],
     },
   });
@@ -217,4 +226,18 @@ test('cross-role submission security and invalid transitions (demo mode)', async
     data: { responsePayload: { writtenOutput: 'Try overwrite.' } },
   });
   expect(overwrite.status()).toBe(409);
+
+  // Leave no pending shared submission behind that could pollute later browser tests.
+  const workspace = await request.get('/api/v1/companies/workspace', {
+    headers: { Authorization: `Bearer ${companyToken}` },
+  });
+  const review = ((await workspace.json()).qaReviews as Array<{ id: string; taskTitle: string }>).find(
+    (item) => item.taskTitle === securityTitle,
+  );
+  expect(review).toBeTruthy();
+  const approved = await request.post(`/api/v1/companies/quality/${review!.id}/decision`, {
+    headers: { Authorization: `Bearer ${companyToken}` },
+    data: { status: 'approved', reviewerNotes: 'Security fixture closed.', rubricScores: {} },
+  });
+  expect(approved.status()).toBe(200);
 });

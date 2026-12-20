@@ -144,7 +144,7 @@ export function TaskWorkspacePage() {
 
           <div className="flex items-center gap-2.5">
             {saveLabel && (
-              <span className="hidden md:inline text-xs text-[#737B91]">{saveLabel}</span>
+              <span className="inline text-xs text-[#737B91]">{saveLabel}</span>
             )}
             <Button variant="secondary" size="sm" onClick={handleSaveDraft}>
               <Save className="w-3.5 h-3.5" />
