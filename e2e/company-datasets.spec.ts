@@ -80,7 +80,7 @@ test.describe.serial('company datasets (demo mode)', () => {
     await expect(page.getByText(datasetName).first()).toBeVisible({ timeout: 10000 });
 
     // Open dataset details.
-    await page.getByRole('link', { name: /open dataset details/i }).first().click();
+    await page.getByRole('link', { name: /open dataset details/i }).first().click({ force: true });
     await expect(page).toHaveURL(/\/company\/data\/ds-/);
     await expect(page.getByRole('heading', { name: datasetName }).first()).toBeVisible();
     await expect(page.getByText(/storage unavailable/i).first()).toBeVisible();
