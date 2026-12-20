@@ -70,12 +70,16 @@ import {
 import { CompanyDashboardPage } from './pages/company/CompanyDashboardPage';
 import { CompanyOnboardingPage } from './pages/company/CompanyOnboardingPage';
 import {
-  CompanyAnalyticsPage,
   CompanyBillingPages,
-  CompanyDataPages,
   CompanyOrgPages,
   CompanyQualityPages,
 } from './pages/company/CompanyOperationsPages';
+import {
+  CompanyAnalyticsPage,
+  CompanyDataPages,
+} from './pages/company/CompanyDataAnalyticsPages';
+import { CompanyNotificationsPage } from './pages/company/CompanyNotificationsPage';
+import { CompanyPreferencesPage } from './pages/company/CompanyPreferencesPage';
 import {
   CompanyProjectDetailPage,
   CompanyProjectsListPage,
@@ -638,7 +642,15 @@ export default function App() {
                   path="/company/notifications"
                   element={
                     <CompanyRouteGuard>
-                      <CompanyOrgPages section="notifications" />
+                      <CompanyNotificationsPage />
+                    </CompanyRouteGuard>
+                  }
+                />
+                <Route
+                  path="/company/preferences"
+                  element={
+                    <CompanyRouteGuard>
+                      <CompanyPreferencesPage />
                     </CompanyRouteGuard>
                   }
                 />

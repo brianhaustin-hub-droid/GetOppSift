@@ -9,6 +9,7 @@ import {
   AdminVerificationQueueItem,
   CompanyDataset,
   CompanyInvitationRecord,
+  CompanyNotificationCategory,
   CompanyInvoice,
   CompanyNotificationItem,
   CompanyOrganization,
@@ -16,6 +17,7 @@ import {
   CompanyQAReviewItem,
   CompanyTaskBatch,
   CompanyTeamInvitation,
+  CompanyUserPreferences,
   ContributorPortfolio,
   OrganizationMember,
   PlatformAccountRole,
@@ -41,6 +43,7 @@ export interface PlatformStoreState {
   qaReviewsById: Map<string, CompanyQAReviewItem>;
   invoicesByOrgId: Map<string, CompanyInvoice[]>;
   notificationsByOrgId: Map<string, CompanyNotificationItem[]>;
+  companyUserPreferencesByUid: Map<string, CompanyUserPreferences>;
   supportTicketsByOrgId: Map<string, SupportTicket[]>;
   questionBank: AdminQuestionBankItem[];
   assessments: AdminAssessmentDefinition[];
@@ -80,6 +83,7 @@ function createEmptyStore(initialOpportunities: Opportunity[]): PlatformStoreSta
     qaReviewsById: new Map(),
     invoicesByOrgId: new Map(),
     notificationsByOrgId: new Map(),
+    companyUserPreferencesByUid: new Map(),
     supportTicketsByOrgId: new Map(),
     questionBank: [],
     assessments: [],
@@ -499,6 +503,7 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
       href: '/company/projects/new',
       read: false,
       createdAt: now,
+      eventKey: 'seed:preview-workspace-active',
     },
   ]);
 
@@ -583,6 +588,61 @@ export function getPlatformStore(initialOpportunities: Opportunity[] = []): Plat
     singletonStore = seedDevelopmentStore(createEmptyStore(initialOpportunities));
   }
   return singletonStore;
+}
+
+export function defaultCompanyUserPreferences(): CompanyUserPreferences {
+  return {
+    inAppNotifications: true,
+    emailNotifications: true,
+    notificationCategories: {
+      project: true,
+      quality: true,
+      talent: true,
+      billing: true,
+      system: true,
+    },
+    timezone: 'UTC',
+    dateFormat: 'locale',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function getCompanyUserPreferences(
+  store: PlatformStoreState,
+  uid: string,
+): CompanyUserPreferences {
+  const existing = store.companyUserPreferencesByUid.get(uid);
+  if (existing) return existing;
+  return defaultCompanyUserPreferences();
+}
+
+export function pushCompanyNotification(
+  store: PlatformStoreState,
+  orgId: string,
+  input: {
+    category: CompanyNotificationCategory;
+    title: string;
+    body: string;
+    href: string;
+    eventKey?: string;
+  },
+): CompanyNotificationItem | null {
+  const list = store.notificationsByOrgId.get(orgId) || [];
+  if (input.eventKey && list.some((item) => item.eventKey === input.eventKey)) {
+    return null;
+  }
+  const item: CompanyNotificationItem = {
+    id: `cnotif-${crypto.randomBytes(4).toString('hex')}`,
+    category: input.category,
+    title: input.title,
+    body: input.body,
+    href: input.href,
+    read: false,
+    createdAt: new Date().toISOString(),
+    ...(input.eventKey ? { eventKey: input.eventKey } : {}),
+  };
+  store.notificationsByOrgId.set(orgId, [item, ...list]);
+  return item;
 }
 
 export function recordAuditEvent(

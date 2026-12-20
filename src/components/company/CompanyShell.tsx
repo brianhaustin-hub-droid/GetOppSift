@@ -17,6 +17,7 @@ import {
   PlusCircle,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
@@ -46,6 +47,7 @@ const COMPANY_NAV = [
   { label: 'Billing', to: '/company/billing', icon: CreditCard },
   { label: 'Organization & Team', to: '/company/organization', icon: Building2 },
   { label: 'Notifications', to: '/company/notifications', icon: Bell },
+  { label: 'Preferences', to: '/company/preferences', icon: SlidersHorizontal },
 ];
 
 export function CompanyShell({

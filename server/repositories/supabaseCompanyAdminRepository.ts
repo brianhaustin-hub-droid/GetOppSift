@@ -4,6 +4,7 @@ import type { Opportunity } from '../../src/types/opportunity';
 import type { SupportTicket } from '../../src/types/contributorPlatform';
 import {
   adminClient,
+  createOrganizationNotification,
   getOrganizationBundle,
   getProjectById,
   listAdminAssessments,
@@ -210,6 +211,15 @@ export async function updateTask(orgId: string, taskId: string, uid: string, pat
   const { data, error: ue } = await admin.from('tasks').update(update).eq('id', taskId).select('*').single<Row>();
   if (ue) throw ue;
   await writeAudit({ actorId: uid, actorEmail: '', actorRole: 'company', action: 'company_task_updated', targetType: 'task', targetId: taskId, summary: `Updated task "${data.title}" for project "${project.title}" (status=${data.status})` });
+  if (patch.status !== undefined && String(patch.status) !== String(existing.status)) {
+    await createOrganizationNotification(orgId, {
+      category: 'project',
+      title: `Task ${String(data.status)}`,
+      body: `Task "${String(data.title)}" is now ${String(data.status)}.`,
+      href: '/company/tasks',
+      eventKey: `task-status:${taskId}:${String(data.status)}:${String(data.updated_at)}`,
+    });
+  }
   return mapTask(data);
 }
 
@@ -229,6 +239,13 @@ export async function assignTask(orgId: string, taskId: string, uid: string, con
     .single<Row>();
   if (ie) throw ie;
   await writeAudit({ actorId: uid, actorEmail: '', actorRole: 'company', action: 'company_task_assigned', targetType: 'task_assignment', targetId: String(data.id), summary: `Assigned published task "${existing.title}" in project "${project.title}" to ${user.display_name}` });
+  await createOrganizationNotification(orgId, {
+    category: 'project',
+    title: 'Task assigned to contributor',
+    body: `"${String(existing.title)}" was assigned to ${String(user.display_name)}.`,
+    href: '/company/tasks',
+    eventKey: `task-assigned:${String(data.id)}`,
+  });
   return { id: String(data.id), taskId, contributorId, status: String(data.status), updatedAt: iso(data.updated_at) };
 }
 
@@ -380,6 +397,13 @@ export async function acceptTeamInvitation(invitationId: string, uid: string, em
   }
   const bundle = await getOrganizationBundle(String(orgId));
   await writeAudit({ actorId: uid, actorEmail: email, actorRole: 'company', action: 'company_invitation_accepted', targetType: 'organization', targetId: String(orgId), summary: `Accepted team invitation as ${invitation.role}` });
+  await createOrganizationNotification(String(orgId), {
+    category: 'system',
+    title: 'Team member joined',
+    body: `${email} accepted the team invitation as ${String(invitation.role).replace(/_/g, ' ')}.`,
+    href: '/company/team',
+    eventKey: `team-member-joined:${invitationId}`,
+  });
   return { organizationId: String(orgId), role: String(invitation.role), organization: bundle?.organization || null };
 }
 

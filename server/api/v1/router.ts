@@ -1,11 +1,15 @@
 import crypto from 'node:crypto';
 import express, { Response } from 'express';
 import type {
+  CompanyAnalyticsSummary,
   CompanyDataset,
   CompanyInvitationRecord,
+  CompanyNotificationCategory,
+  CompanyNotificationItem,
   CompanyOrganization,
   CompanyProject,
   CompanyTeamInvitation,
+  CompanyUserPreferences,
   OrganizationMember,
   CompanyTaskBatch,
   CompanyQAReviewItem,
@@ -27,7 +31,13 @@ import {
   IS_PROD,
   requireNonProductionPreview,
 } from '../../middleware/security';
-import { getPlatformStore, recordAuditEvent } from '../../repositories/devMemoryStore';
+import {
+  defaultCompanyUserPreferences,
+  getCompanyUserPreferences,
+  getPlatformStore,
+  pushCompanyNotification,
+  recordAuditEvent,
+} from '../../repositories/devMemoryStore';
 import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
 import { buildMatchCandidateFromPortfolio } from '../../services/matchingService';
 import { buildCompanyContributorProfile } from '../../services/companyTalentService';
@@ -39,9 +49,12 @@ import {
   adminVerificationDecisionSchema,
   companyInvitationCreateSchema,
   companyOnboardingSchema,
+  companyPreferencesUpdateSchema,
   companyProjectCreateSchema,
   companyTeamInviteSchema,
   datasetCreateSchema,
+  datasetUpdateSchema,
+  isValidTimezone,
   onboardingCompletionErrors,
   projectInvitationRespondSchema,
   portfolioUpdateSchema,
@@ -52,6 +65,221 @@ import {
 import { createPart5AdminCommercialRouter } from './commercialRouter';
 import { createChunk5PersistentRouter } from './chunk5Router';
 import { createPersistentSupabaseRouter } from './persistentRouter';
+
+type CompanyStore = ReturnType<typeof getPlatformStore>;
+
+function inDateRange(isoValue: string | null | undefined, from: Date | null, to: Date | null): boolean {
+  if (!from && !to) return true;
+  if (!isoValue) return false;
+  const time = new Date(isoValue).getTime();
+  if (Number.isNaN(time)) return false;
+  if (from && time < from.getTime()) return false;
+  if (to && time > to.getTime()) return false;
+  return true;
+}
+
+function resolveAnalyticsRange(periodRaw: unknown, fromRaw: unknown, toRaw: unknown) {
+  const period = typeof periodRaw === 'string' ? periodRaw : 'current';
+  let from: Date | null = null;
+  let to: Date | null = null;
+  let label = 'Current period (last 30 days)';
+  if (typeof fromRaw === 'string' && fromRaw || typeof toRaw === 'string' && toRaw) {
+    const fromDate = typeof fromRaw === 'string' && fromRaw ? new Date(fromRaw) : null;
+    let toDate = typeof toRaw === 'string' && toRaw ? new Date(toRaw) : null;
+    if (fromDate && Number.isNaN(fromDate.getTime())) {
+      return { error: 'Invalid from date.' };
+    }
+    if (toDate && Number.isNaN(toDate.getTime())) {
+      return { error: 'Invalid to date.' };
+    }
+    if (toDate && typeof toRaw === 'string' && toRaw.length === 10) {
+      toDate.setUTCHours(23, 59, 59, 999);
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      return { error: 'The from date must not be after the to date.' };
+    }
+    from = fromDate;
+    to = toDate;
+    label = 'Custom range';
+  } else if (period === 'previous') {
+    to = new Date();
+    to.setUTCDate(to.getUTCDate() - 30);
+    from = new Date(to);
+    from.setUTCDate(from.getUTCDate() - 30);
+    label = 'Previous 30 days';
+  } else if (period === 'all') {
+    label = 'All recorded time';
+  } else {
+    to = new Date();
+    from = new Date();
+    from.setUTCDate(from.getUTCDate() - 30);
+    label = 'Current period (last 30 days)';
+  }
+  return {
+    from: from ? from.toISOString() : null,
+    to: to ? to.toISOString() : null,
+    label,
+    fromDate: from,
+    toDate: to,
+  };
+}
+
+function buildCompanyAnalytics(
+  store: CompanyStore,
+  orgId: string,
+  query: Record<string, unknown>,
+): { error?: string; status?: number; summary?: CompanyAnalyticsSummary } {
+  const range = resolveAnalyticsRange(query.period, query.from, query.to);
+  if ('error' in range && range.error) return { error: range.error, status: 400 };
+  const period = range as { from: string | null; to: string | null; label: string; fromDate: Date | null; toDate: Date | null };
+  const projectId = typeof query.projectId === 'string' ? query.projectId.trim() : '';
+  const status = typeof query.status === 'string' ? query.status.trim() : '';
+  const domain = typeof query.domain === 'string' ? query.domain.trim().toLowerCase() : '';
+
+  const orgProjects = Array.from(store.projectsById.values()).filter((p) => p.organizationId === orgId);
+  if (projectId && !orgProjects.some((p) => p.id === projectId)) {
+    return { error: 'Project not found in your organization.', status: 404 };
+  }
+  const scopedProjects = orgProjects.filter((p) => {
+    if (projectId && p.id !== projectId) return false;
+    if (status && p.status !== status) return false;
+    if (domain && !p.domains.some((d) => d.toLowerCase().includes(domain))) return false;
+    return true;
+  });
+  const scopedProjectIds = new Set(scopedProjects.map((p) => p.id));
+  const filtersShape = Boolean(projectId || status || domain);
+
+  const projectsInRange = scopedProjects.filter((p) => inDateRange(p.createdAt, period.fromDate, period.toDate));
+  const tasks = Array.from(store.tasksById.values()).filter((t) => {
+    const pid = String(t.projectId);
+    if (!scopedProjectIds.has(pid)) return false;
+    return inDateRange(String(t.createdAt || ''), period.fromDate, period.toDate);
+  });
+  const taskIds = new Set(tasks.map((t) => String(t.id)));
+  const assignments = Array.from(store.companyTaskAssignments.values()).filter((a) => {
+    if (a.organizationId !== orgId) return false;
+    if (!scopedProjectIds.has(String(a.projectId)) && !taskIds.has(String(a.taskId))) return false;
+    return inDateRange(String(a.updatedAt || a.assignedAt || ''), period.fromDate, period.toDate);
+  });
+  const submissions = Array.from(store.companyTaskSubmissions.values()).filter((s) => {
+    if (s.organizationId !== orgId) return false;
+    if (!scopedProjectIds.has(String(s.projectId)) && !taskIds.has(String(s.taskId))) return false;
+    return inDateRange(String(s.submittedAt || s.updatedAt || ''), period.fromDate, period.toDate);
+  });
+  const submissionMap = new Map<string, Record<string, unknown>>();
+  for (const s of submissions) submissionMap.set(String(s.id), s);
+
+  const reviews = Array.from(store.qaReviewsById.values()).filter((r) => {
+    if (!scopedProjectIds.has(r.projectId)) return false;
+    return inDateRange(r.submittedAt, period.fromDate, period.toDate);
+  });
+  const datasets = Array.from(store.datasetsById.values()).filter((d) => {
+    if (d.organizationId !== orgId) return false;
+    if (filtersShape) {
+      if (!d.projectId || !scopedProjectIds.has(d.projectId)) return false;
+    }
+    return inDateRange(d.createdAt, period.fromDate, period.toDate);
+  });
+
+  function reviewForSubmission(submission: Record<string, unknown>) {
+    return Array.from(store.qaReviewsById.values())
+      .filter(
+        (r) =>
+          r.submissionReference === String(submission.submissionReference) &&
+          r.contributorUid === String(submission.contributorUid),
+      )
+      .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)))[0];
+  }
+
+  let approvedDeliverables = 0;
+  const completedTaskIds = new Set<string>();
+  let submittedDeliverables = 0;
+  for (const submission of submissions) {
+    if (submission.status !== 'draft' || submission.submittedAt) submittedDeliverables += 1;
+    const review = reviewForSubmission(submission);
+    const effective = review
+      ? review.status === 'approved'
+        ? 'approved'
+        : review.status === 'revision_requested'
+          ? 'revision_required'
+          : review.status === 'rejected'
+            ? 'rejected'
+            : 'awaiting_review'
+      : String(submission.status || 'draft');
+    if (effective === 'approved') {
+      approvedDeliverables += 1;
+      completedTaskIds.add(String(submission.taskId));
+    }
+  }
+
+  const inProgressTaskIds = new Set(
+    assignments
+      .filter((a) => ['accepted', 'in_progress'].includes(String(a.status)))
+      .map((a) => String(a.taskId)),
+  );
+
+  const statusOrder = ['draft', 'submitted', 'under_review', 'active', 'paused', 'completed', 'archived'];
+  const projectsByStatus = statusOrder
+    .map((s) => ({ status: s, count: projectsInRange.filter((p) => p.status === s).length }))
+    .filter((row) => row.count > 0);
+  const reviewStatuses: Array<[string, string]> = [
+    ['approved', 'Approved'],
+    ['pending_review', 'Pending review'],
+    ['revision_requested', 'Revision requested'],
+    ['rejected', 'Rejected'],
+    ['escalated', 'Escalated'],
+  ];
+  const reviewDistribution = reviewStatuses.map(([value, label]) => ({
+    status: value,
+    label,
+    count: reviews.filter((r) => r.status === value).length,
+  }));
+
+  const metrics = {
+    projectsTotal: projectsInRange.length,
+    projectsActive: projectsInRange.filter((p) => p.status === 'active').length,
+    projectsCompleted: projectsInRange.filter((p) => p.status === 'completed').length,
+    projectsByStatus,
+    tasksCreated: tasks.length,
+    tasksInProgress: inProgressTaskIds.size,
+    tasksCompleted: completedTaskIds.size,
+    contributorAssignments: assignments.length,
+    submissionsTotal: submissions.length,
+    submittedDeliverables,
+    approvedDeliverables,
+    pendingReviews: reviews.filter((r) => r.status === 'pending_review').length,
+    revisionRequests: reviews.filter((r) => r.status === 'revision_requested').length,
+    rejectedReviews: reviews.filter((r) => r.status === 'rejected').length,
+    datasetsTotal: datasets.length,
+    datasetsArchived: datasets.filter((d) => d.status === 'archived').length,
+    billableActivity: null as null,
+  };
+  const hasData =
+    metrics.projectsTotal +
+      metrics.tasksCreated +
+      metrics.contributorAssignments +
+      metrics.submissionsTotal +
+      metrics.datasetsTotal +
+      reviews.length >
+    0;
+
+  return {
+    summary: {
+      period: { from: period.from, to: period.to, label: period.label },
+      filters: { projectId, status, domain },
+      hasData,
+      metrics,
+      reviewDistribution,
+      filterOptions: {
+        projects: orgProjects.map((p) => ({ id: p.id, title: p.title, status: p.status })),
+        statuses: statusOrder.filter((s) => orgProjects.some((p) => p.status === s)),
+        domains: Array.from(new Set(orgProjects.flatMap((p) => p.domains))).sort(),
+      },
+      financialNotice:
+        'Billable activity and revenue are not shown because no payment provider or usage ledger is configured. Approval is not payment.',
+    },
+  };
+}
 
 export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   const router = express.Router();
@@ -821,6 +1049,15 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         updatedAt: new Date().toISOString(),
       };
       store.projectsById.set(existing.id, updated);
+      if (nextStatus !== existing.status) {
+        pushCompanyNotification(store, existing.organizationId, {
+          category: 'project',
+          title: `Project status changed to ${nextStatus.replace(/_/g, ' ')}`,
+          body: `"${updated.title}" moved from ${existing.status.replace(/_/g, ' ')} to ${nextStatus.replace(/_/g, ' ')}.`,
+          href: `/company/projects/${updated.id}`,
+          eventKey: `project:${updated.id}:${nextStatus}:${updated.updatedAt}`,
+        });
+      }
       recordAuditEvent(store, {
         actorUid: req.auth!.uid,
         actorEmail: req.auth!.email,
@@ -1029,6 +1266,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         sentAt: new Date().toISOString(),
       };
       store.projectInvitations.unshift(invitation);
+      pushCompanyNotification(store, orgId, {
+        category: 'talent',
+        title: 'Contributor invitation sent',
+        body: `${invitation.contributorName} was invited to "${project.title}".`,
+        href: '/company/invitations',
+        eventKey: `invitation-created:${invitation.id}`,
+      });
       res.status(201).json({
         ok: true,
         requestId: req.requestId,
@@ -1055,6 +1299,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         return;
       }
       invitation.status = 'withdrawn';
+      pushCompanyNotification(store, orgId, {
+        category: 'talent',
+        title: 'Contributor invitation cancelled',
+        body: `The invitation for ${invitation.contributorName} on "${project.title}" was cancelled.`,
+        href: '/company/invitations',
+        eventKey: `invitation-cancelled:${invitation.id}`,
+      });
       res.json({ ok: true, requestId: req.requestId, invitation });
     },
   );
@@ -1227,6 +1478,7 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         status: 'draft',
         requiredSkills,
         instructions,
+        createdAt: new Date().toISOString(),
       };
       store.tasksById.set(id, task);
       recordAuditEvent(store, {
@@ -1269,6 +1521,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         const next = String(body.status);
         if (allowed[current]?.includes(next)) {
           task.status = next;
+          pushCompanyNotification(store, orgId, {
+            category: 'project',
+            title: `Task ${next}`,
+            body: `Task "${String(task.title)}" is now ${next}.`,
+            href: '/company/tasks',
+            eventKey: `task-status:${String(task.id)}:${next}:${Date.now()}`,
+          });
         } else {
           res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: `Invalid task transition ${current} -> ${next}.` } });
           return;
@@ -1319,6 +1578,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         updatedAt: now,
       };
       store.companyTaskAssignments.set(assignmentKey, assignment);
+      pushCompanyNotification(store, orgId, {
+        category: 'project',
+        title: 'Task assigned to contributor',
+        body: `"${String(task.title)}" was assigned to ${portfolio.fullName}.`,
+        href: '/company/tasks',
+        eventKey: `task-assigned:${assignment.id}`,
+      });
       res.status(201).json({ ok: true, requestId: req.requestId, assignment: { id: assignment.id, taskId: task.id, contributorId, status: assignment.status } });
     },
   );
@@ -1592,6 +1858,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         isPreviewRecord: true,
       };
       store.qaReviewsById.set(reviewId, review as CompanyQAReviewItem);
+      pushCompanyNotification(store, String(assignment.organizationId), {
+        category: 'quality',
+        title: 'New deliverable submitted',
+        body: `${String(contributorAccount?.displayName || 'A contributor')} submitted "${String(task.title)}" for review.`,
+        href: '/company/quality',
+        eventKey: `submission:${String(submission.id)}:v${version}`,
+      });
 
       res.status(201).json({ ok: true, requestId: req.requestId, submission, reviewId });
     },
@@ -1696,6 +1969,15 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       invitation.status = parsed.data.action === 'accept' ? 'accepted' : 'declined';
       // Accepting an invitation never grants task access. Task assignment stays a separate company operation.
       const project = store.projectsById.get(invitation.projectId);
+      if (project) {
+        pushCompanyNotification(store, project.organizationId, {
+          category: 'talent',
+          title: invitation.status === 'accepted' ? 'Invitation accepted' : 'Invitation declined',
+          body: `${invitation.contributorName} ${invitation.status} the invitation to "${project.title}".`,
+          href: '/company/invitations',
+          eventKey: `invitation-response:${invitation.id}:${invitation.status}`,
+        });
+      }
       res.json({
         ok: true,
         requestId: req.requestId,
@@ -1871,6 +2153,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         createdAt: new Date().toISOString(),
       };
       store.teamInvitesByOrgId.set(orgId, [invite, ...existingInvites]);
+      pushCompanyNotification(store, orgId, {
+        category: 'system',
+        title: 'Team invitation sent',
+        body: `A team invitation was sent to ${invite.email} as ${invite.role.replace(/_/g, ' ')}.`,
+        href: '/company/team',
+        eventKey: `team-invitation:${invite.id}`,
+      });
       res.status(201).json({ ok: true, requestId: req.requestId, invitation: invite });
     },
   );
@@ -1922,8 +2211,9 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       }
       invite.status = 'accepted';
       const members = store.membersByOrgId.get(foundOrgId) || [];
+      let joinedMemberId: string | null = null;
       if (!members.some((m) => m.uid === req.auth!.uid)) {
-        members.push({
+        const joinedMember: OrganizationMember = {
           id: `mem-${crypto.randomBytes(4).toString('hex')}`,
           uid: req.auth!.uid,
           fullName: req.auth!.displayName,
@@ -1931,9 +2221,18 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
           role: invite.role as OrganizationMember['role'],
           status: 'active',
           joinedAt: new Date().toISOString(),
-        });
+        };
+        members.push(joinedMember);
+        joinedMemberId = joinedMember.id;
         store.membersByOrgId.set(foundOrgId, members);
       }
+      pushCompanyNotification(store, foundOrgId, {
+        category: 'system',
+        title: 'Team member joined',
+        body: `${req.auth!.displayName} accepted the team invitation as ${invite.role.replace(/_/g, ' ')}.`,
+        href: '/company/team',
+        eventKey: `team-member-joined:${joinedMemberId || invite.id}`,
+      });
       res.json({ ok: true, requestId: req.requestId, organizationId: foundOrgId, role: invite.role, organization: store.organizationsById.get(foundOrgId) || null });
     },
   );
@@ -2017,6 +2316,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         reviewerUid: req.auth!.uid,
       };
       store.qaReviewsById.set(review.id, updated);
+      pushCompanyNotification(store, project.organizationId, {
+        category: 'quality',
+        title: `Submission marked ${parsed.data.status.replace(/_/g, ' ')}`,
+        body: `Submission ${review.submissionReference} for "${review.taskTitle}" was marked ${parsed.data.status.replace(/_/g, ' ')}.`,
+        href: '/company/quality',
+        eventKey: `review-decision:${review.id}:${parsed.data.status}`,
+      });
 
       recordAuditEvent(store, {
         actorUid: req.auth!.uid,
@@ -2039,10 +2345,85 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
     (req: AuthenticatedRequest, res) => {
       const orgId = req.auth!.organizationId!;
-      const datasets = Array.from(store.datasetsById.values()).filter(
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      const projectId = typeof req.query.projectId === 'string' ? req.query.projectId.trim() : '';
+      const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const sort = typeof req.query.sort === 'string' ? req.query.sort : 'created_desc';
+      const page = Math.max(1, Number(req.query.page || 1) || 1);
+      const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize || 10) || 10));
+      const orgProjects = Array.from(store.projectsById.values()).filter(
+        (p) => p.organizationId === orgId,
+      );
+      const all = Array.from(store.datasetsById.values()).filter(
         (d) => d.organizationId === orgId,
       );
-      res.json({ ok: true, requestId: req.requestId, datasets });
+      const filtered = all.filter((d) => {
+        if (q) {
+          const hay = [d.name, d.schemaSummary, d.piiRedactionPolicy, d.projectTitle, ...d.dataTypes]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (projectId && d.projectId !== projectId) return false;
+        if (status && d.status !== status) return false;
+        return true;
+      });
+      const sorted = [...filtered].sort((a, b) => {
+        if (sort === 'created_asc') return a.createdAt.localeCompare(b.createdAt);
+        if (sort === 'name_asc') return a.name.localeCompare(b.name);
+        if (sort === 'name_desc') return b.name.localeCompare(a.name);
+        if (sort === 'items_desc') return b.itemCount - a.itemCount;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+      const total = sorted.length;
+      const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+      const start = (page - 1) * pageSize;
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        datasets: sorted.slice(start, start + pageSize),
+        total,
+        page,
+        pageSize,
+        totalPages,
+        filterOptions: {
+          projects: orgProjects.map((p) => ({ id: p.id, title: p.title })),
+          statuses: ['registered_metadata', 'schema_validated', 'archived'],
+        },
+        storage: {
+          configured: false,
+          fileUploadsAvailable: false,
+          structuredContentAvailable: false,
+          notice:
+            'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
+        },
+      });
+    },
+  );
+
+  router.get(
+    '/companies/datasets/:datasetId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const dataset = store.datasetsById.get(req.params.datasetId);
+      if (!dataset || dataset.organizationId !== orgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Dataset not found in your organization.' } });
+        return;
+      }
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        dataset,
+        storage: {
+          configured: false,
+          fileUploadsAvailable: false,
+          structuredContentAvailable: false,
+          notice:
+            'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
+        },
+      });
     },
   );
 
@@ -2060,12 +2441,17 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const project = parsed.data.projectId
         ? store.projectsById.get(parsed.data.projectId)
         : null;
+      if (parsed.data.projectId && !project) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Project not found in your organization.' } });
+        return;
+      }
       if (project && project.organizationId !== orgId) {
         res.status(403).json({ ok: false, error: { code: 'forbidden_tenant', message: 'Invalid project association.' } });
         return;
       }
 
       const id = `ds-${crypto.randomBytes(4).toString('hex')}`;
+      const now = new Date().toISOString();
       const dataset: CompanyDataset = {
         id,
         organizationId: orgId,
@@ -2079,11 +2465,115 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         retentionDays: parsed.data.retentionDays,
         piiRedactionPolicy: parsed.data.piiRedactionPolicy,
         status: 'registered_metadata',
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
         isPreviewRecord: req.auth!.isPreviewAccount,
       };
       store.datasetsById.set(id, dataset);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_dataset_created',
+        targetType: 'company_dataset',
+        targetId: id,
+        summary: `Registered dataset metadata "${dataset.name}"`,
+        requestId: req.requestId,
+      });
       res.status(201).json({ ok: true, requestId: req.requestId, dataset });
+    },
+  );
+
+  router.patch(
+    '/companies/datasets/:datasetId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const parsed = datasetUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendValidationError(req, res, parsed.error.flatten());
+        return;
+      }
+      const orgId = req.auth!.organizationId!;
+      const existing = store.datasetsById.get(req.params.datasetId);
+      if (!existing || existing.organizationId !== orgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Dataset not found in your organization.' } });
+        return;
+      }
+      if (existing.status === 'archived') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Archived datasets are read-only.' } });
+        return;
+      }
+      const patch = parsed.data;
+      if (patch.status === 'schema_validated' && existing.status !== 'registered_metadata') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: `Dataset cannot move from ${existing.status} to schema_validated.` } });
+        return;
+      }
+      let project: CompanyProject | null = null;
+      if (patch.projectId) {
+        project = store.projectsById.get(patch.projectId) || null;
+        if (!project) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Project not found in your organization.' } });
+          return;
+        }
+        if (project.organizationId !== orgId) {
+          res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_tenant', message: 'Invalid project association.' } });
+          return;
+        }
+      } else if (patch.projectId === null) {
+        project = null;
+      } else if (existing.projectId) {
+        project = store.projectsById.get(existing.projectId) || null;
+      }
+      const updated: CompanyDataset = {
+        ...existing,
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.projectId !== undefined
+          ? {
+              projectId: patch.projectId,
+              projectTitle: project?.title || 'Unassigned Dataset Inventory',
+            }
+          : {}),
+        ...(patch.dataTypes !== undefined ? { dataTypes: patch.dataTypes } : {}),
+        ...(patch.schemaSummary !== undefined ? { schemaSummary: patch.schemaSummary } : {}),
+        ...(patch.itemCount !== undefined ? { itemCount: patch.itemCount } : {}),
+        ...(patch.retentionDays !== undefined ? { retentionDays: patch.retentionDays } : {}),
+        ...(patch.piiRedactionPolicy !== undefined
+          ? { piiRedactionPolicy: patch.piiRedactionPolicy }
+          : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      store.datasetsById.set(updated.id, updated);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_dataset_updated',
+        targetType: 'company_dataset',
+        targetId: updated.id,
+        summary: `Updated dataset "${updated.name}"`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, dataset: updated });
+    },
+  );
+
+  router.get(
+    '/companies/analytics',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const result = buildCompanyAnalytics(store, req.auth!.organizationId!, req.query as Record<string, unknown>);
+      if (!result.summary) {
+        res.status(result.status || 400).json({
+          ok: false,
+          requestId: req.requestId,
+          error: { code: result.status === 404 ? 'not_found' : 'validation_error', message: result.error || 'Invalid analytics filters.' },
+        });
+        return;
+      }
+      res.json({ ok: true, requestId: req.requestId, summary: result.summary });
     },
   );
 
@@ -2154,6 +2644,45 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     },
   );
 
+  function companyNotificationsView(orgId: string, uid: string, query: Record<string, unknown>) {
+    const prefs = getCompanyUserPreferences(store, uid);
+    const all = store.notificationsByOrgId.get(orgId) || [];
+    const prefsVisible = prefs.inAppNotifications
+      ? all.filter((n) => prefs.notificationCategories[n.category] !== false)
+      : [];
+    const category = typeof query.category === 'string' ? query.category : '';
+    const unreadOnly = query.filter === 'unread' || query.unread === 'true';
+    const filtered = prefsVisible.filter((n) => {
+      if (category && n.category !== category) return false;
+      if (unreadOnly && n.read) return false;
+      return true;
+    });
+    const page = Math.max(1, Number(query.page || 1) || 1);
+    const pageSize = Math.min(50, Math.max(1, Number(query.pageSize || 10) || 10));
+    const total = filtered.length;
+    const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+    const start = (page - 1) * pageSize;
+    return {
+      notifications: filtered.slice(start, start + pageSize),
+      total,
+      page,
+      pageSize,
+      totalPages,
+      unreadCount: prefsVisible.filter((n) => !n.read).length,
+      suppressedByPreference: !prefs.inAppNotifications,
+      delivery: {
+        inApp: true,
+        emailConfigured: false,
+        notice:
+          'In-app notifications are stored in OppSift. External email delivery is not configured, so no email is sent.',
+      },
+      preferences: {
+        inAppNotifications: prefs.inAppNotifications,
+        notificationCategories: prefs.notificationCategories,
+      },
+    };
+  }
+
   router.get(
     '/companies/notifications',
     requireAuth,
@@ -2163,8 +2692,139 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       res.json({
         ok: true,
         requestId: req.requestId,
-        notifications: store.notificationsByOrgId.get(orgId) || [],
+        ...companyNotificationsView(orgId, req.auth!.uid, req.query as Record<string, unknown>),
       });
+    },
+  );
+
+  router.post(
+    '/companies/notifications/read-all',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const list = store.notificationsByOrgId.get(orgId) || [];
+      let updated = 0;
+      for (const item of list) {
+        if (!item.read) {
+          item.read = true;
+          updated += 1;
+        }
+      }
+      store.notificationsByOrgId.set(orgId, list);
+      res.json({ ok: true, requestId: req.requestId, updated, unreadCount: 0 });
+    },
+  );
+
+  router.post(
+    '/companies/notifications/:notificationId/read',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const list = store.notificationsByOrgId.get(orgId) || [];
+      const item = list.find((n) => n.id === req.params.notificationId);
+      if (!item) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Notification not found in your organization.' } });
+        return;
+      }
+      item.read = true;
+      store.notificationsByOrgId.set(orgId, list);
+      const view = companyNotificationsView(orgId, req.auth!.uid, {});
+      res.json({ ok: true, requestId: req.requestId, notification: item, unreadCount: view.unreadCount });
+    },
+  );
+
+  router.get(
+    '/companies/preferences',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      if (typeof req.query.userId === 'string' && req.query.userId && req.query.userId !== req.auth!.uid) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_preference_owner', message: 'You can only view your own preferences.' } });
+        return;
+      }
+      const org = store.organizationsById.get(orgId) || null;
+      const role = req.auth!.teamRole || 'viewer';
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        preferences: getCompanyUserPreferences(store, req.auth!.uid),
+        organization: org
+          ? {
+              id: org.id,
+              name: org.name,
+              timezone: org.timezone,
+              billingCurrency: org.billingCurrency,
+              role,
+            }
+          : null,
+        capabilities: {
+          canEditOrganizationSettings: role === 'owner' || role === 'admin',
+          canEditPlatformSettings: false,
+        },
+        delivery: {
+          inApp: true,
+          emailConfigured: false,
+          notice: 'Email preferences are stored, but external email delivery is not configured.',
+        },
+      });
+    },
+  );
+
+  router.put(
+    '/companies/preferences',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (typeof body.userId === 'string' && body.userId !== req.auth!.uid) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_preference_owner', message: 'You can only update your own preferences.' } });
+        return;
+      }
+      if (typeof req.query.userId === 'string' && req.query.userId && req.query.userId !== req.auth!.uid) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_preference_owner', message: 'You can only update your own preferences.' } });
+        return;
+      }
+      const parsed = companyPreferencesUpdateSchema.safeParse(body);
+      if (!parsed.success) {
+        sendValidationError(req, res, parsed.error.flatten());
+        return;
+      }
+      if (parsed.data.timezone !== undefined && !isValidTimezone(parsed.data.timezone)) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Timezone must be a valid IANA timezone name.' } });
+        return;
+      }
+      const current = getCompanyUserPreferences(store, req.auth!.uid);
+      const next: CompanyUserPreferences = {
+        ...current,
+        ...(parsed.data.inAppNotifications !== undefined
+          ? { inAppNotifications: parsed.data.inAppNotifications }
+          : {}),
+        ...(parsed.data.emailNotifications !== undefined
+          ? { emailNotifications: parsed.data.emailNotifications }
+          : {}),
+        notificationCategories: {
+          ...current.notificationCategories,
+          ...(parsed.data.notificationCategories || {}),
+        },
+        ...(parsed.data.timezone !== undefined ? { timezone: parsed.data.timezone } : {}),
+        ...(parsed.data.dateFormat !== undefined ? { dateFormat: parsed.data.dateFormat } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      store.companyUserPreferencesByUid.set(req.auth!.uid, next);
+      recordAuditEvent(store, {
+        actorUid: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'company_preferences_updated',
+        targetType: 'company_user_preferences',
+        targetId: req.auth!.uid,
+        summary: 'Updated personal company workspace preferences',
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, preferences: next });
     },
   );
 
@@ -2547,12 +3207,20 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         return;
       }
       const responses = Array.isArray(ticket.responses) ? [...ticket.responses] : [];
-      responses.push({ id: crypto.randomUUID(), author: `OppSift Support (${req.auth!.displayName})`, body, createdAt: new Date().toISOString() });
+      const responseId = crypto.randomUUID();
+      responses.push({ id: responseId, author: `OppSift Support (${req.auth!.displayName})`, body, createdAt: new Date().toISOString() });
       ticket.responses = responses;
       ticket.status = ticket.status === 'resolved' ? 'resolved' : 'in_review';
       ticket.updatedAt = new Date().toISOString();
       const list = store.supportTicketsByOrgId.get(foundOrgId) || [];
       store.supportTicketsByOrgId.set(foundOrgId, list);
+      pushCompanyNotification(store, ticket.organizationId || foundOrgId, {
+        category: 'system',
+        title: 'Support reply received',
+        body: `OppSift Support replied to ticket ${ticket.referenceNumber}: ${body.slice(0, 160)}`,
+        href: '/company/support',
+        eventKey: `support-reply:${ticket.id}:${responseId}`,
+      });
       res.status(201).json({ ok: true, requestId: req.requestId, ticket });
     },
   );

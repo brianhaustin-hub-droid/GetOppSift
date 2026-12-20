@@ -416,6 +416,7 @@ export interface CompanyDataset {
   piiRedactionPolicy: string;
   status: 'registered_metadata' | 'schema_validated' | 'archived';
   createdAt: string;
+  updatedAt?: string;
   isPreviewRecord?: boolean;
 }
 
@@ -461,14 +462,64 @@ export interface CompanyInvoice {
   isPreviewRecord?: boolean;
 }
 
+export type CompanyNotificationCategory = 'project' | 'quality' | 'talent' | 'billing' | 'system';
+
 export interface CompanyNotificationItem {
   id: string;
-  category: 'project' | 'quality' | 'talent' | 'billing' | 'system';
+  category: CompanyNotificationCategory;
   title: string;
   body: string;
   href: string;
   read: boolean;
   createdAt: string;
+  eventKey?: string;
+}
+
+export interface CompanyUserPreferences {
+  inAppNotifications: boolean;
+  emailNotifications: boolean;
+  notificationCategories: Record<CompanyNotificationCategory, boolean>;
+  timezone: string;
+  dateFormat: 'locale' | 'iso';
+  updatedAt: string;
+}
+
+export interface CompanyAnalyticsMetrics {
+  projectsTotal: number;
+  projectsActive: number;
+  projectsCompleted: number;
+  projectsByStatus: Array<{ status: string; count: number }>;
+  tasksCreated: number;
+  tasksInProgress: number;
+  tasksCompleted: number;
+  contributorAssignments: number;
+  submissionsTotal: number;
+  submittedDeliverables: number;
+  approvedDeliverables: number;
+  pendingReviews: number;
+  revisionRequests: number;
+  rejectedReviews: number;
+  datasetsTotal: number;
+  datasetsArchived: number;
+  billableActivity: null;
+}
+
+export interface CompanyAnalyticsSummary {
+  period: { from: string | null; to: string | null; label: string };
+  filters: {
+    projectId: string;
+    status: string;
+    domain: string;
+  };
+  hasData: boolean;
+  metrics: CompanyAnalyticsMetrics;
+  reviewDistribution: Array<{ status: string; label: string; count: number }>;
+  filterOptions: {
+    projects: Array<{ id: string; title: string; status: string }>;
+    statuses: string[];
+    domains: string[];
+  };
+  financialNotice: string;
 }
 
 export interface AdminAuditEvent {

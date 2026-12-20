@@ -10,9 +10,12 @@ import {
   adminVerificationDecisionSchema,
   companyInvitationCreateSchema,
   companyOnboardingSchema,
+  companyPreferencesUpdateSchema,
   companyProjectCreateSchema,
   companyTeamInviteSchema,
   datasetCreateSchema,
+  datasetUpdateSchema,
+  isValidTimezone,
   onboardingCompletionErrors,
   projectInvitationRespondSchema,
   qaReviewDecisionSchema,
@@ -37,9 +40,12 @@ import {
   decideQaReview,
   decideVerification,
   getAdminFinance,
+  getCompanyAnalytics,
   getCompanyBilling,
   getCompanyContributorPortfolio,
+  getCompanyUserPreferences,
   getCompanyWorkspace,
+  getDataset,
   getContributorProject,
   getContributorTask,
   getIdentityVerification,
@@ -73,6 +79,9 @@ import {
   listOrganizationMembers,
   listOrganizationNotifications,
   listOrganizationProjects,
+  markOrganizationNotificationRead,
+  queryDatasets,
+  queryOrganizationNotifications,
   listPayouts,
   listProjectInvitations,
   listPublishedAssessments,
@@ -98,7 +107,9 @@ import {
   toggleSavedOpportunity,
   toggleShortlist,
   updateCompanyProject,
+  updateCompanyUserPreferences,
   updateContributorProfile,
+  updateDataset,
   updateOrganization,
   updatePlatformSettings,
   updatePortfolio,
@@ -1021,7 +1032,44 @@ export function createPersistentSupabaseRouter() {
     requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
     async (req: AuthenticatedRequest, res) => {
       try {
-        res.json({ ok: true, requestId: req.requestId, datasets: await listDatasets(req.auth!.organizationId!) });
+        const result = await queryDatasets(req.auth!.organizationId!, {
+          q: typeof req.query.q === 'string' ? req.query.q : '',
+          projectId: typeof req.query.projectId === 'string' ? req.query.projectId : '',
+          status: typeof req.query.status === 'string' ? req.query.status : '',
+          sort: typeof req.query.sort === 'string' ? req.query.sort : 'created_desc',
+          page: Number(req.query.page || 1) || 1,
+          pageSize: Number(req.query.pageSize || 10) || 10,
+        });
+        res.json({ ok: true, requestId: req.requestId, ...result });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/datasets/:datasetId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const dataset = await getDataset(req.auth!.organizationId!, req.params.datasetId);
+        if (!dataset) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Dataset not found in your organization.' } });
+          return;
+        }
+        res.json({
+          ok: true,
+          requestId: req.requestId,
+          dataset,
+          storage: {
+            configured: false,
+            fileUploadsAvailable: false,
+            structuredContentAvailable: false,
+            notice:
+              'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
+          },
+        });
       } catch (error) {
         sendError(req, res, error);
       }
@@ -1037,7 +1085,64 @@ export function createPersistentSupabaseRouter() {
       if (!parsed.success) return validation(req, res, parsed.error.flatten());
       try {
         const dataset = await createDataset(req.auth!.organizationId!, parsed.data);
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'company_dataset_created',
+          targetType: 'company_dataset',
+          targetId: dataset.id,
+          summary: `Registered dataset metadata "${dataset.name}"`,
+          requestId: req.requestId,
+        });
         res.status(201).json({ ok: true, requestId: req.requestId, dataset });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.patch(
+    '/companies/datasets/:datasetId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = datasetUpdateSchema.safeParse(req.body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      try {
+        const dataset = await updateDataset(req.auth!.organizationId!, req.params.datasetId, parsed.data);
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'company_dataset_updated',
+          targetType: 'company_dataset',
+          targetId: dataset.id,
+          summary: `Updated dataset "${dataset.name}"`,
+          requestId: req.requestId,
+        });
+        res.json({ ok: true, requestId: req.requestId, dataset });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/analytics',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const summary = await getCompanyAnalytics(req.auth!.organizationId!, {
+          period: typeof req.query.period === 'string' ? req.query.period : 'current',
+          from: typeof req.query.from === 'string' ? req.query.from : '',
+          to: typeof req.query.to === 'string' ? req.query.to : '',
+          projectId: typeof req.query.projectId === 'string' ? req.query.projectId : '',
+          status: typeof req.query.status === 'string' ? req.query.status : '',
+          domain: typeof req.query.domain === 'string' ? req.query.domain : '',
+        });
+        res.json({ ok: true, requestId: req.requestId, summary });
       } catch (error) {
         sendError(req, res, error);
       }
@@ -1063,7 +1168,131 @@ export function createPersistentSupabaseRouter() {
     requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
     async (req: AuthenticatedRequest, res) => {
       try {
-        res.json({ ok: true, requestId: req.requestId, notifications: await listOrganizationNotifications(req.auth!.organizationId!) });
+        const result = await queryOrganizationNotifications(req.auth!.organizationId!, req.auth!.uid, {
+          filter: typeof req.query.filter === 'string' ? req.query.filter : '',
+          category: typeof req.query.category === 'string' ? req.query.category : '',
+          page: Number(req.query.page || 1) || 1,
+          pageSize: Number(req.query.pageSize || 10) || 10,
+        });
+        res.json({ ok: true, requestId: req.requestId, ...result });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/notifications/read-all',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await markOrganizationNotificationRead(req.auth!.organizationId!, req.auth!.uid);
+        res.json({ ok: true, requestId: req.requestId, ...result });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/notifications/:notificationId/read',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await markOrganizationNotificationRead(
+          req.auth!.organizationId!,
+          req.auth!.uid,
+          req.params.notificationId,
+        );
+        res.json({ ok: true, requestId: req.requestId, ...result });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/preferences',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      if (typeof req.query.userId === 'string' && req.query.userId && req.query.userId !== req.auth!.uid) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_preference_owner', message: 'You can only view your own preferences.' } });
+        return;
+      }
+      try {
+        const orgId = req.auth!.organizationId!;
+        const preferences = await getCompanyUserPreferences(req.auth!.uid, orgId);
+        const bundle = await getOrganizationBundle(orgId);
+        const role = req.auth!.teamRole || 'viewer';
+        res.json({
+          ok: true,
+          requestId: req.requestId,
+          preferences,
+          organization: bundle?.organization
+            ? {
+                id: bundle.organization.id,
+                name: bundle.organization.name,
+                timezone: bundle.organization.timezone,
+                billingCurrency: bundle.organization.billingCurrency,
+                role,
+              }
+            : null,
+          capabilities: {
+            canEditOrganizationSettings: role === 'owner' || role === 'admin',
+            canEditPlatformSettings: false,
+          },
+          delivery: {
+            inApp: true,
+            emailConfigured: false,
+            notice: 'Email preferences are stored, but external email delivery is not configured.',
+          },
+        });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.put(
+    '/companies/preferences',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'billing_manager', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (typeof body.userId === 'string' && body.userId !== req.auth!.uid) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_preference_owner', message: 'You can only update your own preferences.' } });
+        return;
+      }
+      if (typeof req.query.userId === 'string' && req.query.userId && req.query.userId !== req.auth!.uid) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden_preference_owner', message: 'You can only update your own preferences.' } });
+        return;
+      }
+      const parsed = companyPreferencesUpdateSchema.safeParse(body);
+      if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      if (parsed.data.timezone !== undefined && !isValidTimezone(parsed.data.timezone)) {
+        res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Timezone must be a valid IANA timezone name.' } });
+        return;
+      }
+      try {
+        const preferences = await updateCompanyUserPreferences(
+          req.auth!.uid,
+          req.auth!.organizationId!,
+          parsed.data as never,
+        );
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'company_preferences_updated',
+          targetType: 'company_user_preferences',
+          targetId: req.auth!.uid,
+          summary: 'Updated personal company workspace preferences',
+          requestId: req.requestId,
+        });
+        res.json({ ok: true, requestId: req.requestId, preferences });
       } catch (error) {
         sendError(req, res, error);
       }

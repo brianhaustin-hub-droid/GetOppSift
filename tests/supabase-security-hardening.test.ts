@@ -233,6 +233,7 @@ describe('OppSift Part 6.2 — Supabase security hardening', () => {
       '202612190008_chunk6_contact_and_admin_review.sql',
       '202612190009_chunk6_2_contact_rate_limit.sql',
       '202612190010_chunk6_2_1_contact_review_atomic.sql',
+      '202612200011_company_workflows.sql',
     ]);
   });
 

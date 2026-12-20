@@ -245,12 +245,66 @@ export const qaReviewDecisionSchema = z.object({
 export const datasetCreateSchema = z.object({
   name: z.string().trim().min(2).max(140),
   projectId: z.string().trim().max(80).nullable(),
-  dataTypes: z.array(z.string().trim().max(60)).min(1).max(10),
+  dataTypes: z.array(z.string().trim().min(1).max(60)).min(1).max(10),
   schemaSummary: z.string().trim().min(5).max(800),
   itemCount: z.number().int().min(0).max(10000000),
   retentionDays: z.number().int().min(1).max(3650),
   piiRedactionPolicy: z.string().trim().min(3).max(300),
 });
+
+export const datasetUpdateSchema = z
+  .object({
+    name: z.string().trim().min(2).max(140).optional(),
+    projectId: z.string().trim().max(80).nullable().optional(),
+    dataTypes: z.array(z.string().trim().min(1).max(60)).min(1).max(10).optional(),
+    schemaSummary: z.string().trim().min(5).max(800).optional(),
+    itemCount: z.number().int().min(0).max(10000000).optional(),
+    retentionDays: z.number().int().min(1).max(3650).optional(),
+    piiRedactionPolicy: z.string().trim().min(3).max(300).optional(),
+    status: z.enum(['schema_validated', 'archived']).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'At least one dataset field is required.',
+  });
+
+export const companyNotificationCategorySchema = z.enum([
+  'project',
+  'quality',
+  'talent',
+  'billing',
+  'system',
+]);
+
+export const companyPreferencesUpdateSchema = z
+  .object({
+    inAppNotifications: z.boolean().optional(),
+    emailNotifications: z.boolean().optional(),
+    notificationCategories: z
+      .object({
+        project: z.boolean().optional(),
+        quality: z.boolean().optional(),
+        talent: z.boolean().optional(),
+        billing: z.boolean().optional(),
+        system: z.boolean().optional(),
+      })
+      .optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    dateFormat: z.enum(['locale', 'iso']).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'At least one preference field is required.',
+  });
+
+export function isValidTimezone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const adminCsvImportSchema = z.object({
   csvText: z.string().trim().min(10).max(500000),

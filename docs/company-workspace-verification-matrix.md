@@ -30,14 +30,18 @@ Demo mode uses the in-memory development preview server. Preview state resets wh
 | Contributor task visibility | `/contributor/tasks` | `/api/v1/contributor/tasks` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only. |
 | Submissions | `/contributor/submissions` | `/api/v1/contributor/tasks/:id/submit` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; no file uploads. |
 | Reviews | `/company/quality` | `/api/v1/companies/quality/:id/decision` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; company approval is not final platform QA. |
-| Datasets | `/company/datasets` | `/api/v1/companies/datasets` | Functional but not browser-tested | none | No browser test. |
-| Analytics | `/company/analytics` | `/api/v1/companies/analytics` | Functional but not browser-tested | none | No browser test. |
+| Datasets | `/company/data` | `GET/POST /api/v1/companies/datasets`, `GET/PATCH /api/v1/companies/datasets/:id` | Complete and demo-tested | `e2e/company-datasets.spec.ts` | Demo mode only. Metadata-only dataset records; project association, search, filters, sort, pagination, detail, edit, schema validation, archival and storage-unavailable state. No file uploads because cloud storage is not configured. |
+| Dataset file storage | `/company/data/:datasetId` | `/api/v1/companies/datasets/:id` | Blocked by infrastructure | `e2e/company-datasets.spec.ts` | Cloud file storage is not configured; UI shows a storage-unavailable state and no fake upload/download URLs. |
+| Analytics | `/company/analytics` | `GET /api/v1/companies/analytics` | Complete and demo-tested | `e2e/company-analytics.spec.ts` | Demo mode only. Server-side aggregation from projects, tasks, assignments, submissions, reviews and datasets. No revenue, usage, savings or forecast metrics. |
+| Analytics filters | `/company/analytics` | `GET /api/v1/companies/analytics` | Complete and demo-tested | `e2e/company-analytics.spec.ts` | Period, custom date range, project, project status and domain filters change the server query. Empty, loading and retry states implemented.
 | Billing | `/company/billing` | `/api/v1/companies/billing` | Complete and demo-tested | `e2e/company-billing.spec.ts` | Payment provider unconfigured. |
 | Support | `/company/support` | `/api/v1/companies/support` | Complete and demo-tested | `e2e/company-support.spec.ts`, `e2e/company-admin-support.spec.ts` | Demo data only. |
 | Organization settings | `/company/settings` | `/api/v1/companies/settings` | Complete and demo-tested | `e2e/company-org-settings.spec.ts` | Demo data only. |
 | Team management | `/company/team` | `/api/v1/companies/team` | Complete and demo-tested | `e2e/company-org-settings.spec.ts` | Demo data only. |
-| Notifications | `/company/notifications` | `/api/v1/companies/notifications` | Functional but not browser-tested | none | No browser test. |
-| Preferences | n/a | n/a | Not implemented | none | No company preferences feature. |
+| Notifications | `/company/notifications` | `GET /api/v1/companies/notifications`, `POST /api/v1/companies/notifications/:id/read`, `POST /api/v1/companies/notifications/read-all` | Complete and demo-tested | `e2e/company-notifications.spec.ts` | Demo mode only. In-app notifications for support replies, team invitations, contributor invitations and invitation responses. Read/unread persistence, unread filter, pagination and mark-all-read. External email delivery is not configured. |
+| Notification preferences integration | `/company/notifications` | `/api/v1/companies/preferences` | Complete and demo-tested | `e2e/company-preferences.spec.ts` | In-app notification listing is suppressed when the user preference disables in-app notifications. |
+| Preferences | `/company/preferences` | `GET/PUT /api/v1/companies/preferences` | Complete and demo-tested | `e2e/company-preferences.spec.ts` | Demo mode only. Personal notification, timezone and date format preferences. Organization-wide settings remain read-only for non-administrators. Email delivery is not configured. |
+| User vs organization preferences | `/company/preferences` | `GET/PUT /api/v1/companies/preferences`, `PATCH /api/v1/companies/settings` | Complete and demo-tested | `e2e/company-preferences.spec.ts` | Personal preference privacy enforced by server; organization settings require owner/admin.
 
 ## Remaining external configuration
 

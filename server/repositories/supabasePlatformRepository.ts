@@ -30,11 +30,14 @@ import type {
   AdminPlatformSettings,
   AdminQuestionBankItem,
   AdminVerificationQueueItem,
+  CompanyAnalyticsSummary,
   CompanyDataset,
   CompanyInvitationRecord,
   CompanyInvoice,
+  CompanyNotificationCategory,
   CompanyNotificationItem,
   CompanyOrganization,
+  CompanyUserPreferences,
   CompanyProject,
   CompanyQAReviewItem,
   CompanyTaskBatch,
@@ -119,6 +122,60 @@ export async function writeAudit(input: {
   } catch (err) {
     if (input.throwOnError) throw err;
     // Audit failure must not expose credentials or crash a completed operation.
+  }
+}
+
+export async function createOrganizationNotification(
+  orgId: string,
+  input: {
+    category: CompanyNotificationCategory;
+    title: string;
+    body: string;
+    href: string;
+    eventKey?: string;
+  },
+): Promise<CompanyNotificationItem | null> {
+  try {
+    const admin = adminClient();
+    if (input.eventKey) {
+      const { data: existing } = await admin
+        .from('notifications')
+        .select('id')
+        .eq('recipient_organization_id', orgId)
+        .eq('event_key', input.eventKey)
+        .maybeSingle<Row>();
+      if (existing) return null;
+    }
+    const { data, error } = await admin
+      .from('notifications')
+      .insert({
+        recipient_organization_id: orgId,
+        category: input.category,
+        title: input.title,
+        summary: input.body,
+        detail: input.body,
+        action_href: input.href,
+        event_key: input.eventKey || null,
+      })
+      .select('*')
+      .single<Row>();
+    if (error) {
+      if ((error as { code?: string }).code === '23505') return null;
+      throw error;
+    }
+    return {
+      id: String(data.id),
+      category: input.category,
+      title: String(data.title),
+      body: String(data.summary || data.detail || ''),
+      href: String(data.action_href || input.href),
+      read: Boolean(data.read),
+      createdAt: iso(data.created_at),
+      ...(data.event_key ? { eventKey: String(data.event_key) } : {}),
+    };
+  } catch {
+    // Notification delivery must not fail the primary workflow.
+    return null;
   }
 }
 
@@ -1019,7 +1076,7 @@ export async function respondProjectInvitation(
   const admin = adminClient();
   const { data: existing, error } = await admin
     .from('project_invitations')
-    .select('id, contributor_id, status')
+    .select('id, contributor_id, status, project_id')
     .eq('id', invitationId)
     .maybeSingle<Row>();
   if (error) throw error;
@@ -1035,6 +1092,19 @@ export async function respondProjectInvitation(
     .update({ status: nextStatus, responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('id', invitationId);
   if (ue) throw ue;
+  const project = await getProjectById(String(existing.project_id));
+  if (project) {
+    const invitationsForProject = await listProjectInvitations(uid);
+    const invitation = invitationsForProject.find((i) => i.id === invitationId);
+    await createOrganizationNotification(project.organizationId, {
+      category: 'talent',
+      title: action === 'accept' ? 'Invitation accepted' : 'Invitation declined',
+      body: `A contributor ${nextStatus} the invitation to "${project.title}".`,
+      href: '/company/invitations',
+      eventKey: `invitation-response:${invitationId}:${nextStatus}`,
+    });
+    return invitationsForProject.find((i) => i.id === invitationId)!;
+  }
   const invitations = await listProjectInvitations(uid);
   return invitations.find((i) => i.id === invitationId)!;
 }
@@ -1371,7 +1441,7 @@ export async function saveTaskSubmission(
   const admin = adminClient();
   const { data: assignment, error } = await admin
     .from('task_assignments')
-    .select('*, tasks(id, title, project_id, is_practice_exercise, company_projects(id,title))')
+    .select('*, tasks(id, title, project_id, is_practice_exercise, company_projects(id,title,organization_id))')
     .eq('task_id', taskId)
     .eq('contributor_id', uid)
     .maybeSingle<Row>();
@@ -1440,6 +1510,15 @@ export async function saveTaskSubmission(
       detail: `Your submission for ${taskRow.title} was recorded.`,
       action_href: '/contributor/submissions',
     });
+    if (projectRow.organization_id) {
+      await createOrganizationNotification(String(projectRow.organization_id), {
+        category: 'quality',
+        title: 'New deliverable submitted',
+        body: `A contributor submitted "${String(taskRow.title)}" for review.`,
+        href: '/company/quality',
+        eventKey: `submission:${String(data.id)}`,
+      });
+    }
   }
   return mapSubmission({
     ...data,
@@ -1817,7 +1896,8 @@ export async function addAdminSupportReply(ticketId: string, author: string, bod
   if (error) throw error;
   if (!ticket) throw Object.assign(new Error('Support ticket not found.'), { status: 404 });
   const responses = Array.isArray(ticket.responses) ? [...(ticket.responses as Row[])] : [];
-  responses.push({ id: crypto.randomUUID(), author, body, createdAt: new Date().toISOString() });
+  const responseId = crypto.randomUUID();
+  responses.push({ id: responseId, author, body, createdAt: new Date().toISOString() });
   const { data, error: ue } = await admin
     .from('support_tickets')
     .update({ responses, status: ticket.status === 'resolved' ? 'resolved' : 'in_review' })
@@ -1825,6 +1905,15 @@ export async function addAdminSupportReply(ticketId: string, author: string, bod
     .select('*')
     .single<Row>();
   if (ue) throw ue;
+  if (ticket.organization_id) {
+    await createOrganizationNotification(String(ticket.organization_id), {
+      category: 'system',
+      title: 'Support reply received',
+      body: `OppSift Support replied to ticket ${String(ticket.reference_number)}: ${body.slice(0, 160)}`,
+      href: '/company/support',
+      eventKey: `support-reply:${ticketId}:${responseId}`,
+    });
+  }
   return mapSupportTicket(data);
 }
 
@@ -2179,6 +2268,13 @@ export async function createTeamInvitation(
     .select('*')
     .single<Row>();
   if (error) throw error;
+  await createOrganizationNotification(orgId, {
+    category: 'system',
+    title: 'Team invitation sent',
+    body: `A team invitation was sent to ${email} as ${role.replace(/_/g, ' ')}.`,
+    href: '/company/team',
+    eventKey: `team-invitation:${String(data.id)}`,
+  });
   const { data: inviter } = await adminClient()
     .from('app_users')
     .select('display_name')
@@ -2366,6 +2462,7 @@ export async function updateCompanyProject(
     }
     update.status = patch.status;
   }
+  const changedStatus = typeof patch.status === 'string' && patch.status !== existing.status;
   const { data, error } = await adminClient()
     .from('company_projects')
     .update(update)
@@ -2373,6 +2470,15 @@ export async function updateCompanyProject(
     .select('*')
     .single<Row>();
   if (error) throw error;
+  if (changedStatus) {
+    await createOrganizationNotification(existing.organizationId, {
+      category: 'project',
+      title: `Project status changed to ${String(patch.status).replace(/_/g, ' ')}`,
+      body: `"${existing.title}" moved from ${existing.status.replace(/_/g, ' ')} to ${String(patch.status).replace(/_/g, ' ')}.`,
+      href: `/company/projects/${projectId}`,
+      eventKey: `project:${projectId}:${String(patch.status)}:${String(data.updated_at)}`,
+    });
+  }
   return mapProjectRow(data);
 }
 
@@ -2577,6 +2683,13 @@ export async function createCompanyInvitation(
     detail: message,
     action_href: '/contributor/projects',
   });
+  await createOrganizationNotification(orgId, {
+    category: 'talent',
+    title: 'Contributor invitation sent',
+    body: `${String(profile.full_name || 'Contributor')} was invited to "${project.title}".`,
+    href: '/company/invitations',
+    eventKey: `invitation-created:${String(data.id)}`,
+  });
   return {
     id: String(data.id),
     projectId,
@@ -2765,6 +2878,13 @@ export async function decideQaReview(
       });
     }
   }
+  await createOrganizationNotification(project.organizationId, {
+    category: 'quality',
+    title: `Submission marked ${input.status.replace(/_/g, ' ')}`,
+    body: `Submission ${String(review.submission_reference || '')} was marked ${input.status.replace(/_/g, ' ')}.`,
+    href: '/company/quality',
+    eventKey: `review-decision:${reviewId}:${input.status}`,
+  });
   return {
     id: String(updated.id),
     projectId: String(updated.project_id),
@@ -2783,14 +2903,8 @@ export async function decideQaReview(
   };
 }
 
-export async function listDatasets(orgId: string): Promise<CompanyDataset[]> {
-  const { data, error } = await adminClient()
-    .from('company_datasets')
-    .select('*')
-    .eq('organization_id', orgId)
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return ((data || []) as Row[]).map((d) => ({
+function mapDataset(d: Row): CompanyDataset {
+  return {
     id: String(d.id),
     organizationId: String(d.organization_id),
     name: String(d.name),
@@ -2804,7 +2918,143 @@ export async function listDatasets(orgId: string): Promise<CompanyDataset[]> {
     piiRedactionPolicy: String(d.pii_redaction_policy || ''),
     status: String(d.status) as CompanyDataset['status'],
     createdAt: iso(d.created_at),
-  }));
+    updatedAt: iso(d.updated_at || d.created_at),
+  };
+}
+
+export async function listDatasets(orgId: string): Promise<CompanyDataset[]> {
+  const { data, error } = await adminClient()
+    .from('company_datasets')
+    .select('*')
+    .eq('organization_id', orgId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return ((data || []) as Row[]).map(mapDataset);
+}
+
+export async function queryDatasets(
+  orgId: string,
+  filters: {
+    q?: string;
+    projectId?: string;
+    status?: string;
+    sort?: string;
+    page?: number;
+    pageSize?: number;
+  },
+) {
+  const admin = adminClient();
+  const [all, projects] = await Promise.all([
+    listDatasets(orgId),
+    admin.from('company_projects').select('id, title').eq('organization_id', orgId),
+  ]);
+  const q = (filters.q || '').trim().toLowerCase();
+  const filtered = all.filter((d) => {
+    if (q) {
+      const hay = [d.name, d.schemaSummary, d.piiRedactionPolicy, d.projectTitle, ...d.dataTypes]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filters.projectId && d.projectId !== filters.projectId) return false;
+    if (filters.status && d.status !== filters.status) return false;
+    return true;
+  });
+  const sort = filters.sort || 'created_desc';
+  filtered.sort((a, b) => {
+    if (sort === 'created_asc') return a.createdAt.localeCompare(b.createdAt);
+    if (sort === 'name_asc') return a.name.localeCompare(b.name);
+    if (sort === 'name_desc') return b.name.localeCompare(a.name);
+    if (sort === 'items_desc') return b.itemCount - a.itemCount;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+  const page = Math.max(1, filters.page || 1);
+  const pageSize = Math.min(50, Math.max(1, filters.pageSize || 10));
+  const total = filtered.length;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+  const start = (page - 1) * pageSize;
+  return {
+    datasets: filtered.slice(start, start + pageSize),
+    total,
+    page,
+    pageSize,
+    totalPages,
+    filterOptions: {
+      projects: ((projects.data || []) as Row[]).map((p) => ({ id: String(p.id), title: String(p.title) })),
+      statuses: ['registered_metadata', 'schema_validated', 'archived'],
+    },
+    storage: {
+      configured: false,
+      fileUploadsAvailable: false,
+      structuredContentAvailable: false,
+      notice:
+        'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
+    },
+  };
+}
+
+export async function getDataset(orgId: string, datasetId: string): Promise<CompanyDataset | null> {
+  const { data, error } = await adminClient()
+    .from('company_datasets')
+    .select('*')
+    .eq('organization_id', orgId)
+    .eq('id', datasetId)
+    .maybeSingle<Row>();
+  if (error) throw error;
+  return data ? mapDataset(data) : null;
+}
+
+export async function updateDataset(
+  orgId: string,
+  datasetId: string,
+  patch: Record<string, any>,
+): Promise<CompanyDataset> {
+  const existing = await getDataset(orgId, datasetId);
+  if (!existing) throw Object.assign(new Error('Dataset not found in your organization.'), { status: 404, code: 'not_found' });
+  if (existing.status === 'archived') {
+    throw Object.assign(new Error('Archived datasets are read-only.'), { status: 409, code: 'invalid_transition' });
+  }
+  if (patch.status === 'schema_validated' && existing.status !== 'registered_metadata') {
+    throw Object.assign(new Error(`Dataset cannot move from ${existing.status} to schema_validated.`), { status: 409, code: 'invalid_transition' });
+  }
+  let project: CompanyProject | null = null;
+  if (patch.projectId) {
+    project = await getProjectById(String(patch.projectId));
+    if (!project) throw Object.assign(new Error('Project not found in your organization.'), { status: 404, code: 'not_found' });
+    if (project.organizationId !== orgId) {
+      throw Object.assign(new Error('Invalid project association.'), { status: 403, code: 'forbidden_tenant' });
+    }
+  } else if (patch.projectId === null) {
+    project = null;
+  } else if (existing.projectId) {
+    project = await getProjectById(existing.projectId);
+  }
+  const update: Row = { updated_at: new Date().toISOString() };
+  const map: Record<string, string> = {
+    name: 'name',
+    dataTypes: 'data_types',
+    schemaSummary: 'schema_summary',
+    itemCount: 'item_count',
+    retentionDays: 'retention_days',
+    piiRedactionPolicy: 'pii_redaction_policy',
+    status: 'status',
+  };
+  for (const [key, col] of Object.entries(map)) {
+    if (patch[key] !== undefined) update[col] = patch[key];
+  }
+  if (patch.projectId !== undefined) {
+    update.project_id = patch.projectId;
+    update.project_title = project?.title || 'Unassigned Dataset Inventory';
+  }
+  const { data, error } = await adminClient()
+    .from('company_datasets')
+    .update(update)
+    .eq('organization_id', orgId)
+    .eq('id', datasetId)
+    .select('*')
+    .single<Row>();
+  if (error) throw error;
+  return mapDataset(data);
 }
 
 export async function createDataset(
@@ -2837,21 +3087,7 @@ export async function createDataset(
     .select('*')
     .single<Row>();
   if (error) throw error;
-  return {
-    id: String(data.id),
-    organizationId: orgId,
-    name: String(data.name),
-    projectId: data.project_id ? String(data.project_id) : null,
-    projectTitle: String(data.project_title || ''),
-    dataTypes: arr(data.data_types),
-    schemaSummary: String(data.schema_summary || ''),
-    itemCount: Number(data.item_count || 0),
-    version: String(data.version || 'v1.0'),
-    retentionDays: Number(data.retention_days || 90),
-    piiRedactionPolicy: String(data.pii_redaction_policy || ''),
-    status: String(data.status) as CompanyDataset['status'],
-    createdAt: iso(data.created_at),
-  };
+  return mapDataset(data);
 }
 
 export async function getCompanyBilling(orgId: string) {
@@ -2880,6 +3116,30 @@ export async function getCompanyBilling(orgId: string) {
   };
 }
 
+function mapCompanyNotification(n: Row): CompanyNotificationItem {
+  const rawCategory = String(n.category || 'project');
+  const category: CompanyNotificationItem['category'] =
+    rawCategory === 'system'
+      ? 'system'
+      : rawCategory === 'billing'
+        ? 'billing'
+        : rawCategory === 'quality' || rawCategory === 'task'
+          ? 'quality'
+          : rawCategory === 'talent'
+            ? 'talent'
+            : 'project';
+  return {
+    id: String(n.id),
+    category,
+    title: String(n.title),
+    body: String(n.summary || n.detail || ''),
+    href: String(n.action_href || '/company/dashboard'),
+    read: Boolean(n.read),
+    createdAt: iso(n.created_at),
+    ...(n.event_key ? { eventKey: String(n.event_key) } : {}),
+  };
+}
+
 export async function listOrganizationNotifications(orgId: string): Promise<CompanyNotificationItem[]> {
   const { data, error } = await adminClient()
     .from('notifications')
@@ -2887,15 +3147,343 @@ export async function listOrganizationNotifications(orgId: string): Promise<Comp
     .eq('recipient_organization_id', orgId)
     .order('created_at', { ascending: false });
   if (error) throw error;
-  return ((data || []) as Row[]).map((n) => ({
-    id: String(n.id),
-    category: (String(n.category) === 'system' ? 'system' : String(n.category) === 'billing' ? 'billing' : String(n.category) === 'task' ? 'quality' : 'project') as CompanyNotificationItem['category'],
-    title: String(n.title),
-    body: String(n.summary || n.detail || ''),
-    href: String(n.action_href || '/company/dashboard'),
-    read: Boolean(n.read),
-    createdAt: iso(n.created_at),
-  }));
+  return ((data || []) as Row[]).map(mapCompanyNotification);
+}
+
+const DEFAULT_NOTIFICATION_CATEGORIES: Record<CompanyNotificationCategory, boolean> = {
+  project: true,
+  quality: true,
+  talent: true,
+  billing: true,
+  system: true,
+};
+
+export async function getCompanyUserPreferences(
+  uid: string,
+  orgId: string,
+): Promise<CompanyUserPreferences> {
+  const admin = adminClient();
+  const { data, error } = await admin
+    .from('company_user_preferences')
+    .select('*')
+    .eq('user_id', uid)
+    .maybeSingle<Row>();
+  if (error) throw error;
+  let defaultTz = 'UTC';
+  if (!data?.timezone) {
+    const { data: org } = await admin.from('organizations').select('timezone').eq('id', orgId).maybeSingle<Row>();
+    if (org?.timezone) defaultTz = String(org.timezone);
+  }
+  const storedCategories = obj<Record<string, boolean>>(data?.notification_categories, {});
+  const notificationCategories: Record<CompanyNotificationCategory, boolean> = {
+    project: storedCategories.project !== false,
+    quality: storedCategories.quality !== false,
+    talent: storedCategories.talent !== false,
+    billing: storedCategories.billing !== false,
+    system: storedCategories.system !== false,
+  };
+  return {
+    inAppNotifications: data ? Boolean(data.in_app_notifications) : true,
+    emailNotifications: data ? Boolean(data.email_notifications) : true,
+    notificationCategories,
+    timezone: String(data?.timezone || defaultTz),
+    dateFormat: String(data?.date_format || 'locale') === 'iso' ? 'iso' : 'locale',
+    updatedAt: iso(data?.updated_at || new Date().toISOString()),
+  };
+}
+
+export async function updateCompanyUserPreferences(
+  uid: string,
+  orgId: string,
+  patch: Partial<CompanyUserPreferences>,
+): Promise<CompanyUserPreferences> {
+  const current = await getCompanyUserPreferences(uid, orgId);
+  const merged: CompanyUserPreferences = {
+    ...current,
+    ...patch,
+    notificationCategories: {
+      ...current.notificationCategories,
+      ...(patch.notificationCategories || {}),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  const { error } = await adminClient()
+    .from('company_user_preferences')
+    .upsert(
+      {
+        user_id: uid,
+        organization_id: orgId,
+        in_app_notifications: merged.inAppNotifications,
+        email_notifications: merged.emailNotifications,
+        notification_categories: merged.notificationCategories,
+        timezone: merged.timezone,
+        date_format: merged.dateFormat,
+        updated_at: merged.updatedAt,
+      },
+      { onConflict: 'user_id' },
+    );
+  if (error) throw error;
+  return merged;
+}
+
+export async function queryOrganizationNotifications(
+  orgId: string,
+  uid: string,
+  opts: { filter?: string; category?: string; page?: number; pageSize?: number },
+) {
+  const prefs = await getCompanyUserPreferences(uid, orgId);
+  const all = await listOrganizationNotifications(orgId);
+  const prefsVisible = prefs.inAppNotifications
+    ? all.filter((n) => prefs.notificationCategories[n.category] !== false)
+    : [];
+  const filtered = prefsVisible.filter((n) => {
+    if (opts.category && n.category !== opts.category) return false;
+    if ((opts.filter === 'unread' || opts.filter === 'true') && n.read) return false;
+    return true;
+  });
+  const page = Math.max(1, opts.page || 1);
+  const pageSize = Math.min(50, Math.max(1, opts.pageSize || 10));
+  const total = filtered.length;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+  const start = (page - 1) * pageSize;
+  return {
+    notifications: filtered.slice(start, start + pageSize),
+    total,
+    page,
+    pageSize,
+    totalPages,
+    unreadCount: prefsVisible.filter((n) => !n.read).length,
+    suppressedByPreference: !prefs.inAppNotifications,
+    delivery: {
+      inApp: true,
+      emailConfigured: false,
+      notice:
+        'In-app notifications are stored in OppSift. External email delivery is not configured, so no email is sent.',
+    },
+    preferences: {
+      inAppNotifications: prefs.inAppNotifications,
+      notificationCategories: prefs.notificationCategories,
+    },
+  };
+}
+
+export async function markOrganizationNotificationRead(
+  orgId: string,
+  uid: string,
+  notificationId?: string,
+): Promise<{ updated: number; unreadCount: number; notification?: CompanyNotificationItem }> {
+  const admin = adminClient();
+  const all = await listOrganizationNotifications(orgId);
+  let target: CompanyNotificationItem | undefined;
+  if (notificationId) {
+    target = all.find((n) => n.id === notificationId);
+    if (!target) {
+      throw Object.assign(new Error('Notification not found in your organization.'), { status: 404, code: 'not_found' });
+    }
+    await admin
+      .from('notifications')
+      .update({ read: true, updated_at: new Date().toISOString() })
+      .eq('recipient_organization_id', orgId)
+      .eq('id', notificationId);
+  } else {
+    await admin
+      .from('notifications')
+      .update({ read: true, updated_at: new Date().toISOString() })
+      .eq('recipient_organization_id', orgId)
+      .eq('read', false);
+  }
+  const after = await queryOrganizationNotifications(orgId, uid, {});
+  return { updated: notificationId ? 1 : all.filter((n) => !n.read).length, unreadCount: after.unreadCount, notification: target };
+}
+
+function inAnalyticsRange(value: string | null | undefined, from: Date | null, to: Date | null): boolean {
+  if (!from && !to) return true;
+  if (!value) return false;
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return false;
+  if (from && time < from.getTime()) return false;
+  if (to && time > to.getTime()) return false;
+  return true;
+}
+
+export async function getCompanyAnalytics(
+  orgId: string,
+  filters: { period?: string; from?: string; to?: string; projectId?: string; status?: string; domain?: string },
+): Promise<CompanyAnalyticsSummary> {
+  let from: Date | null = null;
+  let to: Date | null = null;
+  let label = 'Current period (last 30 days)';
+  if (filters.from || filters.to) {
+    const fromDate = filters.from ? new Date(filters.from) : null;
+    let toDate = filters.to ? new Date(filters.to) : null;
+    if (fromDate && Number.isNaN(fromDate.getTime())) {
+      throw Object.assign(new Error('Invalid from date.'), { status: 400, code: 'validation_error' });
+    }
+    if (toDate && Number.isNaN(toDate.getTime())) {
+      throw Object.assign(new Error('Invalid to date.'), { status: 400, code: 'validation_error' });
+    }
+    if (toDate && filters.to && filters.to.length === 10) toDate.setUTCHours(23, 59, 59, 999);
+    if (fromDate && toDate && fromDate > toDate) {
+      throw Object.assign(new Error('The from date must not be after the to date.'), { status: 400, code: 'validation_error' });
+    }
+    from = fromDate;
+    to = toDate;
+    label = 'Custom range';
+  } else if (filters.period === 'previous') {
+    to = new Date();
+    to.setUTCDate(to.getUTCDate() - 30);
+    from = new Date(to);
+    from.setUTCDate(from.getUTCDate() - 30);
+    label = 'Previous 30 days';
+  } else if (filters.period === 'all') {
+    label = 'All recorded time';
+  } else {
+    to = new Date();
+    from = new Date();
+    from.setUTCDate(from.getUTCDate() - 30);
+  }
+
+  const admin = adminClient();
+  const orgProjects = await listOrganizationProjects(orgId);
+  const projectId = (filters.projectId || '').trim();
+  const status = (filters.status || '').trim();
+  const domain = (filters.domain || '').trim().toLowerCase();
+  if (projectId && !orgProjects.some((p) => p.id === projectId)) {
+    throw Object.assign(new Error('Project not found in your organization.'), { status: 404, code: 'not_found' });
+  }
+  const scopedProjects = orgProjects.filter((p) => {
+    if (projectId && p.id !== projectId) return false;
+    if (status && p.status !== status) return false;
+    if (domain && !p.domains.some((d) => d.toLowerCase().includes(domain))) return false;
+    return true;
+  });
+  const scopedProjectIds = scopedProjects.map((p) => p.id);
+  const filtersShape = Boolean(projectId || status || domain);
+  const projectsInRange = scopedProjects.filter((p) => inAnalyticsRange(p.createdAt, from, to));
+
+  let taskList: Row[] = [];
+  let submissionList: Row[] = [];
+  let reviewList: Row[] = [];
+  let datasetList: CompanyDataset[] = [];
+  if (scopedProjectIds.length > 0) {
+    const [taskRows, submissionRows, reviewRows, datasetRows] = await Promise.all([
+      admin.from('tasks').select('id, project_id, status, created_at').in('project_id', scopedProjectIds),
+      admin
+        .from('task_submissions')
+        .select('id, task_id, project_id, contributor_id, submission_reference, status, submitted_at, updated_at')
+        .in('project_id', scopedProjectIds),
+      admin
+        .from('qa_reviews')
+        .select('id, submission_id, project_id, status, submitted_at, created_at')
+        .in('project_id', scopedProjectIds),
+      listDatasets(orgId),
+    ]);
+    taskList = ((taskRows.data || []) as Row[]);
+    submissionList = ((submissionRows.data || []) as Row[]);
+    reviewList = ((reviewRows.data || []) as Row[]);
+    datasetList = datasetRows;
+  } else {
+    datasetList = await listDatasets(orgId);
+  }
+  const allTasks = taskList.filter((t) => inAnalyticsRange(String(t.created_at || ''), from, to));
+  const taskIds = allTasks.map((t) => String(t.id));
+  const assignmentRows = taskIds.length > 0
+    ? ((await admin.from('task_assignments').select('task_id, status, updated_at').in('task_id', taskIds)).data || []) as Row[]
+    : [];
+  const assignments = assignmentRows.filter((a) => inAnalyticsRange(String(a.updated_at || ''), from, to));
+  const submissions = submissionList.filter((s) =>
+    inAnalyticsRange(String(s.submitted_at || s.updated_at || ''), from, to),
+  );
+  const reviews = reviewList.filter((r) =>
+    inAnalyticsRange(String(r.submitted_at || r.created_at || ''), from, to),
+  );
+  const allDatasets = datasetList.filter((d) => {
+    if (filtersShape && (!d.projectId || !scopedProjectIds.includes(d.projectId))) return false;
+    return inAnalyticsRange(d.createdAt, from, to);
+  });
+
+  const reviewsBySubmission = new Map<string, Row[]>();
+  for (const review of reviews) {
+    const sid = String(review.submission_id || '');
+    if (!sid) continue;
+    reviewsBySubmission.set(sid, [...(reviewsBySubmission.get(sid) || []), review]);
+  }
+  let approvedDeliverables = 0;
+  let submittedDeliverables = 0;
+  const completedTaskIds = new Set<string>();
+  for (const submission of submissions) {
+    if (submission.status !== 'draft' || submission.submitted_at) submittedDeliverables += 1;
+    const linked = (reviewsBySubmission.get(String(submission.id)) || []).sort((a, b) =>
+      String(b.created_at).localeCompare(String(a.created_at)),
+    )[0];
+    const effective = linked
+      ? String(linked.status)
+      : String(submission.status || 'draft');
+    if (effective === 'approved') {
+      approvedDeliverables += 1;
+      completedTaskIds.add(String(submission.task_id));
+    }
+  }
+  const inProgressTaskIds = new Set(
+    assignments
+      .filter((a) => ['accepted', 'in_progress'].includes(String(a.status)))
+      .map((a) => String(a.task_id)),
+  );
+  const statusOrder = ['draft', 'submitted', 'under_review', 'active', 'paused', 'completed', 'archived'];
+  const reviewStatuses: Array<[string, string]> = [
+    ['approved', 'Approved'],
+    ['pending_review', 'Pending review'],
+    ['revision_requested', 'Revision requested'],
+    ['rejected', 'Rejected'],
+    ['escalated', 'Escalated'],
+  ];
+  const metrics = {
+    projectsTotal: projectsInRange.length,
+    projectsActive: projectsInRange.filter((p) => p.status === 'active').length,
+    projectsCompleted: projectsInRange.filter((p) => p.status === 'completed').length,
+    projectsByStatus: statusOrder
+      .map((s) => ({ status: s, count: projectsInRange.filter((p) => p.status === s).length }))
+      .filter((row) => row.count > 0),
+    tasksCreated: allTasks.length,
+    tasksInProgress: inProgressTaskIds.size,
+    tasksCompleted: completedTaskIds.size,
+    contributorAssignments: assignments.length,
+    submissionsTotal: submissions.length,
+    submittedDeliverables,
+    approvedDeliverables,
+    pendingReviews: reviews.filter((r) => r.status === 'pending_review').length,
+    revisionRequests: reviews.filter((r) => r.status === 'revision_requested').length,
+    rejectedReviews: reviews.filter((r) => r.status === 'rejected').length,
+    datasetsTotal: allDatasets.length,
+    datasetsArchived: allDatasets.filter((d) => d.status === 'archived').length,
+    billableActivity: null as null,
+  };
+  const hasData =
+    metrics.projectsTotal +
+      metrics.tasksCreated +
+      metrics.contributorAssignments +
+      metrics.submissionsTotal +
+      metrics.datasetsTotal +
+      reviews.length >
+    0;
+  return {
+    period: { from: from ? from.toISOString() : null, to: to ? to.toISOString() : null, label },
+    filters: { projectId, status, domain },
+    hasData,
+    metrics,
+    reviewDistribution: reviewStatuses.map(([value, reviewLabel]) => ({
+      status: value,
+      label: reviewLabel,
+      count: reviews.filter((r) => r.status === value).length,
+    })),
+    filterOptions: {
+      projects: orgProjects.map((p) => ({ id: p.id, title: p.title, status: p.status })),
+      statuses: statusOrder.filter((s) => orgProjects.some((p) => p.status === s)),
+      domains: Array.from(new Set(orgProjects.flatMap((p) => p.domains))).sort(),
+    },
+    financialNotice:
+      'Billable activity and revenue are not shown because no payment provider or usage ledger is configured. Approval is not payment.',
+  };
 }
 
 // ---------------------------------------------------------------------------
