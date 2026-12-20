@@ -64,9 +64,11 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   router.use(createChunk5PersistentRouter());
   router.use(createPersistentSupabaseRouter());
 
+  // Preview auth endpoints only run outside production. Keep the bucket generous
+  // enough for browser suites that exercise many preview sessions per minute.
   const authRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    maxRequests: 40,
+    maxRequests: 300,
     keyPrefix: 'v1_auth',
   });
 

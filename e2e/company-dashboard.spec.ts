@@ -86,7 +86,7 @@ test.describe.serial('company dashboard (demo mode)', () => {
     await expect(page).toHaveURL(/\/company\/support$/);
 
     await openAs(page, 'company', '/company/dashboard');
-    await page.getByRole('link', { name: /workspace & tasks/i }).click();
+    await page.getByRole('main').getByRole('link', { name: /workspace & tasks/i }).click();
     await expect(page).toHaveURL(/\/company\/tasks$/);
 
     await openAs(page, 'company', '/company/dashboard');

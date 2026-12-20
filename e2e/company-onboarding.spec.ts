@@ -18,7 +18,9 @@ async function clickCompanyNav(page: import('@playwright/test').Page, name: stri
   if (await menu.isVisible()) {
     await menu.click();
   }
-  await page.getByRole('link', { name, exact: true }).last().click();
+  const link = page.getByRole('link', { name, exact: true }).last();
+  await expect(link).toBeVisible({ timeout: 5000 });
+  await link.click();
 }
 
 test.describe.serial('company onboarding (demo mode)', () => {
@@ -56,6 +58,11 @@ test.describe.serial('company onboarding (demo mode)', () => {
       data: { role: 'company' },
     });
     const companyToken = (await companyLogin.json()).token as string;
+    const seededBefore = await request.get('/api/v1/companies/organization', {
+      headers: { Authorization: `Bearer ${companyToken}` },
+    });
+    expect(seededBefore.status()).toBe(200);
+    const seededOrgName = (await seededBefore.json()).organization.name as string;
     const incomplete = await request.put('/api/v1/companies/onboarding', {
       headers: { Authorization: `Bearer ${companyToken}` },
       data: {
@@ -108,7 +115,7 @@ test.describe.serial('company onboarding (demo mode)', () => {
       headers: { Authorization: `Bearer ${companyToken}` },
     });
     expect(seededOrg.status()).toBe(200);
-    expect((await seededOrg.json()).organization.name).toBe('Horizon AI Research (Preview)');
+    expect((await seededOrg.json()).organization.name).toBe(seededOrgName);
   });
 
   test('a new company validates onboarding, saves progress, completes and reaches the dashboard', async ({
@@ -118,6 +125,16 @@ test.describe.serial('company onboarding (demo mode)', () => {
     const stamp = Date.now();
     const orgName = `Northwind Onboarding ${stamp}`;
     const repName = 'Avery Stone';
+
+    const seededLogin = await request.post('/api/v1/auth/preview/login', {
+      data: { role: 'company' },
+    });
+    const seededToken = (await seededLogin.json()).token as string;
+    const seededBefore = await request.get('/api/v1/companies/organization', {
+      headers: { Authorization: `Bearer ${seededToken}` },
+    });
+    expect(seededBefore.status()).toBe(200);
+    const seededOrgName = (await seededBefore.json()).organization.name as string;
 
     await page.goto('/register/company');
     await page.getByLabel(/organization name/i).fill(orgName);
@@ -203,7 +220,7 @@ test.describe.serial('company onboarding (demo mode)', () => {
       headers: { Authorization: `Bearer ${companyToken}` },
     });
     expect(orgRes.status()).toBe(200);
-    expect((await orgRes.json()).organization.name).toBe('Horizon AI Research (Preview)');
+    expect((await orgRes.json()).organization.name).toBe(seededOrgName);
   });
 
   test('unauthenticated users are redirected from onboarding', async ({ page }) => {

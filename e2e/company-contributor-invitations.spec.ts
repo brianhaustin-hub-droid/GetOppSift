@@ -174,6 +174,11 @@ test.describe.serial('company and contributor invitations (demo mode)', () => {
       data: { role: 'contributor' },
     });
     const contributorToken = (await contributorLogin.json()).token as string;
+    const orgResponse = await request.get('/api/v1/companies/organization', {
+      headers: { Authorization: `Bearer ${companyToken}` },
+    });
+    expect(orgResponse.status()).toBe(200);
+    const invitingOrgName = (await orgResponse.json()).organization.name as string;
 
     // Create a dedicated project so the invitation is tied to a concrete project workflow.
     const projectTitle = `Invitation Target Project ${Date.now()}`;
@@ -270,7 +275,7 @@ test.describe.serial('company and contributor invitations (demo mode)', () => {
         .first();
       await expect(contributorCard).toBeVisible({ timeout: 10000 });
       await expect(contributorCard.getByText(projectTitle)).toBeVisible();
-      await expect(contributorCard.getByText(/Horizon AI Research \(Preview\)/i)).toBeVisible();
+      await expect(contributorCard.getByText(invitingOrgName)).toBeVisible();
       await expect(contributorCard.getByText(/pending/i)).toBeVisible();
 
       await contributorCard.getByRole('button', { name: /accept invitation/i }).click();
