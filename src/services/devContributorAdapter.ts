@@ -724,63 +724,54 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
       },
     },
     assessments: {
-      listAssessments: async () => ok([...assessments]),
-      listAttempts: async () => ok([...attempts]),
-      listResults: async () => ok([...results]),
-      startAttempt: async (assessmentId) => {
-        const existing = attempts.find(
-          (a) => a.assessmentId === assessmentId && a.status === 'in_progress',
+      listAssessments: async () => {
+        const res = await platformApiFetch<{ assessments: AssessmentDefinition[] }>(
+          '/api/v1/contributor/assessments',
+          { token: sessionToken },
         );
-        if (existing) return ok({ ...existing });
-        const created: AssessmentAttempt = {
-          attemptId: `att-${Date.now().toString(36)}`,
-          assessmentId,
-          status: 'in_progress',
-          startedAt: new Date().toISOString(),
-          lastSavedAt: new Date().toISOString(),
-          submittedAt: null,
-          answers: {},
-          isPracticePreview: true,
-        };
-        attempts = [created, ...attempts];
-        return ok({ ...created });
+        if (!res.ok || !res.data) return unconfigured('Assessments unavailable.');
+        return ok(res.data.assessments || []);
+      },
+      listAttempts: async () => {
+        const res = await platformApiFetch<{ assessments: AssessmentDefinition[]; attempts: AssessmentAttempt[]; results: AssessmentResult[] }>(
+          '/api/v1/contributor/assessments',
+          { token: sessionToken },
+        );
+        if (!res.ok || !res.data) return unconfigured('Assessment attempts unavailable.');
+        return ok(res.data.attempts || []);
+      },
+      listResults: async () => {
+        const res = await platformApiFetch<{ results: AssessmentResult[] }>(
+          '/api/v1/contributor/assessment-results',
+          { token: sessionToken },
+        );
+        if (!res.ok || !res.data) return unconfigured('Assessment results unavailable.');
+        return ok(res.data.results || []);
+      },
+      startAttempt: async (assessmentId) => {
+        const res = await platformApiFetch<{ attempt: AssessmentAttempt }>(
+          `/api/v1/contributor/assessments/${assessmentId}/attempts`,
+          { method: 'POST', token: sessionToken },
+        );
+        if (!res.ok || !res.data?.attempt) return unconfigured(res.error?.message || 'Unable to start assessment.');
+        return ok(res.data.attempt);
       },
       saveAttemptDraft: async (attemptId, answers) => {
-        attempts = attempts.map((a) =>
-          a.attemptId === attemptId
-            ? { ...a, answers, lastSavedAt: new Date().toISOString() }
-            : a,
+        const res = await platformApiFetch<{ attempt: AssessmentAttempt }>(
+          `/api/v1/contributor/assessment-attempts/${attemptId}`,
+          { method: 'PATCH', token: sessionToken, body: { answers } },
         );
-        const found = attempts.find((a) => a.attemptId === attemptId);
-        return found ? ok({ ...found }) : unconfigured('Attempt not found.');
+        if (!res.ok || !res.data?.attempt) return unconfigured(res.error?.message || 'Unable to save draft.');
+        return ok(res.data.attempt);
       },
       submitAttempt: async (attemptId) => {
-        const found = attempts.find((a) => a.attemptId === attemptId);
-        if (!found) return unconfigured('Attempt not found.');
-        const def = assessments.find((d) => d.id === found.assessmentId);
-        const submittedAt = new Date().toISOString();
-        attempts = attempts.map((a) =>
-          a.attemptId === attemptId
-            ? { ...a, status: 'under_evaluation', submittedAt }
-            : a,
+        // Need answers; fetch attempt? The adapter contract only passes attemptId. We'll submit with empty and server uses saved answers.
+        const res = await platformApiFetch<{ result: AssessmentResult }>(
+          `/api/v1/contributor/assessment-attempts/${attemptId}/submit`,
+          { method: 'POST', token: sessionToken, body: { answers: {} } },
         );
-        const result: AssessmentResult = {
-          attemptId,
-          assessmentId: found.assessmentId,
-          assessmentTitle: def?.title || 'Practice Assessment',
-          submissionReference: `PREV-${attemptId.slice(-6).toUpperCase()}`,
-          status: 'under_evaluation',
-          scoreReleased: false,
-          officialOutcomeLabel: 'Submitted for Server Evaluation (Practice Preview)',
-          feedback:
-            'Official grading occurs on the server in production. Practice exercises do not award official qualification scores in the browser.',
-          retakeEligible: true,
-          nextRecommendedAction: 'Return to Assessment Centre or inspect other formats.',
-          evaluatedAt: null,
-          isPracticePreview: true,
-        };
-        results = [result, ...results.filter((r) => r.attemptId !== attemptId)];
-        return ok(result);
+        if (!res.ok || !res.data?.result) return unconfigured(res.error?.message || 'Unable to submit assessment.');
+        return ok(res.data.result);
       },
     },
     opportunities: {

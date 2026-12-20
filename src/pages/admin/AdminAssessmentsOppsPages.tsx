@@ -244,6 +244,13 @@ export function AdminAssessmentsAndBankPage({
   const [loading, setLoading] = useState(true);
   const [assessments, setAssessments] = useState<AdminAssessmentDefinition[]>([]);
   const [questions, setQuestions] = useState<AdminQuestionBankItem[]>([]);
+  const [attempts, setAttempts] = useState<any[]>([]);
+  const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(null);
+  const [attemptDetail, setAttemptDetail] = useState<any>(null);
+  const [gradeStatus, setGradeStatus] = useState<'passed' | 'not_passed' | 'under_evaluation'>('passed');
+  const [gradeScore, setGradeScore] = useState('');
+  const [gradeFeedback, setGradeFeedback] = useState('');
+  const [grading, setGrading] = useState(false);
 
   const [newQPrompt, setNewQPrompt] = useState('');
   const [newQDomain, setNewQDomain] = useState('AI Response Evaluation');
@@ -253,13 +260,57 @@ export function AdminAssessmentsAndBankPage({
 
   async function loadAll() {
     setLoading(true);
-    const res = await platformApiFetch<{
-      assessments: AdminAssessmentDefinition[];
-      questionBank: AdminQuestionBankItem[];
-    }>('/api/v1/admin/assessments', { token: sessionToken });
-    setAssessments(res.data?.assessments || []);
-    setQuestions(res.data?.questionBank || []);
+    const [asmRes, attRes] = await Promise.all([
+      platformApiFetch<{ assessments: AdminAssessmentDefinition[]; questionBank: AdminQuestionBankItem[] }>(
+        '/api/v1/admin/assessments',
+        { token: sessionToken },
+      ),
+      platformApiFetch<{ attempts: any[] }>('/api/v1/admin/assessment-attempts', { token: sessionToken }),
+    ]);
+    setAssessments(asmRes.data?.assessments || []);
+    setQuestions(asmRes.data?.questionBank || []);
+    setAttempts(attRes.data?.attempts || []);
     setLoading(false);
+  }
+
+  async function loadAttemptDetail(id: string) {
+    setSelectedAttemptId(id);
+    const res = await platformApiFetch<{ attempt: any; assessment: any; questions: any[]; result: any }>(
+      `/api/v1/admin/assessment-attempts/${id}`,
+      { token: sessionToken },
+    );
+    if (res.ok && res.data) {
+      setAttemptDetail(res.data);
+      const result = res.data.result;
+      setGradeStatus((result?.status as any) || 'under_evaluation');
+      setGradeFeedback(result?.feedback || '');
+      setGradeScore('');
+    }
+  }
+
+  async function submitGrade() {
+    if (!selectedAttemptId) return;
+    setGrading(true);
+    const res = await platformApiFetch<{ result: any }>(
+      `/api/v1/admin/assessment-attempts/${selectedAttemptId}/grade`,
+      {
+        method: 'PATCH',
+        token: sessionToken,
+        body: {
+          status: gradeStatus,
+          score: gradeScore === '' ? null : Number(gradeScore),
+          feedback: gradeFeedback,
+        },
+      },
+    );
+    setGrading(false);
+    if (res.ok) {
+      pushToast({ tone: 'success', title: 'Assessment graded' });
+      await loadAll();
+      if (selectedAttemptId) await loadAttemptDetail(selectedAttemptId);
+    } else {
+      pushToast({ tone: 'error', title: 'Grading failed', description: res.error?.message });
+    }
   }
 
   useEffect(() => {
@@ -346,11 +397,73 @@ export function AdminAssessmentsAndBankPage({
       {loading ? (
         <LoadingState label="Loading assessments & question bank..." />
       ) : view === 'reviews' ? (
-        <EmptyState
-          icon={<FileCheck2 className="w-6 h-6" />}
-          title="No open-ended assessment responses awaiting grading"
-          description="Official contributor written-response and coding assessments appear here once live server assessment sessions are submitted."
-        />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+            <h3 className="font-display text-base font-bold text-[#192448]">Grading Queue ({attempts.length})</h3>
+            {attempts.length === 0 ? (
+              <EmptyState icon={<FileCheck2 className="w-6 h-6" />} title="No assessment attempts" description="Submitted attempts will appear here." />
+            ) : (
+              attempts.map((a) => (
+                <button
+                  key={a.attemptId}
+                  type="button"
+                  onClick={() => void loadAttemptDetail(a.attemptId)}
+                  className={`w-full text-left rounded-xl border p-4 ${selectedAttemptId === a.attemptId ? 'border-[#7143EC] bg-[#F0EBFF]' : 'border-[#ECECF5] bg-[#F8F8FF]'}`}
+                >
+                  <div className="text-sm font-bold text-[#192448]">{a.assessmentTitle}</div>
+                  <div className="text-xs text-[#737B91] mt-1">
+                    {a.attemptId} · {a.status} · {a.submittedAt || a.startedAt}
+                  </div>
+                </button>
+              ))
+            )}
+          </section>
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+            {!attemptDetail ? (
+              <EmptyState icon={<FileCheck2 className="w-6 h-6" />} title="Select an attempt" description="Choose an attempt from the queue to review and grade." />
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#192448]">{attemptDetail.assessment?.title}</h3>
+                  <p className="text-xs text-[#737B91] mt-1">Attempt {attemptDetail.attempt.attemptId} · {attemptDetail.attempt.status}</p>
+                </div>
+                <div className="space-y-2">
+                  {(attemptDetail.questions || []).map((q: any) => (
+                    <div key={q.id} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3">
+                      <div className="text-xs font-semibold text-[#3B63F5]">{q.id}</div>
+                      <div className="text-xs text-[#192448] mt-1">{q.prompt}</div>
+                      <div className="text-xs text-[#737B91] mt-2">
+                        Answer: {JSON.stringify(attemptDetail.attempt.answers?.[q.id] ?? null)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <label className="space-y-1 block">
+                  <span className="text-xs font-semibold text-[#192448]">Decision</span>
+                  <select value={gradeStatus} onChange={(e) => setGradeStatus(e.target.value as any)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm">
+                    <option value="passed">Passed</option>
+                    <option value="not_passed">Not passed</option>
+                    <option value="under_evaluation">Under evaluation</option>
+                  </select>
+                </label>
+                <label className="space-y-1 block">
+                  <span className="text-xs font-semibold text-[#192448]">Score (optional)</span>
+                  <input value={gradeScore} onChange={(e) => setGradeScore(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-sm" />
+                </label>
+                <label className="space-y-1 block">
+                  <span className="text-xs font-semibold text-[#192448]">Feedback</span>
+                  <textarea value={gradeFeedback} onChange={(e) => setGradeFeedback(e.target.value)} rows={3} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] p-3 text-sm" />
+                </label>
+                <Button variant="primary" size="sm" onClick={() => void submitGrade()} disabled={grading}>
+                  {grading ? 'Saving...' : 'Submit grading decision'}
+                </Button>
+                {attemptDetail.result && (
+                  <div className="text-xs text-[#737B91]">Current result: {attemptDetail.result.status} · {attemptDetail.result.feedback}</div>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
       ) : (
         <div className="space-y-6">
           {(view === 'question_bank' || view === 'builder') && (

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Opportunity } from '../../src/types/opportunity';
+import type { AssessmentAttempt, AssessmentResult } from '../../src/types/contributorPlatform';
 import {
   AdminAssessmentDefinition,
   AdminAuditEvent,
@@ -47,6 +48,8 @@ export interface PlatformStoreState {
   supportTicketsByOrgId: Map<string, SupportTicket[]>;
   questionBank: AdminQuestionBankItem[];
   assessments: AdminAssessmentDefinition[];
+  assessmentAttempts: AssessmentAttempt[];
+  assessmentResults: AssessmentResult[];
   verificationQueue: AdminVerificationQueueItem[];
   disputes: AdminDisputeRecord[];
   auditLogs: AdminAuditEvent[];
@@ -87,6 +90,8 @@ function createEmptyStore(initialOpportunities: Opportunity[]): PlatformStoreSta
     supportTicketsByOrgId: new Map(),
     questionBank: [],
     assessments: [],
+    assessmentAttempts: [],
+    assessmentResults: [],
     verificationQueue: [],
     disputes: [],
     auditLogs: [],
@@ -543,6 +548,32 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
     status: 'published',
     questionIds: ['qb-prev-1', 'qb-prev-2'],
     updatedAt: now,
+  });
+
+  store.assessmentAttempts.push({
+    attemptId: 'att-prev-1',
+    assessmentId: 'adm-assm-prev-1',
+    status: 'under_evaluation',
+    startedAt: now,
+    lastSavedAt: now,
+    submittedAt: now,
+    answers: {
+      'qb-prev-1': { questionId: 'qb-prev-1', textResponse: 'Preview answer for grading queue.', updatedAt: now },
+      'qb-prev-2': { questionId: 'qb-prev-2', textResponse: 'Preview code review answer.', updatedAt: now },
+    },
+  });
+  store.assessmentResults.push({
+    attemptId: 'att-prev-1',
+    assessmentId: 'adm-assm-prev-1',
+    assessmentTitle: 'Practice Calibration: General Reasoning & AI Output Evaluation',
+    submissionReference: 'PREV-ATT1',
+    status: 'under_evaluation',
+    scoreReleased: false,
+    officialOutcomeLabel: 'Awaiting evaluation',
+    feedback: 'Your written responses are awaiting review.',
+    retakeEligible: true,
+    nextRecommendedAction: 'Wait for reviewer feedback.',
+    evaluatedAt: null,
   });
 
   store.verificationQueue.push(

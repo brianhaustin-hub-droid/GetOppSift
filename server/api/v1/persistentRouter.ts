@@ -1518,6 +1518,172 @@ export function createPersistentSupabaseRouter() {
     }
   });
 
+  router.get('/admin/assessment-attempts', async (req: AuthenticatedRequest, res) => {
+    try {
+      const status = String(req.query.status || '').trim();
+      const admin = adminClient();
+      let q = admin.from('assessment_attempts').select('*').order('started_at', { ascending: false });
+      if (status) q = q.eq('status', status);
+      const { data: attempts, error } = await q;
+      if (error) throw error;
+      const { data: assessments } = await admin.from('assessments').select('id,title');
+      const { data: results } = await admin.from('assessment_results').select('*');
+      const titleById = new Map((assessments || []).map((a: Record<string, unknown>) => [String(a.id), String(a.title)]));
+      const resultByAttempt = new Map((results || []).map((r: Record<string, unknown>) => [String(r.attempt_id), r]));
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        attempts: ((attempts || []) as Record<string, unknown>[]).map((a) => ({
+          attemptId: String(a.id),
+          assessmentId: String(a.assessment_id),
+          assessmentTitle: titleById.get(String(a.assessment_id)) || String(a.assessment_id),
+          status: String(a.status),
+          startedAt: new Date(String(a.started_at)).toISOString(),
+          lastSavedAt: new Date(String(a.last_saved_at)).toISOString(),
+          submittedAt: a.submitted_at ? new Date(String(a.submitted_at)).toISOString() : null,
+          answers: a.answers || {},
+          result: resultByAttempt.get(String(a.id))
+            ? {
+                attemptId: String(resultByAttempt.get(String(a.id))!.attempt_id),
+                assessmentId: String(resultByAttempt.get(String(a.id))!.assessment_id),
+                assessmentTitle: titleById.get(String(resultByAttempt.get(String(a.id))!.assessment_id)) || String(resultByAttempt.get(String(a.id))!.assessment_id),
+                submissionReference: String(resultByAttempt.get(String(a.id))!.submission_reference),
+                status: String(resultByAttempt.get(String(a.id))!.status),
+                scoreReleased: Boolean(resultByAttempt.get(String(a.id))!.score_released),
+                officialOutcomeLabel: String(resultByAttempt.get(String(a.id))!.official_outcome_label || ''),
+                feedback: resultByAttempt.get(String(a.id))!.feedback === null ? null : String(resultByAttempt.get(String(a.id))!.feedback),
+                retakeEligible: Boolean(resultByAttempt.get(String(a.id))!.retake_eligible),
+                nextRecommendedAction: String(resultByAttempt.get(String(a.id))!.next_recommended_action || ''),
+                evaluatedAt: resultByAttempt.get(String(a.id))!.evaluated_at ? new Date(String(resultByAttempt.get(String(a.id))!.evaluated_at)).toISOString() : null,
+              }
+            : null,
+        })),
+      });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/assessment-attempts/:attemptId', async (req: AuthenticatedRequest, res) => {
+    try {
+      const admin = adminClient();
+      const { data: attempt, error } = await admin.from('assessment_attempts').select('*').eq('id', req.params.attemptId).maybeSingle();
+      if (error) throw error;
+      if (!attempt) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Attempt not found.' } });
+        return;
+      }
+      const { data: assessment } = await admin.from('assessments').select('*').eq('id', attempt.assessment_id).maybeSingle();
+      const { data: questions } = await admin.from('assessment_questions').select('*').eq('assessment_id', attempt.assessment_id);
+      const { data: result } = await admin.from('assessment_results').select('*, assessments(title)').eq('attempt_id', req.params.attemptId).maybeSingle();
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        attempt: {
+          attemptId: String(attempt.id),
+          assessmentId: String(attempt.assessment_id),
+          status: String(attempt.status),
+          startedAt: new Date(String(attempt.started_at)).toISOString(),
+          lastSavedAt: new Date(String(attempt.last_saved_at)).toISOString(),
+          submittedAt: attempt.submitted_at ? new Date(String(attempt.submitted_at)).toISOString() : null,
+          answers: attempt.answers || {},
+        },
+        assessment: assessment
+          ? {
+              id: String(assessment.id),
+              title: String(assessment.title),
+              category: String(assessment.category),
+              passingScorePercent: Number(assessment.passing_score_percent),
+              questionIds: ((questions || []) as Record<string, unknown>[]).map((q) => String(q.id)),
+            }
+          : null,
+        questions: ((questions || []) as Record<string, unknown>[]).map((q) => ({
+          id: String(q.id),
+          format: String(q.format),
+          prompt: String(q.prompt),
+        })),
+        result: result
+          ? {
+              attemptId: String(result.attempt_id),
+              assessmentId: String(result.assessment_id),
+              assessmentTitle: String((result.assessments as Record<string, unknown> | undefined)?.title || assessment?.title || ''),
+              submissionReference: String(result.submission_reference),
+              status: String(result.status),
+              scoreReleased: Boolean(result.score_released),
+              officialOutcomeLabel: String(result.official_outcome_label || ''),
+              feedback: result.feedback === null ? null : String(result.feedback),
+              retakeEligible: Boolean(result.retake_eligible),
+              nextRecommendedAction: String(result.next_recommended_action || ''),
+              evaluatedAt: result.evaluated_at ? new Date(String(result.evaluated_at)).toISOString() : null,
+            }
+          : null,
+      });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.patch('/admin/assessment-attempts/:attemptId/grade', async (req: AuthenticatedRequest, res) => {
+    const parsed = z
+      .object({
+        status: z.enum(['passed', 'not_passed', 'under_evaluation']),
+        score: z.number().min(0).max(100).nullable().optional(),
+        feedback: z.string().max(4000).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const admin = adminClient();
+      const { data: attempt, error: ae } = await admin.from('assessment_attempts').select('*').eq('id', req.params.attemptId).maybeSingle();
+      if (ae) throw ae;
+      if (!attempt) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Attempt not found.' } });
+        return;
+      }
+      const now = new Date().toISOString();
+      const { error: ue } = await admin.from('assessment_attempts').update({ status: parsed.data.status, last_saved_at: now }).eq('id', req.params.attemptId);
+      if (ue) throw ue;
+      const { data: existing } = await admin.from('assessment_results').select('*').eq('attempt_id', req.params.attemptId).maybeSingle();
+      const payload = {
+        attempt_id: req.params.attemptId,
+        assessment_id: attempt.assessment_id,
+        contributor_id: attempt.contributor_id,
+        submission_reference: existing?.submission_reference || `AS-${String(req.params.attemptId).slice(0, 8).toUpperCase()}`,
+        status: parsed.data.status,
+        score_released: parsed.data.status !== 'under_evaluation',
+        official_outcome_label:
+          parsed.data.status === 'passed' ? 'Passed' : parsed.data.status === 'not_passed' ? 'Not passed' : 'Awaiting evaluation',
+        feedback:
+          parsed.data.feedback !== undefined
+            ? parsed.data.feedback
+            : existing?.feedback || null,
+        retake_eligible: parsed.data.status === 'not_passed',
+        next_recommended_action:
+          parsed.data.status === 'passed'
+            ? 'View eligible opportunities.'
+            : parsed.data.status === 'not_passed'
+              ? 'Review feedback before retaking.'
+              : 'Wait for reviewer feedback.',
+        evaluated_at: now,
+      };
+      const { data: result, error: re } = await admin.from('assessment_results').upsert(payload, { onConflict: 'attempt_id' }).select('*').single();
+      if (re) throw re;
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'admin_assessment_graded',
+        targetType: 'assessment_attempt',
+        targetId: req.params.attemptId,
+        summary: `Graded assessment attempt ${req.params.attemptId} as ${parsed.data.status}`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, result: { attemptId: String(result.attempt_id), status: String(result.status), feedback: result.feedback === null ? null : String(result.feedback) } });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
   router.get('/admin/projects', async (req: AuthenticatedRequest, res) => {
     try {
       res.json({ ok: true, requestId: req.requestId, projects: await listAllProjects() });

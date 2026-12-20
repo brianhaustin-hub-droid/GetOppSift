@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { z } from 'zod';
 import express, { Response } from 'express';
 import type {
   CompanyAnalyticsSummary,
@@ -2992,6 +2993,118 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     res.status(201).json({ ok: true, requestId: req.requestId, assessment: item });
   });
 
+  router.get('/admin/assessment-attempts', (req: AuthenticatedRequest, res) => {
+    const status = String(req.query.status || '').trim();
+    const attempts = store.assessmentAttempts.filter((a) => !status || a.status === status);
+    const resultsByAttempt = new Map(store.assessmentResults.map((r) => [r.attemptId, r]));
+    res.json({
+      ok: true,
+      requestId: req.requestId,
+      attempts: attempts.map((a) => ({
+        ...a,
+        assessmentTitle:
+          store.assessments.find((asm) => asm.id === a.assessmentId)?.title || a.assessmentId,
+        result: resultsByAttempt.get(a.attemptId) || null,
+      })),
+    });
+  });
+
+  router.get('/admin/assessment-attempts/:attemptId', (req: AuthenticatedRequest, res) => {
+    const attempt = store.assessmentAttempts.find((a) => a.attemptId === req.params.attemptId);
+    if (!attempt) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Attempt not found.' } });
+      return;
+    }
+    const assessment = store.assessments.find((a) => a.id === attempt.assessmentId) || null;
+    const questions = assessment
+      ? store.questionBank.filter((q) => assessment.questionIds.includes(q.id))
+      : [];
+    const result = store.assessmentResults.find((r) => r.attemptId === attempt.attemptId) || null;
+    res.json({
+      ok: true,
+      requestId: req.requestId,
+      attempt,
+      assessment,
+      questions,
+      result,
+    });
+  });
+
+  router.patch('/admin/assessment-attempts/:attemptId/grade', (req: AuthenticatedRequest, res) => {
+    const parsed = z
+      .object({
+        status: z.enum(['passed', 'not_passed', 'under_evaluation']),
+        score: z.number().min(0).max(100).nullable().optional(),
+        feedback: z.string().max(4000).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendValidationError(req, res, parsed.error.flatten());
+      return;
+    }
+    const attempt = store.assessmentAttempts.find((a) => a.attemptId === req.params.attemptId);
+    if (!attempt) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Attempt not found.' } });
+      return;
+    }
+    const now = new Date().toISOString();
+    attempt.status = parsed.data.status;
+    let result = store.assessmentResults.find((r) => r.attemptId === attempt.attemptId);
+    if (!result) {
+      const assessment = store.assessments.find((a) => a.id === attempt.assessmentId);
+      result = {
+        attemptId: attempt.attemptId,
+        assessmentId: attempt.assessmentId,
+        assessmentTitle: assessment?.title || attempt.assessmentId,
+        submissionReference: `ADM-${attempt.attemptId.slice(-6).toUpperCase()}`,
+        status: parsed.data.status,
+        scoreReleased: parsed.data.status !== 'under_evaluation',
+        officialOutcomeLabel:
+          parsed.data.status === 'passed'
+            ? 'Passed'
+            : parsed.data.status === 'not_passed'
+              ? 'Not passed'
+              : 'Awaiting evaluation',
+        feedback: parsed.data.feedback || null,
+        retakeEligible: parsed.data.status === 'not_passed',
+        nextRecommendedAction:
+          parsed.data.status === 'passed'
+            ? 'View eligible opportunities.'
+            : parsed.data.status === 'not_passed'
+              ? 'Review feedback before retaking.'
+              : 'Wait for reviewer feedback.',
+        evaluatedAt: now,
+      };
+      store.assessmentResults.unshift(result);
+    } else {
+      result.status = parsed.data.status;
+      result.scoreReleased = parsed.data.status !== 'under_evaluation';
+      result.officialOutcomeLabel =
+        parsed.data.status === 'passed'
+          ? 'Passed'
+          : parsed.data.status === 'not_passed'
+            ? 'Not passed'
+            : 'Awaiting evaluation';
+      if (parsed.data.feedback !== undefined) result.feedback = parsed.data.feedback || null;
+      result.retakeEligible = parsed.data.status === 'not_passed';
+      result.evaluatedAt = now;
+      if (parsed.data.score !== undefined && parsed.data.score !== null) {
+        result.feedback = `${result.feedback || ''}\nServer score: ${parsed.data.score}%`.trim();
+      }
+    }
+    recordAuditEvent(store, {
+      actorUid: req.auth!.uid,
+      actorEmail: req.auth!.email,
+      actorRole: 'admin',
+      action: 'admin_assessment_graded',
+      targetType: 'assessment_attempt',
+      targetId: attempt.attemptId,
+      summary: `Graded assessment attempt ${attempt.attemptId} as ${parsed.data.status}`,
+      requestId: req.requestId,
+    });
+    res.json({ ok: true, requestId: req.requestId, attempt, result });
+  });
+
   router.get('/admin/projects', (req: AuthenticatedRequest, res) => {
     res.json({
       ok: true,
@@ -3305,6 +3418,41 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       requestId: req.requestId,
     });
     res.json({ ok: true, requestId: req.requestId, settings: store.platformSettings });
+  });
+
+  // Preview contributor assessment visibility (development preview only)
+  router.get('/contributor/assessments', (req: AuthenticatedRequest, res) => {
+    const assessments = store.assessments
+      .filter((a) => a.status === 'published')
+      .map((a) => ({
+        id: a.id,
+        title: a.title,
+        category: a.category,
+        description: '',
+        requiredForOnboarding: false,
+        estimatedMinutes: a.timeLimitMinutes,
+        timeLimitMinutes: a.timeLimitMinutes,
+        allowSaveAndResume: true,
+        retakePolicySummary: 'Retakes are reviewed by OppSift quality operations.',
+        skillsTested: [],
+        formatSummary: 'Server-assessed qualification',
+        instructions: [],
+        preparationNotes: [],
+        accessibilityNotes: '',
+        eligible: true,
+        questions: [],
+      }));
+    res.json({
+      ok: true,
+      requestId: req.requestId,
+      assessments,
+      attempts: store.assessmentAttempts,
+      results: store.assessmentResults,
+    });
+  });
+
+  router.get('/contributor/assessment-results', (req: AuthenticatedRequest, res) => {
+    res.json({ ok: true, requestId: req.requestId, results: store.assessmentResults });
   });
 
   // Part 5 Commercial Validation, Managed Pilots, CRM, Financial & Investor Readiness
