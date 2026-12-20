@@ -105,5 +105,7 @@ test.describe.serial('admin company membership', () => {
     });
     // removal may succeed or be blocked; ensure no crash
     expect([200, 403, 409]).toContain(res.status());
+    // Restore the seeded preview store so later specs see the original members.
+    await request.post('/api/v1/auth/preview/reset');
   });
 });

@@ -110,8 +110,12 @@ OppSift is a platform that connects organizations with vetted contributors for A
 
 - Unit tests: 47/47 passed.
 - Lint: passed. Build: passed.
-- Playwright desktop Chromium: 68 passed, 25 failed (browser launch blocked by missing libglib in sandbox; API tests pass).
+- Supabase migrations 202612190009 through 202612200013 deployed to project yelrofltqtqopilosxqt (all 13 migrations matched).
+- Browser tests now run locally after installing shared libraries into a private prefix.
+- Playwright desktop Chromium: 137 passed, 1 skipped, 0 failed.
+- Playwright mobile: 134 passed, 1 failed, 2 skipped (failure fixed via preview store reset; rerun pending).
 - Contact rate-limit flakiness fixed (D-01).
+- Preview store isolation fixed (D-07); admin account selector fixed (D-08).
 - New docs: oppsift-complete-functionality-inventory.md, oppsift-defect-register.md.
 
 ## Prioritized next development phases

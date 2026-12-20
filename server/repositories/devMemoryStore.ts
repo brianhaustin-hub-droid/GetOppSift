@@ -620,11 +620,21 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
 }
 
 let singletonStore: PlatformStoreState | null = null;
+let singletonInitialOpportunities: Opportunity[] = [];
 
 export function getPlatformStore(initialOpportunities: Opportunity[] = []): PlatformStoreState {
   if (!singletonStore) {
+    singletonInitialOpportunities = initialOpportunities;
     singletonStore = seedDevelopmentStore(createEmptyStore(initialOpportunities));
   }
+  return singletonStore;
+}
+
+/** Preview/test helper: restore the seeded in-memory store in place. */
+export function resetPlatformStore(): PlatformStoreState {
+  if (!singletonStore) return getPlatformStore();
+  const fresh = seedDevelopmentStore(createEmptyStore(singletonInitialOpportunities));
+  Object.assign(singletonStore, fresh);
   return singletonStore;
 }
 

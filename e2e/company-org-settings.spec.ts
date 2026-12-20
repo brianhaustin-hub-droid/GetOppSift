@@ -14,6 +14,10 @@ async function enterPreview(
 }
 
 test.describe.serial('company organization settings (demo mode)', () => {
+  test.beforeAll(async ({ request }) => {
+    await request.post('/api/v1/auth/preview/reset');
+  });
+
   test('unauthenticated users cannot open organization settings', async ({ page }) => {
     await page.goto('/company/settings');
     await expect(page).toHaveURL(/login/);

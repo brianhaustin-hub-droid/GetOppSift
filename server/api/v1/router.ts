@@ -36,6 +36,7 @@ import {
   defaultCompanyUserPreferences,
   getCompanyUserPreferences,
   getPlatformStore,
+  resetPlatformStore,
   pushCompanyNotification,
   recordAuditEvent,
 } from '../../repositories/devMemoryStore';
@@ -354,6 +355,15 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   // =========================================================================
   // 1. AUTH & DEVELOPMENT PREVIEW SESSIONS (Disabled in Production Builds)
   // =========================================================================
+
+  router.post(
+    '/auth/preview/reset',
+    requireNonProductionPreview,
+    (req: AuthenticatedRequest, res) => {
+      resetPlatformStore();
+      res.json({ ok: true, requestId: req.requestId });
+    },
+  );
 
   router.post(
     '/auth/preview/login',
