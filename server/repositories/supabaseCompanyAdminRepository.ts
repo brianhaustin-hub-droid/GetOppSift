@@ -878,3 +878,151 @@ export async function updateSupportTicketStatus(ticketId: string, actorId: strin
   await writeAudit({ actorId, actorEmail: '', actorRole: 'admin', action: 'admin_support_status_updated', targetType: 'support_ticket', targetId: ticketId, summary: `Support ticket ${data.reference_number}: ${current} -> ${nextStatus}` });
   return mapSupportTicket(data);
 }
+
+// ---------------------------------------------------------------------------
+// Administrator: organization governance (suspension / reactivation)
+// ---------------------------------------------------------------------------
+
+export async function listAdminOrganizations(filters: { q?: string; status?: string } = {}) {
+  const admin = adminClient();
+  let query = admin.from('organizations').select('*').order('created_at', { ascending: false }).limit(500);
+  if (filters.status) query = query.eq('status', filters.status);
+  const { data, error } = await query;
+  if (error) throw error;
+  let rows = ((data || []) as Row[]).map(mapOrganization);
+  if (filters.q) {
+    const q = filters.q.trim().toLowerCase();
+    rows = rows.filter((r) => (r.name + ' ' + (r.legalEntityName || '') + ' ' + r.id).toLowerCase().includes(q));
+  }
+  return rows;
+}
+
+export async function getOrganizationStatusEvents(orgId: string) {
+  const admin = adminClient();
+  const { data, error } = await admin
+    .from('organization_status_events')
+    .select('*')
+    .eq('organization_id', orgId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  return ((data || []) as Row[]).map((e) => ({
+    id: String(e.id),
+    organizationId: String(e.organization_id),
+    actorId: e.actor_id ? String(e.actor_id) : null,
+    previousStatus: String(e.previous_status),
+    newStatus: String(e.new_status),
+    reason: String(e.reason || ''),
+    createdAt: iso(e.created_at),
+  }));
+}
+
+export async function suspendOrganization(orgId: string, actorId: string, actorEmail: string | null, reason: string) {
+  const admin = adminClient();
+  if (!reason || reason.trim().length < 3) throw fail('A suspension reason is required.', 400, 'reason_required');
+  const { data: org, error } = await admin.from('organizations').select('id,name,status').eq('id', orgId).maybeSingle<Row>();
+  if (error) throw error;
+  if (!org) throw fail('Organization not found.', 404, 'not_found');
+  if (String(org.status || 'active') === 'suspended') {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'organization_suspension_rejected', targetType: 'organization', targetId: orgId, summary: 'Duplicate organization suspension attempt.' }).catch(() => undefined);
+    throw fail('Organization is already suspended.', 409, 'already_suspended');
+  }
+  const previousStatus = String(org.status || 'active');
+  const now = new Date().toISOString();
+  const { error: ue } = await admin
+    .from('organizations')
+    .update({ status: 'suspended', suspended_at: now, suspended_by: actorId, suspension_reason: reason.trim(), updated_at: now })
+    .eq('id', orgId);
+  if (ue) throw ue;
+  await admin.from('organization_status_events').insert({
+    organization_id: orgId,
+    actor_id: actorId,
+    previous_status: previousStatus,
+    new_status: 'suspended',
+    reason: reason.trim(),
+  });
+  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'organization_suspended', targetType: 'organization', targetId: orgId, summary: `Suspended organization ${org.name}: ${reason.trim()}` });
+  const updated = await admin.from('organizations').select('*').eq('id', orgId).single<Row>();
+  return mapOrganization(updated.data as Row);
+}
+
+export async function reactivateOrganization(orgId: string, actorId: string, actorEmail: string | null, reason: string) {
+  const admin = adminClient();
+  if (!reason || reason.trim().length < 3) throw fail('A reactivation reason is required.', 400, 'reason_required');
+  const { data: org, error } = await admin.from('organizations').select('id,name,status').eq('id', orgId).maybeSingle<Row>();
+  if (error) throw error;
+  if (!org) throw fail('Organization not found.', 404, 'not_found');
+  if (String(org.status || 'active') !== 'suspended') {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'organization_reactivation_rejected', targetType: 'organization', targetId: orgId, summary: 'Reactivation attempted on non-suspended organization.' }).catch(() => undefined);
+    throw fail('Organization is not suspended.', 409, 'not_suspended');
+  }
+  const previousStatus = 'suspended';
+  const now = new Date().toISOString();
+  const { error: ue } = await admin
+    .from('organizations')
+    .update({ status: 'active', reactivated_at: now, reactivated_by: actorId, reactivation_reason: reason.trim(), updated_at: now })
+    .eq('id', orgId);
+  if (ue) throw ue;
+  await admin.from('organization_status_events').insert({
+    organization_id: orgId,
+    actor_id: actorId,
+    previous_status: previousStatus,
+    new_status: 'active',
+    reason: reason.trim(),
+  });
+  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'organization_reactivated', targetType: 'organization', targetId: orgId, summary: `Reactivated organization ${org.name}: ${reason.trim()}` });
+  const updated = await admin.from('organizations').select('*').eq('id', orgId).single<Row>();
+  return mapOrganization(updated.data as Row);
+}
+
+export async function getAdminOrganization(orgId: string) {
+  const admin = adminClient();
+  const { data, error } = await admin.from('organizations').select('*').eq('id', orgId).maybeSingle<Row>();
+  if (error) throw error;
+  if (!data) throw fail('Organization not found.', 404, 'not_found');
+  return mapOrganization(data);
+}
+
+export async function getAdminOrganizationMembers(orgId: string) {
+  const bundle = await (await import('./supabasePlatformRepository')).getOrganizationBundle(orgId);
+  return bundle ? bundle.members : [];
+}
+
+export async function removeOrganizationMember(orgId: string, memberId: string, actorId: string) {
+  const admin = adminClient();
+  const { data: existing, error } = await admin.from('organization_members').select('*').eq('id', memberId).eq('organization_id', orgId).maybeSingle<Row>();
+  if (error) throw error;
+  if (!existing) throw fail('Organization member not found.', 404, 'not_found');
+  if (String(existing.user_id) === actorId) throw fail('You cannot remove yourself from the organization.', 403, 'separation_of_duties');
+  if (String(existing.role) === 'owner') {
+    const { count } = await admin.from('organization_members').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).eq('role', 'owner').eq('status', 'active');
+    if ((count || 0) <= 1) throw fail('An organization must keep at least one active owner.', 409, 'last_owner');
+  }
+  const { error: de } = await admin.from('organization_members').delete().eq('id', memberId).eq('organization_id', orgId);
+  if (de) throw de;
+  await writeAudit({ actorId, actorEmail: '', actorRole: 'company', action: 'company_member_removed', targetType: 'organization_member', targetId: memberId, summary: `Removed organization member ${memberId}` });
+  return { id: memberId, removed: true };
+}
+
+export async function transferOrganizationOwnership(orgId: string, targetMemberId: string, actorId: string) {
+  const admin = adminClient();
+  const { data: target, error } = await admin.from('organization_members').select('*').eq('id', targetMemberId).eq('organization_id', orgId).maybeSingle<Row>();
+  if (error) throw error;
+  if (!target) throw fail('Target member not found.', 404, 'not_found');
+  if (String(target.status) !== 'active') throw fail('Target member must be active.', 409, 'invalid_status');
+  // promote target to owner
+  const { error: ue } = await admin.from('organization_members').update({ role: 'owner', updated_at: new Date().toISOString() }).eq('id', targetMemberId);
+  if (ue) throw ue;
+  // demote actor if they are an owner and not the same target
+  if (String(target.user_id) !== actorId) {
+    const { data: actorMember } = await admin.from('organization_members').select('id,role').eq('organization_id', orgId).eq('user_id', actorId).maybeSingle<Row>();
+    if (actorMember && String(actorMember.role) === 'owner') {
+      const { count } = await admin.from('organization_members').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).eq('role', 'owner').eq('status', 'active');
+      if ((count || 0) > 1) {
+        await admin.from('organization_members').update({ role: 'admin', updated_at: new Date().toISOString() }).eq('id', String(actorMember.id));
+      }
+    }
+  }
+  await writeAudit({ actorId, actorEmail: '', actorRole: 'company', action: 'company_ownership_transferred', targetType: 'organization_member', targetId: targetMemberId, summary: `Transferred ownership to member ${targetMemberId}` });
+  return { targetMemberId, transferred: true };
+}

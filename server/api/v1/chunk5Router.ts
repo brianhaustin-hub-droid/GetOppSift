@@ -68,8 +68,16 @@ import {
   isTrustedGrantAuthority,
   listAdminRoleUsers,
   listAdminAccounts,
+  listAdminOrganizations,
+  getAdminOrganization,
+  getAdminOrganizationMembers,
+  getOrganizationStatusEvents,
   reactivateAccount,
+  reactivateOrganization,
+  removeOrganizationMember,
   suspendAccount,
+  suspendOrganization,
+  transferOrganizationOwnership,
   listCompanySupportTickets,
   listOrganizationTasks,
   revokeAdminRole,
@@ -314,6 +322,24 @@ export function createChunk5PersistentRouter() {
       return;
     }
     next('router');
+  });
+
+  // Block writes when the caller's organization is suspended (persistent sessions).
+  router.use(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') { next(); return; }
+    if (req.auth?.role === 'admin') { next(); return; }
+    const orgId = req.auth?.organizationId;
+    if (!orgId) { next(); return; }
+    try {
+      const org = await getAdminOrganization(orgId);
+      if ((org.organizationStatus || org.status) === 'suspended') {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'organization_suspended', message: 'This organization is suspended and cannot perform this action.' } });
+        return;
+      }
+    } catch {
+      // fall through
+    }
+    next();
   });
 
   router.use('/admin', requireAuth, requireRole('admin'));
@@ -833,6 +859,75 @@ export function createChunk5PersistentRouter() {
     }
   });
 
+  router.get('/admin/organizations', async (req: AuthenticatedRequest, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      res.json({ ok: true, requestId: req.requestId, organizations: await listAdminOrganizations({ q, status }) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies', async (req: AuthenticatedRequest, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const orgs = await listAdminOrganizations({ q, status });
+      res.json({ ok: true, requestId: req.requestId, companies: orgs, organizations: orgs });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies/:orgId', async (req: AuthenticatedRequest, res) => {
+    try {
+      const org = await getAdminOrganization(req.params.orgId);
+      const members = await getAdminOrganizationMembers(req.params.orgId);
+      res.json({ ok: true, requestId: req.requestId, company: org, organization: org, members });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies/:orgId/status-events', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, events: await getOrganizationStatusEvents(req.params.orgId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies/:orgId/members', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, members: await getAdminOrganizationMembers(req.params.orgId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/companies/:orgId/suspend', async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const org = await suspendOrganization(req.params.orgId, req.auth!.uid, req.auth!.email, parsed.data.reason);
+      res.json({ ok: true, requestId: req.requestId, company: org, organization: org });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/companies/:orgId/reactivate', async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const org = await reactivateOrganization(req.params.orgId, req.auth!.uid, req.auth!.email, parsed.data.reason);
+      res.json({ ok: true, requestId: req.requestId, company: org, organization: org });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
   router.patch('/admin/assessments/:id/status', async (req: AuthenticatedRequest, res) => {
     const parsed = z.object({ status: z.enum(['published', 'archived']) }).safeParse(req.body);
     if (!parsed.success) return validation(req, res, parsed.error.flatten());
@@ -1131,6 +1226,34 @@ export function createChunk5PersistentRouter() {
       if (!parsed.success) return validation(req, res, parsed.error.flatten());
       try {
         res.json({ ok: true, requestId: req.requestId, member: await updateOrganizationMember(req.auth!.organizationId!, req.params.memberId, req.auth!.uid, parsed.data) });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.delete(
+    '/companies/team/members/:memberId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await removeOrganizationMember(req.auth!.organizationId!, req.params.memberId, req.auth!.uid);
+        res.json({ ok: true, requestId: req.requestId, ...result });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/team/members/:memberId/transfer-ownership',
+    requireAuth,
+    requireCompanyPermission(['owner']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await transferOrganizationOwnership(req.auth!.organizationId!, req.params.memberId, req.auth!.uid);
+        res.json({ ok: true, requestId: req.requestId, ...result });
       } catch (error) {
         sendError(req, res, error);
       }

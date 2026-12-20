@@ -99,16 +99,16 @@ OppSift is a platform that connects organizations with vetted contributors for A
 - No trusted platform owner is configured by default; role granting is disabled until configured.
 - Cross-organization header selection cannot be exercised in demo mode.
 - Live Supabase operations require staging test accounts.
-- Company member role changes and organization suspension remain future work.
+- Admin Phase 2B.3 implemented: organization suspension/reactivation, membership role changes, suspension, removal, ownership transfer safeguards, server-side enforcement, audit history.
 
 ## Current development phase
 
-- Admin Phase 2B.2: Secure Account Suspension, Reactivation and Access Control (implemented, demo-tested).
+- Admin Phase 2B.3: Organization Governance, Company Membership and Role Management (implemented, demo-tested).
 
 ## Prioritized next development phases
 
-1. Admin Phase 2B.3: Company membership role management.
-2. Admin Phase 2B.4: Organization suspension and reactivation.
-3. Audit log filtering and pagination.
+1. Admin Phase 2B.4: Audit log filtering and pagination.
+2. Payment provider integration.
+3. Identity verification provider integration.
 5. Payment provider integration.
 6. Identity verification provider integration.

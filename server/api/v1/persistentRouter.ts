@@ -117,6 +117,16 @@ import {
   updateTimeSession,
   writeAudit,
 } from '../../repositories/supabasePlatformRepository';
+import {
+  getAdminOrganization,
+  getAdminOrganizationMembers,
+  getOrganizationStatusEvents,
+  listAdminOrganizations,
+  reactivateOrganization,
+  removeOrganizationMember,
+  suspendOrganization,
+  transferOrganizationOwnership,
+} from '../../repositories/supabaseCompanyAdminRepository';
 
 const identitySessionSchema = z.object({
   countryCode: z.string().trim().min(2).max(80),
@@ -205,6 +215,23 @@ export function createPersistentSupabaseRouter() {
       return;
     }
     next('router');
+  });
+
+  router.use(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') { next(); return; }
+    if (req.auth?.role === 'admin') { next(); return; }
+    const orgId = req.auth?.organizationId;
+    if (!orgId) { next(); return; }
+    try {
+      const org = await getAdminOrganization(orgId);
+      if ((org.organizationStatus || org.status) === 'suspended') {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'organization_suspended', message: 'This organization is suspended and cannot perform this action.' } });
+        return;
+      }
+    } catch {
+      // fall through
+    }
+    next();
   });
 
   // Public persistent portfolio lookup (no auth required).
@@ -1346,7 +1373,36 @@ export function createPersistentSupabaseRouter() {
 
   router.get('/admin/companies', async (req: AuthenticatedRequest, res) => {
     try {
-      res.json({ ok: true, requestId: req.requestId, companies: await listAllOrganizations() });
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const orgs = await listAdminOrganizations({ q, status });
+      res.json({ ok: true, requestId: req.requestId, companies: orgs, organizations: orgs });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies/:orgId', async (req: AuthenticatedRequest, res) => {
+    try {
+      const org = await getAdminOrganization(req.params.orgId);
+      const members = await getAdminOrganizationMembers(req.params.orgId);
+      res.json({ ok: true, requestId: req.requestId, company: org, organization: org, members });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies/:orgId/status-events', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, events: await getOrganizationStatusEvents(req.params.orgId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/companies/:orgId/members', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, members: await getAdminOrganizationMembers(req.params.orgId) });
     } catch (error) {
       sendError(req, res, error);
     }
@@ -1371,6 +1427,28 @@ export function createPersistentSupabaseRouter() {
         requestId: req.requestId,
       });
       res.json({ ok: true, requestId: req.requestId, company });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/companies/:orgId/suspend', async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const org = await suspendOrganization(req.params.orgId, req.auth!.uid, req.auth!.email, parsed.data.reason);
+      res.json({ ok: true, requestId: req.requestId, company: org, organization: org });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/companies/:orgId/reactivate', async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const org = await reactivateOrganization(req.params.orgId, req.auth!.uid, req.auth!.email, parsed.data.reason);
+      res.json({ ok: true, requestId: req.requestId, company: org, organization: org });
     } catch (error) {
       sendError(req, res, error);
     }

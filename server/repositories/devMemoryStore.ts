@@ -32,6 +32,7 @@ export interface PlatformStoreState {
   portfoliosByUid: Map<string, ContributorPortfolio>;
   organizationsById: Map<string, CompanyOrganization>;
   membersByOrgId: Map<string, OrganizationMember[]>;
+  organizationStatusEvents: Map<string, Array<Record<string, unknown>>>;
   teamInvitesByOrgId: Map<string, CompanyTeamInvitation[]>;
   projectsById: Map<string, CompanyProject>;
   shortlistedByOrgId: Map<string, Set<string>>;
@@ -74,6 +75,7 @@ function createEmptyStore(initialOpportunities: Opportunity[]): PlatformStoreSta
     portfoliosByUid: new Map(),
     organizationsById: new Map(),
     membersByOrgId: new Map(),
+  organizationStatusEvents: new Map(),
     teamInvitesByOrgId: new Map(),
     projectsById: new Map(),
     shortlistedByOrgId: new Map(),
@@ -356,6 +358,8 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
     billingContactEmail: 'billing.preview@oppsift.local',
     primaryRepresentative: 'Claire Bennett (Preview)',
     verificationStatus: 'pending_review',
+    organizationStatus: 'active',
+    status: 'active',
     onboardingCompleted: true,
     onboardingStep: 10,
     projectGoals: ['Model response evaluation', 'Code correctness benchmarking'],

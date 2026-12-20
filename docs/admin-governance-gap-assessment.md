@@ -370,4 +370,5 @@ Status: implemented for Contributor and Company accounts in demo and persistent 
 - Self-suspension, last-administrator and protected-owner safeguards implemented.
 - Historical data preserved.
 - Audit events recorded.
-- Remaining: organization-wide suspension, company membership role management, live Supabase deployment of migration.
+- Phase 2B.3 implemented: organization suspension/reactivation, membership role changes, suspension/reactivation, removal, ownership transfer safeguards, server-side enforcement, audit history.
+- Remaining: live Supabase deployment of migrations, browser E2E execution in CI.

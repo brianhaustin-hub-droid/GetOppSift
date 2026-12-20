@@ -208,6 +208,8 @@ export interface CompanyOrganization {
   billingContactEmail: string;
   primaryRepresentative: string;
   verificationStatus: 'unverified' | 'pending_review' | 'verified' | 'action_required';
+  organizationStatus?: 'active' | 'suspended';
+  status?: 'active' | 'suspended';
   onboardingCompleted: boolean;
   onboardingStep: number;
   projectGoals: string[];

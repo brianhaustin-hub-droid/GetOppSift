@@ -2071,6 +2071,8 @@ export function mapOrganization(row: Row): CompanyOrganization {
     billingContactEmail: String(row.billing_contact_email || ''),
     primaryRepresentative: String(row.primary_representative || ''),
     verificationStatus: String(row.verification_status || 'unverified') as CompanyOrganization['verificationStatus'],
+    organizationStatus: String(row.status || 'active') as 'active' | 'suspended',
+    status: String(row.status || 'active') as 'active' | 'suspended',
     onboardingCompleted: Boolean(row.onboarding_completed),
     onboardingStep: Number(row.onboarding_step || 1),
     projectGoals: arr(row.project_goals),

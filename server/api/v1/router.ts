@@ -304,6 +304,24 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     next();
   });
 
+  // Block writes when the caller's organization is suspended (preview sessions).
+  router.use((req: AuthenticatedRequest, res, next) => {
+    if (req.auth?.authSource !== 'preview') { next(); return; }
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') { next(); return; }
+    const orgId = req.auth?.organizationId;
+    if (!orgId) { next(); return; }
+    const org = store.organizationsById.get(orgId);
+    if (org && (org.organizationStatus || org.status) === 'suspended') {
+      res.status(403).json({
+        ok: false,
+        requestId: req.requestId,
+        error: { code: 'organization_suspended', message: 'This organization is suspended and cannot perform this action.' },
+      });
+      return;
+    }
+    next();
+  });
+
   // Persistent Supabase-backed workflows for verified Supabase sessions.
   // Development preview sessions fall through to the existing preview routes.
   router.use(createChunk5PersistentRouter());
@@ -2149,6 +2167,67 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     },
   );
 
+  router.delete(
+    '/companies/team/members/:memberId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const members = store.membersByOrgId.get(orgId) || [];
+      const member = members.find((m) => m.id === req.params.memberId);
+      if (!member) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Organization member not found.' } });
+        return;
+      }
+      if (member.uid === req.auth!.uid) {
+        res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'separation_of_duties', message: 'You cannot remove yourself from the organization.' } });
+        return;
+      }
+      if (member.role === 'owner') {
+        const activeOwners = members.filter((m) => m.role === 'owner' && m.status === 'active').length;
+        if (activeOwners <= 1) {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'last_owner', message: 'An organization must keep at least one active owner.' } });
+          return;
+        }
+      }
+      const next = members.filter((m) => m.id !== req.params.memberId);
+      store.membersByOrgId.set(orgId, next);
+      recordAuditEvent(store, { actorUid: req.auth!.uid, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'company_member_removed', targetType: 'organization_member', targetId: req.params.memberId, summary: `Removed organization member ${req.params.memberId}`, requestId: req.requestId });
+      res.json({ ok: true, requestId: req.requestId, id: req.params.memberId, removed: true });
+    },
+  );
+
+  router.post(
+    '/companies/team/members/:memberId/transfer-ownership',
+    requireAuth,
+    requireCompanyPermission(['owner']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const members = store.membersByOrgId.get(orgId) || [];
+      const target = members.find((m) => m.id === req.params.memberId);
+      if (!target) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Organization member not found.' } });
+        return;
+      }
+      if (target.status !== 'active') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_status', message: 'Target member must be active.' } });
+        return;
+      }
+      target.role = 'owner';
+      // demote actor if owner and not same target
+      if (target.uid !== req.auth!.uid) {
+        const actorMember = members.find((m) => m.uid === req.auth!.uid);
+        if (actorMember && actorMember.role === 'owner') {
+          const activeOwners = members.filter((m) => m.role === 'owner' && m.status === 'active').length;
+          if (activeOwners > 1) actorMember.role = 'admin';
+        }
+      }
+      store.membersByOrgId.set(orgId, members);
+      recordAuditEvent(store, { actorUid: req.auth!.uid, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'company_ownership_transferred', targetType: 'organization_member', targetId: req.params.memberId, summary: `Transferred ownership to member ${req.params.memberId}`, requestId: req.requestId });
+      res.json({ ok: true, requestId: req.requestId, targetMemberId: req.params.memberId, transferred: true });
+    },
+  );
+
   router.post(
     '/companies/team/invitations',
     requireAuth,
@@ -2897,11 +2976,91 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   });
 
   router.get('/admin/companies', (req: AuthenticatedRequest, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status : '';
+    let companies = Array.from(store.organizationsById.values());
+    if (status) companies = companies.filter((c) => (c.organizationStatus || c.status || 'active') === status);
+    if (q) companies = companies.filter((c) => (c.name + ' ' + c.id).toLowerCase().includes(q));
     res.json({
       ok: true,
       requestId: req.requestId,
-      companies: Array.from(store.organizationsById.values()),
+      companies,
+      organizations: companies,
     });
+  });
+
+  router.get('/admin/companies/:orgId', (req: AuthenticatedRequest, res) => {
+    const org = store.organizationsById.get(req.params.orgId);
+    if (!org) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Organization not found.' } });
+      return;
+    }
+    const members = store.membersByOrgId.get(req.params.orgId) || [];
+    res.json({ ok: true, requestId: req.requestId, company: org, organization: org, members });
+  });
+
+  router.get('/admin/companies/:orgId/status-events', (req: AuthenticatedRequest, res) => {
+    const events = store.organizationStatusEvents?.get(req.params.orgId) || [];
+    res.json({ ok: true, requestId: req.requestId, events });
+  });
+
+  router.get('/admin/companies/:orgId/members', (req: AuthenticatedRequest, res) => {
+    const members = store.membersByOrgId.get(req.params.orgId) || [];
+    res.json({ ok: true, requestId: req.requestId, members });
+  });
+
+  router.post('/admin/companies/:orgId/suspend', (req: AuthenticatedRequest, res) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 3) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'reason_required', message: 'A suspension reason is required.' } });
+      return;
+    }
+    const org = store.organizationsById.get(req.params.orgId);
+    if (!org) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Organization not found.' } });
+      return;
+    }
+    if ((org.organizationStatus || org.status || 'active') === 'suspended') {
+      res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'already_suspended', message: 'Organization is already suspended.' } });
+      return;
+    }
+    org.organizationStatus = 'suspended';
+    org.status = 'suspended';
+    org.updatedAt = new Date().toISOString();
+    store.organizationsById.set(org.id, org);
+    const events = store.organizationStatusEvents?.get(org.id) || [];
+    events.unshift({ id: crypto.randomUUID(), organizationId: org.id, actorId: req.auth!.uid, previousStatus: 'active', newStatus: 'suspended', reason, createdAt: new Date().toISOString() });
+    if (!store.organizationStatusEvents) store.organizationStatusEvents = new Map();
+    store.organizationStatusEvents.set(org.id, events);
+    recordAuditEvent(store, { actorUid: req.auth!.uid, actorEmail: req.auth!.email, actorRole: 'admin', action: 'organization_suspended', targetType: 'organization', targetId: org.id, summary: `Suspended organization ${org.name}: ${reason}`, requestId: req.requestId });
+    res.json({ ok: true, requestId: req.requestId, company: org, organization: org });
+  });
+
+  router.post('/admin/companies/:orgId/reactivate', (req: AuthenticatedRequest, res) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 3) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'reason_required', message: 'A reactivation reason is required.' } });
+      return;
+    }
+    const org = store.organizationsById.get(req.params.orgId);
+    if (!org) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Organization not found.' } });
+      return;
+    }
+    if ((org.organizationStatus || org.status || 'active') !== 'suspended') {
+      res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'not_suspended', message: 'Organization is not suspended.' } });
+      return;
+    }
+    org.organizationStatus = 'active';
+    org.status = 'active';
+    org.updatedAt = new Date().toISOString();
+    store.organizationsById.set(org.id, org);
+    const events = store.organizationStatusEvents?.get(org.id) || [];
+    events.unshift({ id: crypto.randomUUID(), organizationId: org.id, actorId: req.auth!.uid, previousStatus: 'suspended', newStatus: 'active', reason, createdAt: new Date().toISOString() });
+    if (!store.organizationStatusEvents) store.organizationStatusEvents = new Map();
+    store.organizationStatusEvents.set(org.id, events);
+    recordAuditEvent(store, { actorUid: req.auth!.uid, actorEmail: req.auth!.email, actorRole: 'admin', action: 'organization_reactivated', targetType: 'organization', targetId: org.id, summary: `Reactivated organization ${org.name}: ${reason}`, requestId: req.requestId });
+    res.json({ ok: true, requestId: req.requestId, company: org, organization: org });
   });
 
   router.patch('/admin/companies/:orgId/status', (req: AuthenticatedRequest, res) => {
