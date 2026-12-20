@@ -64,6 +64,7 @@ import {
   createTaskBatch,
   decideAssessmentAttempt,
   grantAdminRole,
+  isTrustedGrantAuthority,
   listAdminRoleUsers,
   listCompanySupportTickets,
   listOrganizationTasks,
@@ -762,7 +763,12 @@ export function createChunk5PersistentRouter() {
 
   router.get('/admin/roles', async (req: AuthenticatedRequest, res) => {
     try {
-      res.json({ ok: true, requestId: req.requestId, users: await listAdminRoleUsers() });
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        users: await listAdminRoleUsers(),
+        grantAuthorityAvailable: isTrustedGrantAuthority(req.auth!.uid, req.auth!.email),
+      });
     } catch (error) {
       sendError(req, res, error);
     }
@@ -770,7 +776,7 @@ export function createChunk5PersistentRouter() {
 
   router.post('/admin/roles/:uid/grant', async (req: AuthenticatedRequest, res) => {
     try {
-      res.status(201).json({ ok: true, requestId: req.requestId, user: await grantAdminRole(req.params.uid, req.auth!.uid) });
+      res.status(201).json({ ok: true, requestId: req.requestId, user: await grantAdminRole(req.params.uid, req.auth!.uid, req.auth!.email) });
     } catch (error) {
       sendError(req, res, error);
     }
@@ -778,7 +784,7 @@ export function createChunk5PersistentRouter() {
 
   router.delete('/admin/roles/:uid', async (req: AuthenticatedRequest, res) => {
     try {
-      res.json({ ok: true, requestId: req.requestId, user: await revokeAdminRole(req.params.uid, req.auth!.uid) });
+      res.json({ ok: true, requestId: req.requestId, user: await revokeAdminRole(req.params.uid, req.auth!.uid, req.auth!.email) });
     } catch (error) {
       sendError(req, res, error);
     }

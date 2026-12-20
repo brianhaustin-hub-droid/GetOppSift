@@ -136,7 +136,7 @@ There is no `super_admin`, `platform_admin` or separate operational admin role i
 | Disputes | admin | Dispute list | Not supported | Resolution in persistent mode | Not supported | `/admin/disputes` | `requireRole('admin')` | Dispute RLS | Partial | Preview route is read-only. |
 | Audit logs | admin | Audit log list | Server-generated | Not supported | Not supported | `/admin/audit-logs` | `requireRole('admin')` | `audit_logs_select_admin` | Implemented | Preview store caps logs at 500 entries. |
 | System settings | admin | Settings | Not supported | Update settings | Not supported | `/admin/settings` | `requireRole('admin')` | `platform_settings_select_authenticated` | Implemented | Settings are global; no per-tenant settings. |
-| Governance | admin | Settings and audit logs | Not supported | Settings | Not supported | `/admin/settings`, `/admin/audit-logs` | `requireRole('admin')` | Admin-only RLS | Partial | No role or permission management endpoints. |
+| Governance | admin | Settings, audit logs and role inventory | Grant/revoke admin with safeguards | Settings | Not supported | `/admin/settings`, `/admin/audit-logs`, `/admin/roles*` | `requireRole('admin')` | Admin-only RLS | Partial | Role grant requires trusted platform owner authority; permission management remains fixed in code. |
 
 ## 5. Backend authorization findings
 
@@ -166,9 +166,10 @@ There is no `super_admin`, `platform_admin` or separate operational admin role i
 | Operation | Status |
 | --- | --- |
 | View users | Implemented and protected through `/admin/contributors` and `/admin/companies`. |
-| View existing roles | Partially implemented. Roles are stored in `user_roles`, but no admin endpoint lists or manages them. |
-| Assign roles | Not implemented. No API writes `user_roles`. |
-| Change roles | Not implemented. |
+| View existing roles | Implemented. `GET /api/v1/admin/roles` lists users, account type, roles, grant metadata. |
+| Assign roles | Implemented with safeguards. `POST /api/v1/admin/roles/:uid/grant` requires a trusted platform owner authority (fail-closed when unconfigured), blocks self-promotion and duplicate grants. |
+| Change roles | Implemented as grant/revoke only; no custom permission model. |
+| Revoke roles | Implemented. `DELETE /api/v1/admin/roles/:uid` blocks self-revocation and last-administrator removal. |
 | Suspend accounts | Not implemented. |
 | Reactivate accounts | Not implemented. |
 | View organization membership | Implemented for company users through company workspace; admin view is read-only company list. |
@@ -211,8 +212,8 @@ Operations that currently generate audit events include:
 
 Missing or unverified audit coverage:
 
-- Role assignment or role change.
-- Permission changes.
+- Permission changes (custom permissions not implemented; fixed model documented).
+- Role assignment rejection events are recorded; successful events recorded for grant/revoke.
 - Account suspension or reactivation.
 - Company membership role changes.
 - Contributor access changes.

@@ -69,6 +69,13 @@ export function getPreviewConfigWarning(): string | null {
   return previewConfigWarning;
 }
 
+export function getTrustedPlatformOwners(): string[] {
+  return (process.env.OPPSIFT_TRUSTED_PLATFORM_OWNERS || '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export function logPreviewConfigurationStatus(): void {
   if (previewConfigWarning) {
     console.warn(previewConfigWarning);
@@ -78,3 +85,4 @@ export function logPreviewConfigurationStatus(): void {
     console.log('Preview authentication disabled.');
   }
 }
+

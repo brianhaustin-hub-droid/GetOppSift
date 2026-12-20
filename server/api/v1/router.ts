@@ -3380,6 +3380,154 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     });
   });
 
+  // Preview-mode platform role inventory and controlled grant/revoke.
+  // Operates on the in-memory account store; changes take effect on the next
+  // preview login because preview tokens carry the role at issue time.
+  const previewAdminBaseRoles = new Map<string, string>();
+
+  router.get('/admin/roles', (req: AuthenticatedRequest, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize || 50) || 50));
+    let users = Array.from(store.accounts.values()).map((u) => ({
+      uid: u.uid,
+      email: u.email,
+      displayName: u.displayName,
+      accountType: u.role === 'company' ? 'company' : u.role === 'admin' ? 'contributor' : u.role,
+      roles: u.role === 'admin' ? ['admin'] : [],
+      isAdmin: u.role === 'admin',
+      adminGrantedBy: null,
+      adminGrantedAt: null,
+      createdAt: u.createdAt,
+    }));
+    if (q) {
+      users = users.filter((u) => (u.email + ' ' + u.displayName).toLowerCase().includes(q));
+    }
+    const total = users.length;
+    const start = (page - 1) * pageSize;
+    const pageItems = users.slice(start, start + pageSize);
+    res.json({
+      ok: true,
+      requestId: req.requestId,
+      users: pageItems,
+      total,
+      page,
+      pageSize,
+      grantAuthorityAvailable: true,
+    });
+  });
+
+  router.post('/admin/roles/:uid/grant', (req: AuthenticatedRequest, res) => {
+    const targetUid = req.params.uid;
+    const actorId = req.auth!.uid;
+    if (targetUid === actorId) {
+      recordAuditEvent(store, {
+        actorUid: actorId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'admin_role_grant_rejected',
+        targetType: 'user_role',
+        targetId: targetUid,
+        summary: 'Rejected self-promotion attempt.',
+        requestId: req.requestId,
+      });
+      res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'separation_of_duties', message: 'You cannot grant an administrator role to yourself.' } });
+      return;
+    }
+    const account = store.accounts.get(targetUid);
+    if (!account) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'user_not_found', message: 'User not found.' } });
+      return;
+    }
+    if (account.role === 'admin') {
+      recordAuditEvent(store, {
+        actorUid: actorId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'admin_role_grant_rejected',
+        targetType: 'user_role',
+        targetId: targetUid,
+        summary: `Duplicate administrator grant attempt for ${account.email}.`,
+        requestId: req.requestId,
+      });
+      res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'duplicate_grant', message: 'User already has an administrator role.' } });
+      return;
+    }
+    previewAdminBaseRoles.set(targetUid, account.role);
+    account.role = 'admin';
+    store.accounts.set(targetUid, account);
+    recordAuditEvent(store, {
+      actorUid: actorId,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'admin_role_granted',
+      targetType: 'user_role',
+      targetId: targetUid,
+      summary: `Granted administrator role to ${account.email}`,
+      requestId: req.requestId,
+    });
+    res.status(201).json({ ok: true, requestId: req.requestId, user: { uid: targetUid, email: account.email, displayName: account.displayName, roles: ['admin'], isAdmin: true } });
+  });
+
+  router.delete('/admin/roles/:uid', (req: AuthenticatedRequest, res) => {
+    const targetUid = req.params.uid;
+    const actorId = req.auth!.uid;
+    if (targetUid === actorId) {
+      recordAuditEvent(store, {
+        actorUid: actorId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'admin_role_revocation_rejected',
+        targetType: 'user_role',
+        targetId: targetUid,
+        summary: 'Rejected self-revocation attempt.',
+        requestId: req.requestId,
+      });
+      res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'separation_of_duties', message: 'You cannot revoke your own administrator role.' } });
+      return;
+    }
+    const account = store.accounts.get(targetUid);
+    if (!account) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'user_not_found', message: 'User not found.' } });
+      return;
+    }
+    if (account.role !== 'admin') {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'role_not_found', message: 'User does not have an administrator role.' } });
+      return;
+    }
+    // Last-administrator protection.
+    const adminCount = Array.from(store.accounts.values()).filter((u) => u.role === 'admin').length;
+    if (adminCount <= 1) {
+      recordAuditEvent(store, {
+        actorUid: actorId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'admin_role_revocation_rejected',
+        targetType: 'user_role',
+        targetId: targetUid,
+        summary: 'Rejected revocation: last administrator protected.',
+        requestId: req.requestId,
+      });
+      res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'last_administrator_protected', message: 'Cannot revoke the last active administrator.' } });
+      return;
+    }
+    const baseRole = previewAdminBaseRoles.get(targetUid) || 'contributor';
+    account.role = baseRole as 'contributor' | 'company' | 'admin';
+    store.accounts.set(targetUid, account);
+    previewAdminBaseRoles.delete(targetUid);
+    recordAuditEvent(store, {
+      actorUid: actorId,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'admin_role_revoked',
+      targetType: 'user_role',
+      targetId: targetUid,
+      summary: `Revoked administrator role from ${account.email}`,
+      requestId: req.requestId,
+    });
+    res.json({ ok: true, requestId: req.requestId, user: { uid: targetUid, email: account.email, displayName: account.displayName, roles: [], isAdmin: false } });
+  });
+
   router.get('/admin/audit-logs', (req: AuthenticatedRequest, res) => {
     res.json({
       ok: true,

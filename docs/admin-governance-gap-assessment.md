@@ -16,21 +16,27 @@ This document lists governance capabilities that are missing or partial. It does
 
 ## 3. Gap list
 
-### 3.1 Role assignment and management (P1)
+### 3.1 Role assignment and management (P1) — partially implemented in Phase 2B.1
 
 Existing implementation:
 
-- `user_roles` table stores admin role rows.
+- `user_roles` table stores admin role rows with `granted_by` and `created_at`.
 - `is_admin()` RLS helper reads `user_roles`.
 - Supabase identity resolver converts an admin role row into platform role `admin`.
-- No application API creates, updates or deletes `user_roles`.
+- Application APIs list, grant and revoke admin roles with safeguards.
 
-Missing behavior:
+Implemented behavior:
 
-- Assign admin role to a user.
-- Remove admin role.
-- List role assignments with grantor and timestamp.
-- Prevent last-admin removal.
+- List role assignments with grantor and timestamp (`GET /api/v1/admin/roles`).
+- Grant admin role with trusted-authority check, self-promotion prevention and duplicate prevention.
+- Revoke admin role with self-revocation and last-administrator protection.
+- Audit events for grants, revocations and rejected attempts.
+
+Remaining gaps:
+
+- Trusted platform owner authority is configuration-driven and unset by default (fail-closed).
+- No bootstrap automation; manual configuration required.
+- No custom permission model.
 
 Required backend changes:
 

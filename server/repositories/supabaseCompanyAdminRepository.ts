@@ -17,6 +17,7 @@ import {
   opportunityToRow,
   writeAudit,
 } from './supabasePlatformRepository';
+import { IS_PROD, getTrustedPlatformOwners } from '../env';
 
 type Row = Record<string, any>;
 
@@ -457,48 +458,105 @@ export async function listAdminRoleUsers() {
   const admin = adminClient();
   const [{ data: users, error }, { data: roles }] = await Promise.all([
     admin.from('app_users').select('id,email,display_name,account_type,is_synthetic,created_at').order('created_at', { ascending: false }).limit(500),
-    admin.from('user_roles').select('*'),
+    admin.from('user_roles').select('user_id,role,granted_by,created_at'),
   ]);
   if (error) throw error;
   const roleMap = new Map<string, string[]>();
+  const adminGrantMap = new Map<string, { grantedBy: string | null; grantedAt: string | null }>();
   for (const r of (roles || []) as Row[]) {
     const list = roleMap.get(String(r.user_id)) || [];
     list.push(String(r.role));
     roleMap.set(String(r.user_id), list);
+    if (String(r.role) === 'admin') {
+      adminGrantMap.set(String(r.user_id), {
+        grantedBy: r.granted_by ? String(r.granted_by) : null,
+        grantedAt: r.created_at ? iso(r.created_at) : null,
+      });
+    }
   }
-  return ((users || []) as Row[]).map((u) => ({
-    uid: String(u.id),
-    email: String(u.email || ''),
-    displayName: String(u.display_name || ''),
-    accountType: String(u.account_type || 'contributor'),
-    roles: roleMap.get(String(u.id)) || [],
-    isAdmin: (roleMap.get(String(u.id)) || []).includes('admin'),
-    createdAt: iso(u.created_at),
-  }));
+  return ((users || []) as Row[]).map((u) => {
+    const grant = adminGrantMap.get(String(u.id));
+    return {
+      uid: String(u.id),
+      email: String(u.email || ''),
+      displayName: String(u.display_name || ''),
+      accountType: String(u.account_type || 'contributor'),
+      roles: roleMap.get(String(u.id)) || [],
+      isAdmin: (roleMap.get(String(u.id)) || []).includes('admin'),
+      adminGrantedBy: grant?.grantedBy || null,
+      adminGrantedAt: grant?.grantedAt || null,
+      createdAt: iso(u.created_at),
+    };
+  });
 }
 
-export async function grantAdminRole(targetUid: string, actorId: string) {
-  if (targetUid === actorId) throw fail('You cannot grant an administrator role to yourself.', 403, 'separation_of_duties');
+export function isTrustedGrantAuthority(actorId: string, actorEmail?: string | null): boolean {
+  // Preview/development mode: the seeded preview admin is a trusted authority
+  // only when preview auth is active. This keeps demos and tests functional
+  // without weakening production.
+  if (!IS_PROD && actorId === 'dev-preview-admin') {
+    return true;
+  }
+  const owners = getTrustedPlatformOwners();
+  if (owners.length === 0) return false;
+  const id = actorId.trim().toLowerCase();
+  const email = (actorEmail || '').trim().toLowerCase();
+  return owners.includes(id) || (email.length > 0 && owners.includes(email));
+}
+
+export async function grantAdminRole(targetUid: string, actorId: string, actorEmail?: string | null) {
   const admin = adminClient();
+  if (!isTrustedGrantAuthority(actorId, actorEmail)) {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_grant_rejected', targetType: 'user_role', targetId: targetUid, summary: 'Rejected administrator grant: trusted grant authority required.' }).catch(() => undefined);
+    throw fail('Trusted platform owner authority is required to grant administrator access.', 403, 'grant_authority_required');
+  }
+  if (targetUid === actorId) {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_grant_rejected', targetType: 'user_role', targetId: targetUid, summary: 'Rejected self-promotion attempt.' }).catch(() => undefined);
+    throw fail('You cannot grant an administrator role to yourself.', 403, 'separation_of_duties');
+  }
   const { data: user, error } = await admin.from('app_users').select('id,email,display_name').eq('id', targetUid).maybeSingle<Row>();
   if (error) throw error;
   if (!user) throw fail('User not found.', 404, 'user_not_found');
+
+  const { data: existing } = await admin.from('user_roles').select('id').eq('user_id', targetUid).eq('role', 'admin').maybeSingle<Row>();
+  if (existing) {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_grant_rejected', targetType: 'user_role', targetId: targetUid, summary: `Duplicate administrator grant attempt for ${user.email}.` }).catch(() => undefined);
+    throw fail('User already has an administrator role.', 409, 'duplicate_grant');
+  }
+
   const { error: ie } = await admin.from('user_roles').insert({ user_id: targetUid, role: 'admin', granted_by: actorId });
-  if (ie && ie.code !== '23505') throw ie;
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'admin', action: 'admin_role_granted', targetType: 'user_role', targetId: targetUid, summary: `Granted administrator role to ${user.email}` });
+  if (ie) {
+    if (ie.code === '23505') throw fail('User already has an administrator role.', 409, 'duplicate_grant');
+    throw ie;
+  }
+  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_granted', targetType: 'user_role', targetId: targetUid, summary: `Granted administrator role to ${user.email}` });
   return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), roles: ['admin'], isAdmin: true };
 }
 
-export async function revokeAdminRole(targetUid: string, actorId: string) {
-  if (targetUid === actorId) throw fail('You cannot revoke your own administrator role.', 403, 'separation_of_duties');
+export async function revokeAdminRole(targetUid: string, actorId: string, actorEmail?: string | null) {
+  if (targetUid === actorId) {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_revocation_rejected', targetType: 'user_role', targetId: targetUid, summary: 'Rejected self-revocation attempt.' }).catch(() => undefined);
+    throw fail('You cannot revoke your own administrator role.', 403, 'separation_of_duties');
+  }
   const admin = adminClient();
   const { data: user, error } = await admin.from('app_users').select('id,email,display_name').eq('id', targetUid).maybeSingle<Row>();
   if (error) throw error;
   if (!user) throw fail('User not found.', 404, 'user_not_found');
+
+  const { data: existing } = await admin.from('user_roles').select('id').eq('user_id', targetUid).eq('role', 'admin').maybeSingle<Row>();
+  if (!existing) throw fail('User does not have an administrator role.', 404, 'role_not_found');
+
+  // Last-administrator protection.
+  const { count } = await admin.from('user_roles').select('id', { count: 'exact', head: true }).eq('role', 'admin');
+  if ((count || 0) <= 1) {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_revocation_rejected', targetType: 'user_role', targetId: targetUid, summary: 'Rejected revocation: last administrator protected.' }).catch(() => undefined);
+    throw fail('Cannot revoke the last active administrator.', 409, 'last_administrator_protected');
+  }
+
   const { data: removed, error: de } = await admin.from('user_roles').delete().eq('user_id', targetUid).eq('role', 'admin').select('id');
   if (de) throw de;
   if (!removed || removed.length === 0) throw fail('User does not have an administrator role.', 404, 'role_not_found');
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'admin', action: 'admin_role_revoked', targetType: 'user_role', targetId: targetUid, summary: `Revoked administrator role from ${user.email}` });
+  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_revoked', targetType: 'user_role', targetId: targetUid, summary: `Revoked administrator role from ${user.email}` });
   return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), roles: [], isAdmin: false };
 }
 

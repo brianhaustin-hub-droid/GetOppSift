@@ -154,6 +154,8 @@ describe('Part 7 Chunk 5 — remaining persistent workflows (live, opt-in)', { s
       { user_id: ids.adminA!, role: 'admin' },
       { user_id: ids.adminB!, role: 'admin' },
     ]);
+    // Phase 2B.1: grant requires a trusted platform owner authority.
+    process.env.OPPSIFT_TRUSTED_PLATFORM_OWNERS = `${ids.adminA},${ids.adminB}`;
     const { app } = createOppSiftBaseApp([]);
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

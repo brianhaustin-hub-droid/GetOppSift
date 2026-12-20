@@ -219,7 +219,8 @@ export function AdminGovernancePages({
   const [healthInfo, setHealthInfo] = useState<Record<string, unknown> | null>(null);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
   const [supportReply, setSupportReply] = useState<Record<string, string>>({});
-  const [roleUsers, setRoleUsers] = useState<Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean }>>([]);
+  const [roleUsers, setRoleUsers] = useState<Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean; adminGrantedBy?: string | null; adminGrantedAt?: string | null }>>([]);
+  const [grantAuthorityAvailable, setGrantAuthorityAvailable] = useState(false);
   const [roleFilter, setRoleFilter] = useState('');
 
   useEffect(() => {
@@ -256,8 +257,11 @@ export function AdminGovernancePages({
     let cancelled = false;
     if (view !== 'roles') return;
     async function loadRoles() {
-      const res = await platformApiFetch<{ users: Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean }> }>('/api/v1/admin/roles', { token: sessionToken });
-      if (!cancelled) setRoleUsers(res.data?.users || []);
+      const res = await platformApiFetch<{ users: Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean; adminGrantedBy?: string | null; adminGrantedAt?: string | null }>; grantAuthorityAvailable?: boolean }>('/api/v1/admin/roles', { token: sessionToken });
+      if (!cancelled) {
+        setRoleUsers(res.data?.users || []);
+        setGrantAuthorityAvailable(Boolean(res.data?.grantAuthorityAvailable));
+      }
     }
     void loadRoles();
     return () => {
@@ -266,6 +270,13 @@ export function AdminGovernancePages({
   }, [sessionToken, view]);
 
   async function handleRoleChange(uid: string, grant: boolean) {
+    const user = roleUsers.find((u) => u.uid === uid);
+    const confirmed = window.confirm(
+      grant
+        ? `Grant administrator access to ${user?.email || uid}?`
+        : `Revoke administrator access from ${user?.email || uid}?`,
+    );
+    if (!confirmed) return;
     const res = await platformApiFetch('/api/v1/admin/roles/' + uid + (grant ? '/grant' : ''), {
       method: grant ? 'POST' : 'DELETE',
       token: sessionToken,
@@ -470,7 +481,8 @@ export function AdminGovernancePages({
                   <div><div className="font-semibold text-[#192448]">{u.displayName || 'Unnamed user'}</div><div className="text-[#737B91]">{u.email} · {u.accountType}</div></div>
                   <div className="flex items-center gap-2">
                     <StatusTag label={u.isAdmin ? 'admin' : 'standard'} tone={u.isAdmin ? 'lavender' : 'neutral'} />
-                    {u.isAdmin ? <Button variant="secondary" size="sm" onClick={() => handleRoleChange(u.uid, false)}>Revoke Admin</Button> : <Button variant="secondary" size="sm" onClick={() => handleRoleChange(u.uid, true)}>Grant Admin</Button>}
+                    {u.isAdmin && u.adminGrantedAt && <span className="text-[10px] text-[#737B91]">granted {new Date(u.adminGrantedAt).toLocaleDateString()}{u.adminGrantedBy ? ` by ${u.adminGrantedBy}` : ''}</span>}
+                    {u.isAdmin ? <Button variant="secondary" size="sm" onClick={() => handleRoleChange(u.uid, false)}>Revoke Admin</Button> : (grantAuthorityAvailable ? <Button variant="secondary" size="sm" onClick={() => handleRoleChange(u.uid, true)}>Grant Admin</Button> : <span className="text-[10px] text-[#737B91]">Grant unavailable</span>)}
                   </div>
                 </div>
               ))}
