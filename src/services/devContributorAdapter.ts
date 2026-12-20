@@ -882,7 +882,15 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
       },
     },
       submissions: {
-        listSubmissions: async () => ok([...submissions]),
+        listSubmissions: async () => {
+          if (!sessionToken) return ok([...submissions]);
+          const res = await platformApiFetch<{ submissions: TaskSubmission[] }>(
+            '/api/v1/contributor/submissions',
+            { token: sessionToken },
+          );
+          const shared = res.ok && res.data?.submissions ? res.data.submissions : [];
+          return ok([...shared, ...submissions]);
+        },
       saveTaskDraft: async (taskId, responsePayload) => {
         const practiceTask = practiceTasks.find((t) => t.id === taskId);
         if (practiceTask) {

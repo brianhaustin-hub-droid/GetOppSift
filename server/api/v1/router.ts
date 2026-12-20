@@ -1135,6 +1135,28 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     };
   }
 
+  function latestReviewForSubmission(submission: Record<string, unknown>, uid: string) {
+    return Array.from(store.qaReviewsById.values())
+      .filter((r) => r.submissionReference === submission.submissionReference && r.contributorUid === uid)
+      .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)))[0];
+  }
+
+  function mappedSubmissionStatus(submission: Record<string, unknown>, uid: string) {
+    if (submission.status === 'draft') return 'draft';
+    const review = latestReviewForSubmission(submission, uid);
+    if (!review) return String(submission.status || 'draft');
+    if (review.status === 'approved') return 'approved';
+    if (review.status === 'revision_requested') return 'revision_required';
+    if (review.status === 'rejected') return 'rejected';
+    return 'awaiting_review';
+  }
+
+  function mappedSubmissionFeedback(submission: Record<string, unknown>, uid: string) {
+    const review = latestReviewForSubmission(submission, uid);
+    if (review && review.reviewerNotes) return String(review.reviewerNotes);
+    return submission.reviewerFeedback ? String(submission.reviewerFeedback) : null;
+  }
+
   router.get(
     '/contributor/tasks',
     requireAuth,
@@ -1247,6 +1269,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const existing = Array.from(store.companyTaskSubmissions.values()).find(
         (s) => s.taskId === req.params.taskId && s.contributorUid === uid,
       );
+      if (existing) {
+        const effective = mappedSubmissionStatus(existing, uid);
+        if (effective !== 'draft' && effective !== 'revision_required') {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'This submission is locked while under review or after a final decision.' } });
+          return;
+        }
+      }
       const submission = existing
         ? { ...existing, responsePayload: payload, status: 'draft', updatedAt: now }
         : {
@@ -1295,8 +1324,21 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const existing = Array.from(store.companyTaskSubmissions.values()).find(
         (s) => s.taskId === req.params.taskId && s.contributorUid === uid,
       );
+      let version = 1;
+      let submissionReference = `ASN-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      if (existing) {
+        const effective = mappedSubmissionStatus(existing, uid);
+        if (effective !== 'draft' && effective !== 'revision_required') {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'This submission is locked while under review or after a final decision.' } });
+          return;
+        }
+        version = Number(existing.version || 1) + (effective === 'revision_required' ? 1 : 0);
+        submissionReference = version > 1
+          ? `${String(existing.submissionReference).split('-v')[0]}-v${version}`
+          : String(existing.submissionReference);
+      }
       const submission = existing
-        ? { ...existing, responsePayload: payload, status: 'awaiting_review', submittedAt: now, updatedAt: now }
+        ? { ...existing, version, submissionReference, responsePayload: payload, status: 'awaiting_review', submittedAt: now, updatedAt: now }
         : {
             id: `sub-${crypto.randomBytes(4).toString('hex')}`,
             taskId: req.params.taskId,
@@ -1305,7 +1347,8 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
             projectId: String(task.projectId),
             taskTitle: String(task.title || 'Assigned Task'),
             projectTitle: String(project?.title || 'Company Project'),
-            submissionReference: `ASN-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+            submissionReference,
+            version,
             responsePayload: payload,
             status: 'awaiting_review',
             reviewerFeedback: null,
@@ -1333,7 +1376,7 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         rubricScores: {},
         reviewerUid: null,
         reviewerNotes: '',
-        responseExcerpt: JSON.stringify(payload).slice(0, 240),
+        responseExcerpt: JSON.stringify(payload).slice(0, 2000),
         isPreviewRecord: true,
       };
       store.qaReviewsById.set(reviewId, review as CompanyQAReviewItem);
@@ -1355,25 +1398,36 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         res.json({ ok: true, requestId: req.requestId, submission: null });
         return;
       }
-      const review = Array.from(store.qaReviewsById.values()).find(
-        (r) => r.submissionReference === submission.submissionReference && r.contributorUid === uid,
-      );
-      const mappedStatus = review
-        ? review.status === 'approved'
-          ? 'approved'
-          : review.status === 'revision_requested'
-            ? 'revision_required'
-            : review.status === 'rejected'
-              ? 'rejected'
-              : 'awaiting_review'
-        : String(submission.status);
-      const mappedFeedback = review && review.reviewerNotes ? String(review.reviewerNotes) : submission.reviewerFeedback;
+      const review = latestReviewForSubmission(submission, uid);
       res.json({
         ok: true,
         requestId: req.requestId,
-        submission: { ...submission, status: mappedStatus, reviewerFeedback: mappedFeedback },
+        submission: {
+          ...submission,
+          status: mappedSubmissionStatus(submission, uid),
+          reviewerFeedback: mappedSubmissionFeedback(submission, uid),
+        },
         review: review || null,
       });
+    },
+  );
+
+  router.get(
+    '/contributor/submissions',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const submissions = Array.from(store.companyTaskSubmissions.values())
+        .filter((s) => s.contributorUid === uid)
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+        .map((s) => ({
+          ...s,
+          status: mappedSubmissionStatus(s, uid),
+          reviewerFeedback: mappedSubmissionFeedback(s, uid),
+          isPracticeExercise: false,
+        }));
+      res.json({ ok: true, requestId: req.requestId, submissions });
     },
   );
 

@@ -25,8 +25,8 @@ Legend:
 | Task publishing | `/company/tasks` | `/api/v1/companies/tasks/:id` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts` | Demo data only |
 | Contributor assignment | `/company/tasks` | `/api/v1/companies/tasks/:id/assign` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts`, `e2e/company-contributor-cross-role.spec.ts` | Demo data only |
 | Contributor task visibility | `/contributor/tasks` | `/api/v1/contributor/tasks` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only |
-| Submissions | `/contributor/tasks/:taskId` | `/api/v1/contributor/tasks/:id/submit` | Functional but not browser-tested | none | Cross-role submission not browser-tested |
-| Reviews | `/company/quality` | `/api/v1/companies/quality/:id/decision` | Functional but not browser-tested | none | Quality page not browser-tested |
+| Submissions | `/contributor/tasks/:taskId` | `/api/v1/contributor/tasks/:id/submit` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; no file uploads |
+| Reviews | `/company/quality` | `/api/v1/companies/quality/:id/decision` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; company approval is not final platform QA |
 | Datasets | `/company/datasets` | `/api/v1/companies/datasets` | Functional but not browser-tested | none | No browser test |
 | Analytics | `/company/analytics` | `/api/v1/companies/analytics` | Functional but not browser-tested | none | No browser test |
 | Billing | `/company/billing` | `/api/v1/companies/billing` | Complete and demo-tested | `e2e/company-billing.spec.ts` | Payment provider unconfigured |
