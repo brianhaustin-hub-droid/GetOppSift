@@ -58,3 +58,12 @@ Invitation records are persisted through the backend and shown in the contributo
 ### Live Supabase verification
 
 The persistent Supabase paths for onboarding validation, project status transitions, talent filters/detail, workspace task counts, and invitation response/cancel/resend were implemented in `server/api/v1/persistentRouter.ts` and `server/repositories/supabasePlatformRepository.ts`. They were not executed against the live Supabase project because staging test accounts/credentials are not present in this environment. The in-memory demo tests do not prove live database behavior.
+
+## Playwright verification (2026-12-20)
+
+- Desktop project `chromium`: 62 tests passed, 0 failed, 0 skipped.
+- Mobile project `mobile` (Pixel 5): 62 tests passed, 0 failed, 0 skipped.
+- Unit tests: `bun run test` passed with 47 tests.
+- Lint and production build passed.
+- Previous GitHub Actions run `50662053815` failed before these test fixes. The feature branch was pushed at `49f91e3` to trigger a new run; the run ID was not captured in this environment.
+- Live Supabase, cloud file storage and transactional email were not configured, so those states remain unverified and are reported as unavailable.
