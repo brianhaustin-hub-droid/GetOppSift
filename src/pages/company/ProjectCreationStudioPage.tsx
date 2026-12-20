@@ -156,6 +156,15 @@ export function ProjectCreationStudioPage() {
       setStep(1);
       return;
     }
+    if (!startDate || !endDate || Date.parse(endDate) < Date.parse(startDate)) {
+      pushToast({
+        tone: 'error',
+        title: 'Check project schedule dates',
+        description: 'Enter a valid start date and an end date on or after the start date.',
+      });
+      setStep(7);
+      return;
+    }
     if (action === 'submit' && (!confidentialityAgreed || !ipTermsAgreed)) {
       pushToast({
         tone: 'error',

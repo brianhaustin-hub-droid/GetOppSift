@@ -30,6 +30,7 @@ import {
 import { getPlatformStore, recordAuditEvent } from '../../repositories/devMemoryStore';
 import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
 import { buildMatchCandidateFromPortfolio } from '../../services/matchingService';
+import { buildCompanyContributorProfile } from '../../services/companyTalentService';
 import {
   adminAssessmentCreateSchema,
   adminCsvImportSchema,
@@ -41,6 +42,8 @@ import {
   companyProjectCreateSchema,
   companyTeamInviteSchema,
   datasetCreateSchema,
+  onboardingCompletionErrors,
+  projectInvitationRespondSchema,
   portfolioUpdateSchema,
   previewLoginSchema,
   previewRegisterSchema,
@@ -526,6 +529,21 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         return;
       }
 
+      if (parsed.data.onboardingCompleted) {
+        const missing = onboardingCompletionErrors(parsed.data);
+        if (missing.length > 0) {
+          res.status(400).json({
+            ok: false,
+            requestId: req.requestId,
+            error: {
+              code: 'onboarding_incomplete',
+              message: `Complete all required onboarding steps before submitting: ${missing.join(', ')}.`,
+            },
+          });
+          return;
+        }
+      }
+
       const nextStatus =
         parsed.data.onboardingCompleted && existing.verificationStatus === 'unverified'
           ? 'pending_review'
@@ -584,6 +602,19 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const parsed = companyProjectCreateSchema.safeParse(req.body);
       if (!parsed.success) {
         sendValidationError(req, res, parsed.error.flatten());
+        return;
+      }
+
+      if (
+        parsed.data.startDate &&
+        parsed.data.endDate &&
+        Date.parse(parsed.data.endDate) < Date.parse(parsed.data.startDate)
+      ) {
+        res.status(400).json({
+          ok: false,
+          requestId: req.requestId,
+          error: { code: 'validation_error', message: 'Project end date must be on or after the start date.' },
+        });
         return;
       }
 
@@ -743,12 +774,39 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         body?.visibility === 'qualified_pool'
           ? body.visibility
           : existing.visibility;
-      const nextStatus =
-        body?.status === 'draft' ||
-        body?.status === 'submitted' ||
-        body?.status === 'paused'
-          ? body.status
-          : existing.status;
+      const COMPANY_PROJECT_TRANSITIONS: Record<string, string[]> = {
+        draft: ['submitted'],
+        submitted: ['draft'],
+        active: ['paused'],
+        paused: ['active'],
+      };
+      let nextStatus = existing.status;
+      if (typeof body?.status === 'string' && body.status !== existing.status) {
+        const requested = String(body.status);
+        if (!(COMPANY_PROJECT_TRANSITIONS[existing.status] || []).includes(requested)) {
+          res.status(409).json({
+            ok: false,
+            requestId: req.requestId,
+            error: {
+              code: 'invalid_transition',
+              message: `Project status cannot change from ${existing.status} to ${requested}.`,
+            },
+          });
+          return;
+        }
+        if (requested === 'submitted' && (!existing.confidentialityAgreed || !existing.ipTermsAgreed)) {
+          res.status(400).json({
+            ok: false,
+            requestId: req.requestId,
+            error: {
+              code: 'terms_required',
+              message: 'Confidentiality and deliverable IP terms must be accepted before submitting.',
+            },
+          });
+          return;
+        }
+        nextStatus = requested as CompanyProject['status'];
+      }
 
       const updated: CompanyProject = {
         ...existing,
@@ -783,6 +841,13 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const orgId = req.auth!.organizationId!;
       const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : '';
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      const skill = typeof req.query.skill === 'string' ? req.query.skill.trim().toLowerCase() : '';
+      const domain = typeof req.query.domain === 'string' ? req.query.domain.trim().toLowerCase() : '';
+      const availability =
+        typeof req.query.availability === 'string' ? req.query.availability.trim() : '';
+      const country = typeof req.query.country === 'string' ? req.query.country.trim().toLowerCase() : '';
+      const page = Math.max(1, Number(req.query.page || 1) || 1);
+      const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize || 6) || 6));
       const project = projectId ? store.projectsById.get(projectId) || null : null;
 
       if (project && project.organizationId !== orgId) {
@@ -801,8 +866,11 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         invitedMap.set(inv.contributorUid, [...current, inv.projectId]);
       }
 
-      const candidates = Array.from(store.portfoliosByUid.values())
-        .filter((p) => p.visibility !== 'private')
+      const visiblePortfolios = Array.from(store.portfoliosByUid.values()).filter(
+        (p) => p.visibility !== 'private',
+      );
+
+      const candidates = visiblePortfolios
         .map((p) =>
           buildMatchCandidateFromPortfolio(p, project, {
             shortlistedUids,
@@ -810,23 +878,42 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
           }),
         )
         .filter((c) => {
-          if (!q) return true;
-          const hay = [
-            c.displayName,
-            c.headline,
-            c.country,
-            ...c.skills,
-            ...c.languages,
-          ]
-            .join(' ')
-            .toLowerCase();
-          return hay.includes(q);
+          if (q) {
+            const hay = [c.displayName, c.headline, c.country, ...c.skills, ...c.languages]
+              .join(' ')
+              .toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          if (skill && !c.skills.some((s) => s.toLowerCase() === skill || s.toLowerCase().includes(skill))) {
+            return false;
+          }
+          if (domain && !(c.domains || []).some((d) => d.toLowerCase().includes(domain))) {
+            return false;
+          }
+          if (availability && c.availabilityStatus !== availability) return false;
+          if (country && !c.country.toLowerCase().includes(country)) return false;
+          return true;
         });
+
+      const total = candidates.length;
+      const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+      const start = (page - 1) * pageSize;
+      const pageItems = candidates.slice(start, start + pageSize);
 
       res.json({
         ok: true,
         requestId: req.requestId,
-        candidates,
+        candidates: pageItems,
+        total,
+        page,
+        pageSize,
+        totalPages,
+        filterOptions: {
+          skills: Array.from(new Set(visiblePortfolios.flatMap((p) => p.skillsPassport.map((s) => s.skillName)))).sort(),
+          domains: Array.from(new Set(visiblePortfolios.flatMap((p) => p.domainTags))).sort(),
+          availabilities: Array.from(new Set(visiblePortfolios.map((p) => p.availabilityStatus))).sort(),
+          countries: Array.from(new Set(visiblePortfolios.map((p) => p.country).filter(Boolean))).sort(),
+        },
         invitations: store.projectInvitations.filter((inv) => {
           const proj = store.projectsById.get(inv.projectId);
           return proj?.organizationId === orgId;
@@ -856,6 +943,20 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
     },
   );
 
+  router.get(
+    '/companies/invitations',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const invitations = store.projectInvitations.filter((inv) => {
+        const project = store.projectsById.get(inv.projectId);
+        return project?.organizationId === orgId;
+      });
+      res.json({ ok: true, requestId: req.requestId, invitations });
+    },
+  );
+
   router.post(
     '/companies/invitations',
     requireAuth,
@@ -877,11 +978,40 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         return;
       }
       const target = store.portfoliosByUid.get(parsed.data.contributorUid);
-      if (!target) {
+      if (!target || target.visibility === 'private') {
         res.status(404).json({
           ok: false,
           requestId: req.requestId,
           error: { code: 'not_found', message: 'Contributor profile not found.' },
+        });
+        return;
+      }
+      if (!target.allowCompanyEnquiries) {
+        res.status(403).json({
+          ok: false,
+          requestId: req.requestId,
+          error: {
+            code: 'enquiries_disabled',
+            message: 'This contributor does not accept company invitations.',
+          },
+        });
+        return;
+      }
+      if (
+        store.projectInvitations.some(
+          (inv) =>
+            inv.projectId === project.id &&
+            inv.contributorUid === target.uid &&
+            inv.status === 'sent',
+        )
+      ) {
+        res.status(409).json({
+          ok: false,
+          requestId: req.requestId,
+          error: {
+            code: 'duplicate_invitation',
+            message: 'A pending invitation already exists for this contributor and project.',
+          },
         });
         return;
       }
@@ -897,7 +1027,60 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         sentAt: new Date().toISOString(),
       };
       store.projectInvitations.unshift(invitation);
-      res.status(201).json({ ok: true, requestId: req.requestId, invitation });
+      res.status(201).json({
+        ok: true,
+        requestId: req.requestId,
+        invitation,
+        emailDeliveryConfigured: false,
+      });
+    },
+  );
+
+  router.post(
+    '/companies/invitations/:invitationId/cancel',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const invitation = store.projectInvitations.find((inv) => inv.id === req.params.invitationId);
+      const project = invitation ? store.projectsById.get(invitation.projectId) : null;
+      if (!invitation || !project || project.organizationId !== orgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Invitation not found.' } });
+        return;
+      }
+      if (invitation.status !== 'sent') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Only pending invitations can be cancelled.' } });
+        return;
+      }
+      invitation.status = 'withdrawn';
+      res.json({ ok: true, requestId: req.requestId, invitation });
+    },
+  );
+
+  router.post(
+    '/companies/invitations/:invitationId/resend',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    (req: AuthenticatedRequest, res) => {
+      const orgId = req.auth!.organizationId!;
+      const invitation = store.projectInvitations.find((inv) => inv.id === req.params.invitationId);
+      const project = invitation ? store.projectsById.get(invitation.projectId) : null;
+      if (!invitation || !project || project.organizationId !== orgId) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Invitation not found.' } });
+        return;
+      }
+      if (invitation.status !== 'sent') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Only pending invitations can be resent.' } });
+        return;
+      }
+      invitation.sentAt = new Date().toISOString();
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        invitation,
+        emailDeliveryConfigured: false,
+        notice: 'External email delivery is not configured. The invitation stays available in the contributor workspace.',
+      });
     },
   );
 
@@ -913,6 +1096,10 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const project = store.projectsById.get(projectId);
       if (!project || project.organizationId !== orgId) {
         res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Project not found in your organization.' } });
+        return;
+      }
+      if (project.status === 'archived' || project.status === 'completed') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'project_inactive', message: 'Task batches cannot be created for archived or completed projects.' } });
         return;
       }
       const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -944,6 +1131,25 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         requestId: req.requestId,
       });
       res.status(201).json({ ok: true, requestId: req.requestId, batch });
+    },
+  );
+
+  router.get(
+    '/companies/talent/:contributorUid',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    (req: AuthenticatedRequest, res) => {
+      const portfolio = store.portfoliosByUid.get(req.params.contributorUid);
+      const profile = buildCompanyContributorProfile(portfolio);
+      if (!profile) {
+        res.status(404).json({
+          ok: false,
+          requestId: req.requestId,
+          error: { code: 'not_found', message: 'Contributor profile is unavailable.' },
+        });
+        return;
+      }
+      res.json({ ok: true, requestId: req.requestId, profile });
     },
   );
 
@@ -981,6 +1187,10 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const project = store.projectsById.get(projectId);
       if (!project || project.organizationId !== orgId) {
         res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Project not found in your organization.' } });
+        return;
+      }
+      if (project.status === 'archived' || project.status === 'completed') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'project_inactive', message: 'Tasks cannot be created for archived or completed projects.' } });
         return;
       }
       let batchId = typeof body?.batchId === 'string' && body.batchId ? body.batchId : null;
@@ -1432,6 +1642,76 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   );
 
   router.get(
+    '/contributor/invitations',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const uid = req.auth!.uid;
+      const invitations = store.projectInvitations
+        .filter((inv) => {
+          if (inv.contributorUid !== uid) return false;
+          const project = store.projectsById.get(inv.projectId);
+          return Boolean(project && project.organizationId);
+        })
+        .map((inv) => {
+          const project = store.projectsById.get(inv.projectId);
+          return {
+            id: inv.id,
+            projectId: inv.projectId,
+            projectTitle: project?.title || inv.projectTitle,
+            organizationName: project?.organizationName || 'OppSift Company',
+            message: inv.message,
+            status: inv.status === 'sent' ? 'pending' : inv.status === 'withdrawn' ? 'expired' : inv.status,
+            invitedAt: inv.sentAt,
+            expiresAt: null,
+            emailDeliveryConfigured: false,
+          };
+        });
+      res.json({ ok: true, requestId: req.requestId, invitations });
+    },
+  );
+
+  router.post(
+    '/contributor/invitations/:invitationId/respond',
+    requireAuth,
+    requireRole('contributor'),
+    (req: AuthenticatedRequest, res) => {
+      const parsed = projectInvitationRespondSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendValidationError(req, res, parsed.error.flatten());
+        return;
+      }
+      const uid = req.auth!.uid;
+      const invitation = store.projectInvitations.find((inv) => inv.id === req.params.invitationId);
+      if (!invitation || invitation.contributorUid !== uid) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Invitation not found.' } });
+        return;
+      }
+      if (invitation.status !== 'sent') {
+        res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'This invitation is no longer pending.' } });
+        return;
+      }
+      invitation.status = parsed.data.action === 'accept' ? 'accepted' : 'declined';
+      // Accepting an invitation never grants task access. Task assignment stays a separate company operation.
+      const project = store.projectsById.get(invitation.projectId);
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        invitation: {
+          id: invitation.id,
+          projectId: invitation.projectId,
+          projectTitle: project?.title || invitation.projectTitle,
+          organizationName: project?.organizationName || 'OppSift Company',
+          message: invitation.message,
+          status: invitation.status,
+          invitedAt: invitation.sentAt,
+          expiresAt: null,
+        },
+      });
+    },
+  );
+
+  router.get(
     '/companies/tasks/:taskId/submissions',
     requireAuth,
     requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
@@ -1673,7 +1953,24 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const qaReviews = Array.from(store.qaReviewsById.values()).filter((r) =>
         orgProjectIds.has(r.projectId),
       );
-      res.json({ ok: true, requestId: req.requestId, batches, qaReviews });
+      const tasks = Array.from(store.tasksById.values()).filter((t) =>
+        orgProjectIds.has(String(t.projectId)),
+      );
+      const assignments = Array.from(store.companyTaskAssignments.values()).filter(
+        (a) => a.organizationId === orgId,
+      );
+      const submissions = Array.from(store.companyTaskSubmissions.values()).filter(
+        (s) => s.organizationId === orgId,
+      );
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        batches,
+        qaReviews,
+        tasks,
+        assignments,
+        submissions,
+      });
     },
   );
 

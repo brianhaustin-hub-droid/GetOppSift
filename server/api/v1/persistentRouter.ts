@@ -13,8 +13,11 @@ import {
   companyProjectCreateSchema,
   companyTeamInviteSchema,
   datasetCreateSchema,
+  onboardingCompletionErrors,
+  projectInvitationRespondSchema,
   qaReviewDecisionSchema,
 } from '../../validators/schemas';
+import { buildCompanyContributorProfile } from '../../services/companyTalentService';
 import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
 import {
   acceptTask,
@@ -23,6 +26,7 @@ import {
   adminClient,
   applyToOpportunity,
   applyToProject,
+  cancelCompanyInvitation,
   completeTraining,
   completeTrainingStep,
   createCompanyInvitation,
@@ -34,6 +38,7 @@ import {
   decideVerification,
   getAdminFinance,
   getCompanyBilling,
+  getCompanyContributorPortfolio,
   getCompanyWorkspace,
   getContributorProject,
   getContributorTask,
@@ -80,6 +85,8 @@ import {
   listVerificationQueue,
   markNotificationRead,
   opportunityToRow,
+  resendCompanyInvitation,
+  respondProjectInvitation,
   provisionCompany,
   saveAssessmentDraft,
   saveTaskSubmission,
@@ -427,6 +434,17 @@ export function createPersistentSupabaseRouter() {
     }
   });
 
+  router.post('/contributor/invitations/:invitationId/respond', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = projectInvitationRespondSchema.safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      const invitation = await respondProjectInvitation(req.auth!.uid, req.params.invitationId, parsed.data.action);
+      res.json({ ok: true, requestId: req.requestId, invitation });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
   router.get('/contributor/projects', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       res.json({ ok: true, requestId: req.requestId, projects: await listContributorProjects(req.auth!.uid) });
@@ -725,6 +743,20 @@ export function createPersistentSupabaseRouter() {
     async (req: AuthenticatedRequest, res) => {
       const parsed = companyOnboardingSchema.safeParse(req.body);
       if (!parsed.success) return validation(req, res, parsed.error.flatten());
+      if (parsed.data.onboardingCompleted) {
+        const missing = onboardingCompletionErrors(parsed.data);
+        if (missing.length > 0) {
+          res.status(400).json({
+            ok: false,
+            requestId: req.requestId,
+            error: {
+              code: 'onboarding_incomplete',
+              message: `Complete all required onboarding steps before submitting: ${missing.join(', ')}.`,
+            },
+          });
+          return;
+        }
+      }
       try {
         const organization = await updateOrganization(req.auth!.organizationId!, parsed.data);
         await writeAudit({
@@ -821,9 +853,35 @@ export function createPersistentSupabaseRouter() {
       try {
         const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : '';
         const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-        const candidates = await listTalentCandidates(req.auth!.organizationId!, projectId, q);
+        const result = await listTalentCandidates(req.auth!.organizationId!, projectId, q, {
+          skill: typeof req.query.skill === 'string' ? req.query.skill.trim() : '',
+          domain: typeof req.query.domain === 'string' ? req.query.domain.trim() : '',
+          availability: typeof req.query.availability === 'string' ? req.query.availability.trim() : '',
+          country: typeof req.query.country === 'string' ? req.query.country.trim() : '',
+          page: Number(req.query.page || 1) || 1,
+          pageSize: Number(req.query.pageSize || 6) || 6,
+        });
         const invitations = await listCompanyInvitations(req.auth!.organizationId!);
-        res.json({ ok: true, requestId: req.requestId, candidates, invitations });
+        res.json({ ok: true, requestId: req.requestId, ...result, invitations });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/companies/talent/:contributorUid',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const portfolio = await getCompanyContributorPortfolio(req.params.contributorUid);
+        const profile = buildCompanyContributorProfile(portfolio);
+        if (!profile) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Contributor profile is unavailable.' } });
+          return;
+        }
+        res.json({ ok: true, requestId: req.requestId, profile });
       } catch (error) {
         sendError(req, res, error);
       }
@@ -871,7 +929,41 @@ export function createPersistentSupabaseRouter() {
           parsed.data.contributorUid,
           parsed.data.message,
         );
-        res.status(201).json({ ok: true, requestId: req.requestId, invitation });
+        res.status(201).json({ ok: true, requestId: req.requestId, invitation, emailDeliveryConfigured: false });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/invitations/:invitationId/cancel',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const invitation = await cancelCompanyInvitation(req.auth!.organizationId!, req.params.invitationId);
+        res.json({ ok: true, requestId: req.requestId, invitation });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/invitations/:invitationId/resend',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const invitation = await resendCompanyInvitation(req.auth!.organizationId!, req.params.invitationId);
+        res.json({
+          ok: true,
+          requestId: req.requestId,
+          invitation,
+          emailDeliveryConfigured: false,
+          notice: 'External email delivery is not configured. The invitation stays available in the contributor workspace.',
+        });
       } catch (error) {
         sendError(req, res, error);
       }

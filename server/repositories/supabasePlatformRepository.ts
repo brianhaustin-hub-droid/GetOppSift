@@ -986,17 +986,124 @@ export async function getContributorProject(uid: string, projectId: string): Pro
 export async function listProjectInvitations(uid: string): Promise<ProjectInvitation[]> {
   const { data, error } = await adminClient()
     .from('project_invitations')
-    .select('*')
+    .select('*, company_projects(title, organization_name)')
     .eq('contributor_id', uid)
     .order('sent_at', { ascending: false });
   if (error) throw error;
-  return ((data || []) as Row[]).map((r) => ({
-    id: String(r.id),
-    projectId: String(r.project_id),
-    invitedAt: iso(r.sent_at),
-    expiresAt: null,
-    status: r.status === 'sent' ? 'pending' : String(r.status) as ProjectInvitation['status'],
-  }));
+  return ((data || []) as Row[]).map((r) => {
+    const p = r.company_projects as Row | Row[] | undefined;
+    const project = Array.isArray(p) ? p[0] : p;
+    return {
+      id: String(r.id),
+      projectId: String(r.project_id),
+      projectTitle: String(project?.title || 'Project'),
+      organizationName: String(project?.organization_name || 'OppSift Company'),
+      message: String(r.message || ''),
+      invitedAt: iso(r.sent_at),
+      expiresAt: null,
+      emailDeliveryConfigured: false,
+      status: r.status === 'sent'
+        ? 'pending'
+        : r.status === 'withdrawn'
+          ? 'expired'
+          : (String(r.status) as ProjectInvitation['status']),
+    };
+  });
+}
+
+export async function respondProjectInvitation(
+  uid: string,
+  invitationId: string,
+  action: 'accept' | 'decline',
+): Promise<ProjectInvitation> {
+  const admin = adminClient();
+  const { data: existing, error } = await admin
+    .from('project_invitations')
+    .select('id, contributor_id, status')
+    .eq('id', invitationId)
+    .maybeSingle<Row>();
+  if (error) throw error;
+  if (!existing || String(existing.contributor_id) !== uid) {
+    throw Object.assign(new Error('Invitation not found.'), { status: 404, code: 'not_found' });
+  }
+  if (String(existing.status) !== 'sent') {
+    throw Object.assign(new Error('This invitation is no longer pending.'), { status: 409, code: 'invalid_transition' });
+  }
+  const nextStatus = action === 'accept' ? 'accepted' : 'declined';
+  const { error: ue } = await admin
+    .from('project_invitations')
+    .update({ status: nextStatus, responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq('id', invitationId);
+  if (ue) throw ue;
+  const invitations = await listProjectInvitations(uid);
+  return invitations.find((i) => i.id === invitationId)!;
+}
+
+export async function cancelCompanyInvitation(
+  orgId: string,
+  invitationId: string,
+): Promise<CompanyInvitationRecord> {
+  const admin = adminClient();
+  const { data: existing, error } = await admin
+    .from('project_invitations')
+    .select('*, company_projects!inner(title, organization_id)')
+    .eq('id', invitationId)
+    .maybeSingle<Row>();
+  if (error) throw error;
+  const p = existing?.company_projects as Row | Row[] | undefined;
+  const project = Array.isArray(p) ? p[0] : p;
+  if (!existing || !project || String(project.organization_id) !== orgId) {
+    throw Object.assign(new Error('Invitation not found.'), { status: 404, code: 'not_found' });
+  }
+  if (String(existing.status) !== 'sent') {
+    throw Object.assign(new Error('Only pending invitations can be cancelled.'), { status: 409, code: 'invalid_transition' });
+  }
+  const { error: ue } = await admin
+    .from('project_invitations')
+    .update({ status: 'withdrawn', updated_at: new Date().toISOString() })
+    .eq('id', invitationId);
+  if (ue) throw ue;
+  const list = await listCompanyInvitations(orgId);
+  return list.find((i) => i.id === invitationId)!;
+}
+
+export async function resendCompanyInvitation(
+  orgId: string,
+  invitationId: string,
+): Promise<CompanyInvitationRecord> {
+  const admin = adminClient();
+  const { data: existing, error } = await admin
+    .from('project_invitations')
+    .select('*, company_projects!inner(title, organization_id)')
+    .eq('id', invitationId)
+    .maybeSingle<Row>();
+  if (error) throw error;
+  const p = existing?.company_projects as Row | Row[] | undefined;
+  const project = Array.isArray(p) ? p[0] : p;
+  if (!existing || !project || String(project.organization_id) !== orgId) {
+    throw Object.assign(new Error('Invitation not found.'), { status: 404, code: 'not_found' });
+  }
+  if (String(existing.status) !== 'sent') {
+    throw Object.assign(new Error('Only pending invitations can be resent.'), { status: 409, code: 'invalid_transition' });
+  }
+  const { error: ue } = await admin
+    .from('project_invitations')
+    .update({ sent_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq('id', invitationId);
+  if (ue) throw ue;
+  const list = await listCompanyInvitations(orgId);
+  return list.find((i) => i.id === invitationId)!;
+}
+
+export async function getCompanyContributorPortfolio(uid: string): Promise<ContributorPortfolio | null> {
+  const { data: row, error } = await adminClient()
+    .from('contributor_profiles')
+    .select('user_id, full_name, visibility')
+    .eq('user_id', uid)
+    .in('visibility', ['public', 'unlisted'])
+    .maybeSingle<Row>();
+  if (error || !row) return null;
+  return getPortfolio(uid, { displayName: String(row.full_name || 'OppSift Contributor'), email: '' });
 }
 
 export async function getProjectQualification(uid: string, projectId: string): Promise<ProjectQualification> {
@@ -2236,7 +2343,29 @@ export async function updateCompanyProject(
   if (typeof patch.qualityMode === 'string') update.quality_mode = patch.qualityMode;
   if (typeof patch.samplingPercentage === 'number') update.sampling_percentage = patch.samplingPercentage;
   if (typeof patch.visibility === 'string') update.visibility = patch.visibility;
-  if (typeof patch.status === 'string') update.status = patch.status;
+  if (typeof patch.status === 'string' && patch.status !== existing.status) {
+    if (!isAdmin) {
+      const transitions: Record<string, string[]> = {
+        draft: ['submitted'],
+        submitted: ['draft'],
+        active: ['paused'],
+        paused: ['active'],
+      };
+      if (!(transitions[existing.status] || []).includes(patch.status)) {
+        throw Object.assign(
+          new Error(`Project status cannot change from ${existing.status} to ${patch.status}.`),
+          { status: 409, code: 'invalid_transition' },
+        );
+      }
+      if (patch.status === 'submitted' && (!existing.confidentialityAgreed || !existing.ipTermsAgreed)) {
+        throw Object.assign(
+          new Error('Confidentiality and deliverable IP terms must be accepted before submitting.'),
+          { status: 400, code: 'terms_required' },
+        );
+      }
+    }
+    update.status = patch.status;
+  }
   const { data, error } = await adminClient()
     .from('company_projects')
     .update(update)
@@ -2264,7 +2393,19 @@ export async function listOrganizationMembers(orgId: string) {
 // Company talent, invitations, workspace, QA, datasets, billing, notifications
 // ---------------------------------------------------------------------------
 
-export async function listTalentCandidates(orgId: string, projectId: string, q: string) {
+export async function listTalentCandidates(
+  orgId: string,
+  projectId: string,
+  q: string,
+  filters: {
+    skill?: string;
+    domain?: string;
+    availability?: string;
+    country?: string;
+    page?: number;
+    pageSize?: number;
+  } = {},
+) {
   const admin = adminClient();
   let project: CompanyProject | null = null;
   if (projectId) {
@@ -2293,7 +2434,7 @@ export async function listTalentCandidates(orgId: string, projectId: string, q: 
     const id = String(inv.contributor_id);
     inviteMap.set(id, [...(inviteMap.get(id) || []), String(inv.project_id)]);
   }
-  const candidates: ContributorMatchCandidate[] = [];
+  const allCandidates: ContributorMatchCandidate[] = [];
   for (const row of (rows || []) as Row[]) {
     const uid = String(row.user_id);
     const skills = await listSkills(uid);
@@ -2301,6 +2442,7 @@ export async function listTalentCandidates(orgId: string, projectId: string, q: 
     const required = project?.requiredSkills || [];
     const matched = required.filter((r) => skillNames.some((s) => s.toLowerCase() === r.toLowerCase()));
     const missing = required.filter((r) => !matched.includes(r));
+    const domains = arr(row.domain_tags);
     const candidate: ContributorMatchCandidate = {
       uid,
       displayName: String(row.full_name || 'OppSift Contributor'),
@@ -2309,6 +2451,8 @@ export async function listTalentCandidates(orgId: string, projectId: string, q: 
       country: String(row.country || row.country_code || ''),
       languages: arr(row.language_matrix).map((l) => String((l as unknown as Row)?.language || '')).filter(Boolean),
       skills: skillNames,
+      availabilityStatus: String(row.availability_status || 'available_now') as ContributorMatchCandidate['availabilityStatus'],
+      domains,
       verifiedCredentialCount: Array.isArray(row.verified_badges) ? (row.verified_badges as unknown[]).length : 0,
       assessmentsPassedCount: 0,
       matchReasons: matched.map((m) => `Matches required skill: ${m}`),
@@ -2316,10 +2460,46 @@ export async function listTalentCandidates(orgId: string, projectId: string, q: 
       shortlisted: shortSet.has(uid),
       invitedToProjectIds: inviteMap.get(uid) || [],
     };
-    const hay = [candidate.displayName, candidate.headline, candidate.country, ...candidate.skills, ...candidate.languages].join(' ').toLowerCase();
-    if (!q || hay.includes(q.toLowerCase())) candidates.push(candidate);
+    allCandidates.push(candidate);
   }
-  return candidates.sort((a, b) => b.matchReasons.length - a.matchReasons.length);
+  const ql = q.toLowerCase();
+  const skill = (filters.skill || '').toLowerCase();
+  const domain = (filters.domain || '').toLowerCase();
+  const availability = filters.availability || '';
+  const country = (filters.country || '').toLowerCase();
+  const filtered = allCandidates
+    .filter((c) => {
+      if (ql) {
+        const hay = [c.displayName, c.headline, c.country, ...c.skills, ...c.languages]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(ql)) return false;
+      }
+      if (skill && !c.skills.some((s) => s.toLowerCase().includes(skill))) return false;
+      if (domain && !(c.domains || []).some((d) => d.toLowerCase().includes(domain))) return false;
+      if (availability && c.availabilityStatus !== availability) return false;
+      if (country && !c.country.toLowerCase().includes(country)) return false;
+      return true;
+    })
+    .sort((a, b) => b.matchReasons.length - a.matchReasons.length);
+  const page = Math.max(1, filters.page || 1);
+  const pageSize = Math.min(50, Math.max(1, filters.pageSize || 6));
+  const total = filtered.length;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+  const start = (page - 1) * pageSize;
+  return {
+    candidates: filtered.slice(start, start + pageSize),
+    total,
+    page,
+    pageSize,
+    totalPages,
+    filterOptions: {
+      skills: Array.from(new Set(allCandidates.flatMap((c) => c.skills))).sort(),
+      domains: Array.from(new Set(allCandidates.flatMap((c) => c.domains || []))).sort(),
+      availabilities: Array.from(new Set(allCandidates.map((c) => c.availabilityStatus).filter(Boolean) as string[])).sort(),
+      countries: Array.from(new Set(allCandidates.map((c) => c.country).filter(Boolean))).sort(),
+    },
+  };
 }
 
 export async function toggleShortlist(orgId: string, uid: string, actorId: string): Promise<boolean> {
@@ -2360,10 +2540,25 @@ export async function createCompanyInvitation(
   }
   const { data: profile } = await admin
     .from('contributor_profiles')
-    .select('full_name')
+    .select('full_name, visibility, allow_company_enquiries')
     .eq('user_id', contributorUid)
     .maybeSingle<Row>();
-  if (!profile) throw Object.assign(new Error('Contributor profile not found.'), { status: 404 });
+  if (!profile || !['public', 'unlisted'].includes(String(profile.visibility))) {
+    throw Object.assign(new Error('Contributor profile not found.'), { status: 404 });
+  }
+  if (!profile.allow_company_enquiries) {
+    throw Object.assign(new Error('This contributor does not accept company invitations.'), { status: 403, code: 'enquiries_disabled' });
+  }
+  const { data: existing } = await admin
+    .from('project_invitations')
+    .select('id')
+    .eq('project_id', projectId)
+    .eq('contributor_id', contributorUid)
+    .eq('status', 'sent')
+    .maybeSingle<Row>();
+  if (existing) {
+    throw Object.assign(new Error('A pending invitation already exists for this contributor and project.'), { status: 409, code: 'duplicate_invitation' });
+  }
   const { data, error } = await admin
     .from('project_invitations')
     .insert({ project_id: projectId, contributor_id: contributorUid, message, status: 'sent' })
@@ -2429,17 +2624,50 @@ export async function listCompanyInvitations(orgId: string): Promise<CompanyInvi
 export async function getCompanyWorkspace(orgId: string): Promise<{
   batches: CompanyTaskBatch[];
   qaReviews: CompanyQAReviewItem[];
+  tasks: Array<{ id: string; projectId: string; batchId: string | null; title: string; status: string; requiredSkills: string[] }>;
+  assignments: Array<{ id: string; taskId: string; contributorUid: string; status: string; updatedAt: string }>;
+  submissions: Array<{ id: string; taskId: string; projectId: string; contributorUid: string; submissionReference: string; status: string; updatedAt: string }>;
 }> {
   const admin = adminClient();
   const { data: projects } = await admin.from('company_projects').select('id, title, organization_id').eq('organization_id', orgId);
   const projectIds = ((projects || []) as Row[]).map((p) => String(p.id));
-  if (projectIds.length === 0) return { batches: [], qaReviews: [] };
-  const [{ data: batches }, { data: reviews }] = await Promise.all([
+  if (projectIds.length === 0) return { batches: [], qaReviews: [], tasks: [], assignments: [], submissions: [] };
+  const [{ data: batches }, { data: reviews }, { data: taskRows }, { data: submissionRows }] = await Promise.all([
     admin.from('task_batches').select('*').in('project_id', projectIds).order('created_at', { ascending: false }),
     admin.from('qa_reviews').select('*, task_submissions(submitted_at, contributor_id)').in('project_id', projectIds).order('created_at', { ascending: false }),
+    admin.from('tasks').select('id, project_id, batch_id, title, status, required_skills').in('project_id', projectIds).order('created_at', { ascending: false }),
+    admin.from('task_submissions').select('id, task_id, project_id, contributor_id, submission_reference, status, updated_at').in('project_id', projectIds).order('updated_at', { ascending: false }),
   ]);
+  const taskIds = ((taskRows || []) as Row[]).map((t) => String(t.id));
+  const assignmentRows = taskIds.length > 0
+    ? (await admin.from('task_assignments').select('id, task_id, contributor_id, status, updated_at').in('task_id', taskIds)).data
+    : [];
   const projectMap = new Map(((projects || []) as Row[]).map((p) => [String(p.id), String(p.title)]));
   return {
+    tasks: ((taskRows || []) as Row[]).map((t) => ({
+      id: String(t.id),
+      projectId: String(t.project_id),
+      batchId: t.batch_id ? String(t.batch_id) : null,
+      title: String(t.title),
+      status: String(t.status || 'draft'),
+      requiredSkills: arr(t.required_skills),
+    })),
+    assignments: ((assignmentRows || []) as Row[]).map((a) => ({
+      id: String(a.id),
+      taskId: String(a.task_id),
+      contributorUid: String(a.contributor_id),
+      status: String(a.status || 'available'),
+      updatedAt: iso(a.updated_at),
+    })),
+    submissions: ((submissionRows || []) as Row[]).map((s) => ({
+      id: String(s.id),
+      taskId: String(s.task_id),
+      projectId: String(s.project_id),
+      contributorUid: String(s.contributor_id),
+      submissionReference: String(s.submission_reference || ''),
+      status: String(s.status || 'draft'),
+      updatedAt: iso(s.updated_at),
+    })),
     batches: ((batches || []) as Row[]).map((b) => ({
       id: String(b.id),
       projectId: String(b.project_id),

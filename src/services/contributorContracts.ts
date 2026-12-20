@@ -81,6 +81,7 @@ export interface ProjectService {
   listProjects(): Promise<ServiceResult<Project[]>>;
   getProject(projectId: string): Promise<ServiceResult<Project | null>>;
   listInvitations(): Promise<ServiceResult<ProjectInvitation[]>>;
+  respondInvitation(invitationId: string, action: 'accept' | 'decline'): Promise<ServiceResult<ProjectInvitation>>;
   getQualification(projectId: string): Promise<ServiceResult<ProjectQualification | null>>;
   getTraining(projectId: string): Promise<ServiceResult<ProjectTraining | null>>;
   completeTrainingStep(projectId: string, stepId: string): Promise<ServiceResult<ProjectTraining>>;

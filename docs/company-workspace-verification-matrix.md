@@ -10,28 +10,47 @@ Legend:
 - Blocked by infrastructure
 - Not implemented
 
+Demo mode uses the in-memory development preview server. Preview state resets when the development server restarts. It is not durable database persistence. Live-backend status means tested against the existing Supabase project with staging accounts; live-backend tests were not run in this subchunk because staging test accounts/credentials are not configured.
+
 | Area | Route | Backend API | Status | Automated test | Known limitations |
 |---|---|---|---|---|---|
-| Onboarding | `/company/onboarding` | preview company APIs | Functional but not browser-tested | none | No dedicated browser test |
-| Dashboard | `/company/dashboard` | `/api/v1/companies/workspace` | Functional but not browser-tested | none | No dedicated browser test |
-| Projects | `/company/projects` | `/api/v1/companies/projects` | Functional but not browser-tested | none | Project list not directly browser-tested |
-| Project creation | `/company/projects/new` | `/api/v1/companies/projects` | Functional but not browser-tested | none | Complex form not browser-tested |
-| Project editing | `/company/projects/:projectId/edit` | `/api/v1/companies/projects/:id` | Complete and demo-tested | `e2e/company-project-edit.spec.ts` | Demo data only |
-| Project status | `/company/projects` | `/api/v1/companies/projects/:id` | Functional but not browser-tested | none | Status transitions not browser-tested |
-| Talent discovery | `/company/talent` | `/api/v1/companies/contributors` | Functional but not browser-tested | none | No browser test |
-| Contributor profiles | `/company/talent/:uid` | contributor portfolio APIs | Functional but not browser-tested | none | No browser test |
-| Contributor invitations | `/company/invitations` | `/api/v1/companies/invitations` | Functional but not browser-tested | none | No browser test |
-| Task authoring | `/company/tasks` | `/api/v1/companies/tasks` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts` | Demo data only |
-| Task publishing | `/company/tasks` | `/api/v1/companies/tasks/:id` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts` | Demo data only |
-| Contributor assignment | `/company/tasks` | `/api/v1/companies/tasks/:id/assign` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts`, `e2e/company-contributor-cross-role.spec.ts` | Demo data only |
-| Contributor task visibility | `/contributor/tasks` | `/api/v1/contributor/tasks` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only |
-| Submissions | `/contributor/tasks/:taskId` | `/api/v1/contributor/tasks/:id/submit` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; no file uploads |
-| Reviews | `/company/quality` | `/api/v1/companies/quality/:id/decision` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; company approval is not final platform QA |
-| Datasets | `/company/datasets` | `/api/v1/companies/datasets` | Functional but not browser-tested | none | No browser test |
-| Analytics | `/company/analytics` | `/api/v1/companies/analytics` | Functional but not browser-tested | none | No browser test |
-| Billing | `/company/billing` | `/api/v1/companies/billing` | Complete and demo-tested | `e2e/company-billing.spec.ts` | Payment provider unconfigured |
-| Support | `/company/support` | `/api/v1/companies/support` | Complete and demo-tested | `e2e/company-support.spec.ts`, `e2e/company-admin-support.spec.ts` | Demo data only |
-| Organization settings | `/company/settings` | `/api/v1/companies/settings` | Complete and demo-tested | `e2e/company-org-settings.spec.ts` | Demo data only |
-| Team management | `/company/team` | `/api/v1/companies/team` | Complete and demo-tested | `e2e/company-org-settings.spec.ts` | Demo data only |
-| Notifications | `/company/notifications` | `/api/v1/companies/notifications` | Functional but not browser-tested | none | No browser test |
-| Preferences | n/a | n/a | Not implemented | none | No company preferences feature |
+| Onboarding | `/company/onboarding` | `GET /api/v1/companies/organization`, `PUT /api/v1/companies/onboarding` | Complete and demo-tested | `e2e/company-onboarding.spec.ts` | Demo mode only; live Supabase run not executed. Validation requires name, industry, valid website URL, country, timezone, representative, billing email, confidentiality acknowledgement and step 10 before completion. |
+| Dashboard | `/company/dashboard` | `/api/v1/companies/organization`, `/projects`, `/workspace`, `/datasets`, `/notifications`, `/invitations` | Complete and demo-tested | `e2e/company-dashboard.spec.ts` | Demo mode only. Shows only backend-backed counts and activity; no fabricated revenue or performance metrics. |
+| Projects | `/company/projects` | `/api/v1/companies/projects` | Complete and demo-tested | `e2e/company-project-lifecycle.spec.ts` | Demo mode only. |
+| Project creation | `/company/projects/new` | `POST /api/v1/companies/projects` | Complete and demo-tested | `e2e/company-project-lifecycle.spec.ts` | Demo mode only. Draft creation creates the initial calibration batch. |
+| Project editing | `/company/projects/:projectId/edit` | `PATCH /api/v1/companies/projects/:id` | Complete and demo-tested | `e2e/company-project-edit.spec.ts`, `e2e/company-project-lifecycle.spec.ts` | Demo data only. |
+| Project status | `/company/projects/:projectId` | `PATCH /api/v1/companies/projects/:id` | Complete and demo-tested | `e2e/company-project-lifecycle.spec.ts` | Company transitions are `draft → submitted`, `submitted → draft`, `active → paused`, `paused → active`. Admin-managed states (`under_review`, `completed`, `archived`) are read-only for companies. No project status history table exists; changes are recorded in the audit log. |
+| Talent discovery | `/company/talent` | `GET /api/v1/companies/talent` | Complete and demo-tested | `e2e/company-talent-discovery.spec.ts` | Demo mode only. Filters: query, project criteria, skill, domain, availability, country; pagination and debounce included. Only public/unlisted portfolios are returned. |
+| Contributor profiles | `/company/talent/:uid` | `GET /api/v1/companies/talent/:contributorUid` | Complete and demo-tested | `e2e/company-talent-discovery.spec.ts` | Demo mode only. Returns a company-facing subset of public portfolio fields; private/unlisted restrictions applied, no private documents, payouts, internal notes or assessment material. |
+| Contributor invitations | `/company/invitations` | `GET/POST /api/v1/companies/invitations`, `POST /:id/cancel`, `POST /:id/resend` | Complete and demo-tested | `e2e/company-contributor-invitations.spec.ts` | Demo mode only. Duplicate active invitations are rejected with `409`. External email delivery is not configured; invitations are stored in-app and the UI states this. Resend refreshes the in-app record only. |
+| Invitation acceptance | `/contributor/invitations` | `GET /api/v1/contributor/invitations`, `POST /api/v1/contributor/invitations/:id/respond` | Complete and demo-tested | `e2e/company-contributor-invitations.spec.ts` | Demo mode only. Accept/decline updates invitation status only and never creates a task assignment. Persistent route/repository handlers were implemented but not live-tested. |
+| Task authoring | `/company/tasks` | `/api/v1/companies/tasks` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts`, `e2e/company-project-lifecycle.spec.ts` | Demo data only. Task creation is blocked for archived or completed projects (`409 project_inactive`). Project workspace selector lists organization projects. |
+| Task publishing | `/company/tasks` | `/api/v1/companies/tasks/:id` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts` | Demo data only. |
+| Contributor assignment | `/company/tasks` | `/api/v1/companies/tasks/:id/assign` | Complete and demo-tested | `e2e/company-task-lifecycle.spec.ts`, `e2e/company-contributor-cross-role.spec.ts` | Demo data only. Assignment is separate from invitations. |
+| Contributor task visibility | `/contributor/tasks` | `/api/v1/contributor/tasks` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only. |
+| Submissions | `/contributor/submissions` | `/api/v1/contributor/tasks/:id/submit` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; no file uploads. |
+| Reviews | `/company/quality` | `/api/v1/companies/quality/:id/decision` | Complete and demo-tested | `e2e/company-contributor-cross-role.spec.ts` | Demo preview only; company approval is not final platform QA. |
+| Datasets | `/company/datasets` | `/api/v1/companies/datasets` | Functional but not browser-tested | none | No browser test. |
+| Analytics | `/company/analytics` | `/api/v1/companies/analytics` | Functional but not browser-tested | none | No browser test. |
+| Billing | `/company/billing` | `/api/v1/companies/billing` | Complete and demo-tested | `e2e/company-billing.spec.ts` | Payment provider unconfigured. |
+| Support | `/company/support` | `/api/v1/companies/support` | Complete and demo-tested | `e2e/company-support.spec.ts`, `e2e/company-admin-support.spec.ts` | Demo data only. |
+| Organization settings | `/company/settings` | `/api/v1/companies/settings` | Complete and demo-tested | `e2e/company-org-settings.spec.ts` | Demo data only. |
+| Team management | `/company/team` | `/api/v1/companies/team` | Complete and demo-tested | `e2e/company-org-settings.spec.ts` | Demo data only. |
+| Notifications | `/company/notifications` | `/api/v1/companies/notifications` | Functional but not browser-tested | none | No browser test. |
+| Preferences | n/a | n/a | Not implemented | none | No company preferences feature. |
+
+## Remaining external configuration
+
+### Transactional email for contributor invitations
+
+Invitation records are persisted through the backend and shown in the contributor workspace, but no external email is sent. To enable email delivery later:
+
+1. Configure an email provider (for example a transactional email service account) in the server environment outside source control.
+2. Store the provider API key and verified sender address as environment variables/secrets. Do not put keys in the repository.
+3. Add a server-side send step after `createCompanyInvitation` and on resend, using the stored invitation message and project title.
+4. Record delivery status per invitation and show honest delivery errors in the company UI.
+5. Re-run the invitation browser tests with the email provider configured.
+
+### Live Supabase verification
+
+The persistent Supabase paths for onboarding validation, project status transitions, talent filters/detail, workspace task counts, and invitation response/cancel/resend were implemented in `server/api/v1/persistentRouter.ts` and `server/repositories/supabasePlatformRepository.ts`. They were not executed against the live Supabase project because staging test accounts/credentials are not present in this environment. The in-memory demo tests do not prove live database behavior.

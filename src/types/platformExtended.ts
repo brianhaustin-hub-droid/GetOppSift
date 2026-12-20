@@ -313,12 +313,81 @@ export interface ContributorMatchCandidate {
   country: string;
   languages: string[];
   skills: string[];
+  availabilityStatus?: 'available_now' | 'limited_availability' | 'unavailable';
+  domains?: string[];
   verifiedCredentialCount: number;
   assessmentsPassedCount: number;
   matchReasons: string[];
   missingCriteria: string[];
   shortlisted: boolean;
   invitedToProjectIds: string[];
+  isPreviewRecord?: boolean;
+}
+
+export interface CompanyContributorProfile {
+  uid: string;
+  portfolioSlug: string;
+  visibility: 'public' | 'unlisted';
+  fullName: string;
+  headline: string;
+  country: string;
+  timezone: string;
+  languagesSummary: string;
+  availabilityStatus: 'available_now' | 'limited_availability' | 'unavailable';
+  executiveBio: string;
+  valueProposition: string;
+  focusAreas: string[];
+  domainTags: string[];
+  aiWorkflowExperience: string[];
+  toolsAndTechnologies: string[];
+  verifiedBadges: Array<{
+    label: string;
+    category: string;
+    status: 'verified' | 'unverified';
+  }>;
+  skills: Array<{
+    skillName: string;
+    category: string;
+    source: string;
+    proficiencyLevel: string;
+    evidenceLabel: string;
+    verifiedAt: string | null;
+  }>;
+  languages: Array<{
+    language: string;
+    reading: string;
+    writing: string;
+    speaking: string;
+    domainFluency: string;
+  }>;
+  experienceTimeline: Array<{
+    id: string;
+    role: string;
+    organization: string;
+    period: string;
+    impactSummary: string;
+  }>;
+  caseStudies: Array<{
+    id: string;
+    title: string;
+    domain: string;
+    rolePlayed: string;
+    deliverableSummary: string;
+    measurableOutcome: string;
+    skillsApplied: string[];
+  }>;
+  workSamples: Array<{
+    id: string;
+    title: string;
+    sampleType: string;
+    summary: string;
+    skills: string[];
+  }>;
+  education: Array<{ id: string; institution: string; degree: string; field: string; years: string }>;
+  certifications: Array<{ id: string; title: string; issuer: string; year: string }>;
+  preferredEngagementModels: string[];
+  weeklyCapacity: string;
+  updatedAt: string;
   isPreviewRecord?: boolean;
 }
 

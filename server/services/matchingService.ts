@@ -81,6 +81,8 @@ export function buildMatchCandidateFromPortfolio(
     country: portfolio.country,
     languages: languageNames,
     skills: skillNames,
+    availabilityStatus: portfolio.availabilityStatus,
+    domains: portfolio.domainTags,
     verifiedCredentialCount,
     assessmentsPassedCount,
     matchReasons,

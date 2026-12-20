@@ -141,6 +141,8 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
       listProjects: async () => ok([]),
       getProject: async () => ok(null),
       listInvitations: async () => ok([]),
+      respondInvitation: async () =>
+        unconfigured('Responding to invitations requires an active contributor session.'),
       getQualification: async () => ok(null),
       getTraining: async () => ok(null),
       completeTrainingStep: async () =>
@@ -796,7 +798,39 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
       listProjects: async () => ok([...projects]),
       getProject: async (projectId) =>
         ok(projects.find((p) => p.id === projectId) || null),
-      listInvitations: async () => ok([...invitations]),
+      listInvitations: async () => {
+        if (!sessionToken) return ok([...invitations]);
+        const res = await platformApiFetch<{ invitations: ProjectInvitation[] }>(
+          '/api/v1/contributor/invitations',
+          { token: sessionToken },
+        );
+        const shared = res.ok && res.data?.invitations ? res.data.invitations : [];
+        return ok([...shared, ...invitations]);
+      },
+      respondInvitation: async (invitationId, action) => {
+        const localIndex = invitations.findIndex((i) => i.id === invitationId);
+        if (localIndex >= 0) {
+          const local = invitations[localIndex];
+          if (local.status !== 'pending') {
+            return unconfigured('This invitation is no longer pending.');
+          }
+          const updated: ProjectInvitation = {
+            ...local,
+            status: action === 'accept' ? 'accepted' : 'declined',
+          };
+          invitations[localIndex] = updated;
+          return ok(updated);
+        }
+        if (!sessionToken) return unconfigured('Invitation not found.');
+        const res = await platformApiFetch<{ invitation: ProjectInvitation }>(
+          `/api/v1/contributor/invitations/${invitationId}/respond`,
+          { method: 'POST', token: sessionToken, body: { action } },
+        );
+        if (!res.ok || !res.data?.invitation) {
+          return unconfigured(res.error?.message || 'Unable to respond to invitation.');
+        }
+        return ok(res.data.invitation);
+      },
       getQualification: async (projectId) =>
         ok({
           projectId,

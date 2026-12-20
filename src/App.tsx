@@ -39,6 +39,7 @@ import { AssessmentResultsPage } from './pages/contributor/AssessmentResultsPage
 import { AssessmentsCenterPage } from './pages/contributor/AssessmentsCenterPage';
 import { AssessmentWorkspacePage } from './pages/contributor/AssessmentWorkspacePage';
 import { ContributorDashboardPage } from './pages/contributor/ContributorDashboardPage';
+import { ContributorInvitationsPage } from './pages/contributor/ContributorInvitationsPage';
 import { ContributorOnboardingPage } from './pages/contributor/ContributorOnboardingPage';
 import { ContributorOpportunitiesPage } from './pages/contributor/ContributorOpportunitiesPage';
 import {
@@ -502,6 +503,14 @@ export default function App() {
                   element={
                     <ContributorRouteGuard>
                       <ContributorSubmissionsPage />
+                    </ContributorRouteGuard>
+                  }
+                />
+                <Route
+                  path="/contributor/invitations"
+                  element={
+                    <ContributorRouteGuard>
+                      <ContributorInvitationsPage />
                     </ContributorRouteGuard>
                   }
                 />

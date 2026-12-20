@@ -302,6 +302,10 @@ export interface ProjectInvitation {
   invitedAt: string;
   expiresAt: string | null;
   status: 'pending' | 'accepted' | 'declined' | 'expired';
+  projectTitle?: string;
+  organizationName?: string;
+  message?: string;
+  emailDeliveryConfigured?: boolean;
 }
 
 export interface ProjectQualification {

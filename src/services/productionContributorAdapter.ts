@@ -212,6 +212,14 @@ export function createProductionBoundaryAdapter(
         const res = await api<{ invitations: never[] }>(token, '/api/v1/contributor/invitations');
         return res.ok && res.data ? ok(res.data.invitations) : fail(res.error?.message || 'Invitations unavailable.');
       },
+      respondInvitation: async (invitationId, action) => {
+        const res = await api<{ invitation: never }>(
+          token,
+          `/api/v1/contributor/invitations/${invitationId}/respond`,
+          { method: 'POST', body: { action } },
+        );
+        return res.ok && res.data ? ok(res.data.invitation) : fail(res.error?.message || 'Unable to respond to invitation.');
+      },
       getQualification: async (projectId) => {
         const res = await api<{ qualification: never }>(token, `/api/v1/contributor/projects/${projectId}/qualification`);
         return res.ok && res.data ? ok(res.data.qualification) : fail(res.error?.message || 'Qualification unavailable.');

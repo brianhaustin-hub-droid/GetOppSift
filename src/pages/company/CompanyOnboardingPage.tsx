@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, Info } from 'lucide-react';
 import { Button } from '../../components/buttons/Button';
 import { CompanyShell } from '../../components/company/CompanyShell';
@@ -31,6 +32,7 @@ export function CompanyOnboardingPage() {
   const [org, setOrg] = useState<CompanyOrganization | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'project_manager' | 'reviewer' | 'billing_manager'>('project_manager');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -53,8 +55,55 @@ export function CompanyOnboardingPage() {
     };
   }, [sessionToken]);
 
-  async function saveOnboarding(nextStep: number, markComplete = false) {
-    if (!org) return;
+  function validateStep(stepNum: number, o: CompanyOrganization): Record<string, string> {
+    const errors: Record<string, string> = {};
+    if (stepNum === 1) {
+      if (o.name.trim().length < 2) {
+        errors.name = 'Organization name is required (at least 2 characters).';
+      }
+    }
+    if (stepNum === 2) {
+      if (o.industry.trim().length < 2) errors.industry = 'Industry is required.';
+      if (!/^https?:\/\/[^\s]+\.[^\s]+$/i.test(o.website.trim())) {
+        errors.website = 'Enter a valid website URL starting with http:// or https://.';
+      }
+    }
+    if (stepNum === 3) {
+      if (o.country.trim().length < 2) errors.country = 'Country is required.';
+      if (o.timezone.trim().length < 2) errors.timezone = 'Operating timezone is required.';
+    }
+    if (stepNum === 4) {
+      if (o.primaryRepresentative.trim().length < 2) {
+        errors.primaryRepresentative = 'Primary authorized representative is required.';
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(o.billingContactEmail.trim())) {
+        errors.billingContactEmail = 'Enter a valid billing contact email address.';
+      }
+    }
+    if (stepNum === 9 && !o.confidentialityAccepted) {
+      errors.confidentialityAccepted = 'Accept the security and confidentiality terms to continue.';
+    }
+    return errors;
+  }
+
+  function validateAllSteps(o: CompanyOrganization): Record<string, string> {
+    let errors: Record<string, string> = {};
+    for (let i = 1; i <= 10; i += 1) {
+      errors = { ...errors, ...validateStep(i, o) };
+    }
+    return errors;
+  }
+
+  function showErrors(errors: Record<string, string>) {
+    setFieldErrors(errors);
+    const first = Object.values(errors)[0];
+    if (first) {
+      pushToast({ tone: 'error', title: 'Please fix the highlighted fields', description: first });
+    }
+  }
+
+  async function saveOnboarding(nextStep: number, markComplete = false): Promise<boolean> {
+    if (!org) return false;
     setSaving(true);
     const res = await platformApiFetch<{ organization: CompanyOrganization }>(
       '/api/v1/companies/onboarding',
@@ -88,9 +137,57 @@ export function CompanyOnboardingPage() {
         tone: 'success',
         title: markComplete ? 'Submitted for organization verification' : `Step ${step} saved`,
       });
-    } else {
-      pushToast({ tone: 'error', title: 'Save failed', description: res.error?.message });
+      return true;
     }
+    pushToast({ tone: 'error', title: 'Save failed', description: res.error?.message });
+    return false;
+  }
+
+  async function handleNext() {
+    if (!org) return;
+    const errors = validateStep(step, org);
+    if (Object.keys(errors).length > 0) {
+      showErrors(errors);
+      return;
+    }
+    setFieldErrors({});
+    const next = Math.min(10, step + 1);
+    const saved = await saveOnboarding(next, false);
+    if (saved) setStep(next);
+  }
+
+  async function handleSaveProgress() {
+    if (!org) return;
+    const errors = validateStep(step, org);
+    if (Object.keys(errors).length > 0) {
+      showErrors(errors);
+      return;
+    }
+    setFieldErrors({});
+    await saveOnboarding(step, false);
+  }
+
+  async function handleComplete() {
+    if (!org) return;
+    const errors = validateAllSteps(org);
+    if (Object.keys(errors).length > 0) {
+      showErrors(errors);
+      const firstError = Object.keys(errors)[0];
+      const stepForError: Record<string, number> = {
+        name: 1,
+        industry: 2,
+        website: 2,
+        country: 3,
+        timezone: 3,
+        primaryRepresentative: 4,
+        billingContactEmail: 4,
+        confidentialityAccepted: 9,
+      };
+      setStep(stepForError[firstError] || 10);
+      return;
+    }
+    setFieldErrors({});
+    await saveOnboarding(10, true);
   }
 
   async function handleInviteTeamMember() {
@@ -117,6 +214,20 @@ export function CompanyOnboardingPage() {
       {loading || !org ? (
         <LoadingState label="Loading organization onboarding..." />
       ) : (
+        <div className="space-y-4">
+          {org.onboardingCompleted && (
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-5 py-4 text-sm text-emerald-800 flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Onboarding submitted for verification review. Your organization profile is complete.
+              </span>
+              <Link
+                to="/company/dashboard"
+                className="text-xs font-semibold text-emerald-900 underline"
+              >
+                Go to Company Dashboard
+              </Link>
+            </div>
+          )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <aside className="lg:col-span-4 rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-2 h-fit">
             <div className="flex items-center justify-between mb-2">
@@ -135,7 +246,10 @@ export function CompanyOnboardingPage() {
                 <button
                   key={label}
                   type="button"
-                  onClick={() => setStep(num)}
+                  onClick={() => {
+                    setFieldErrors({});
+                    setStep(num);
+                  }}
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition-colors cursor-pointer ${
                     isCurrent
                       ? 'bg-[#F0EBFF] text-[#7143EC] font-semibold'
@@ -161,6 +275,17 @@ export function CompanyOnboardingPage() {
                 {ONBOARDING_STEPS[step - 1]}
               </h2>
             </div>
+
+            {Object.keys(fieldErrors).length > 0 && (
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-700 space-y-1"
+              >
+                {Object.values(fieldErrors).map((msg) => (
+                  <div key={msg}>{msg}</div>
+                ))}
+              </div>
+            )}
 
             {step === 1 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -405,7 +530,7 @@ export function CompanyOnboardingPage() {
                   variant="primary"
                   size="md"
                   loading={saving}
-                  onClick={() => saveOnboarding(10, true)}
+                  onClick={() => void handleComplete()}
                 >
                   Submit Onboarding for Verification Review
                 </Button>
@@ -427,7 +552,7 @@ export function CompanyOnboardingPage() {
                   variant="secondary"
                   size="sm"
                   loading={saving}
-                  onClick={() => saveOnboarding(step, false)}
+                  onClick={() => void handleSaveProgress()}
                 >
                   Save Progress
                 </Button>
@@ -435,11 +560,7 @@ export function CompanyOnboardingPage() {
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={async () => {
-                      const next = Math.min(10, step + 1);
-                      await saveOnboarding(next, false);
-                      setStep(next);
-                    }}
+                    onClick={() => void handleNext()}
                   >
                     Next Step
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -448,6 +569,7 @@ export function CompanyOnboardingPage() {
               </div>
             </div>
           </section>
+        </div>
         </div>
       )}
     </CompanyShell>

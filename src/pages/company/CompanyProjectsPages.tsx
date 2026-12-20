@@ -10,6 +10,13 @@ import { useToast } from '../../hooks/useToast';
 import { platformApiFetch } from '../../services/platformApi';
 import { CompanyProject, CompanyTaskBatch, ContributorMatchCandidate } from '../../types/platformExtended';
 
+const PROJECT_STATUS_ACTIONS: Record<string, Array<{ to: CompanyProject['status']; label: string }>> = {
+  draft: [{ to: 'submitted', label: 'Submit for Review' }],
+  submitted: [{ to: 'draft', label: 'Withdraw to Draft' }],
+  active: [{ to: 'paused', label: 'Pause Project' }],
+  paused: [{ to: 'active', label: 'Resume Project' }],
+};
+
 const PROJECT_WORKFLOW_STAGES = [
   '1. Draft',
   '2. Submitted for Review',
@@ -142,7 +149,7 @@ export function CompanyProjectDetailPage({
   const [editSamplingPct, setEditSamplingPct] = useState(25);
   const [editVisibility, setEditVisibility] =
     useState<CompanyProject['visibility']>('public');
-  const [editStatus, setEditStatus] = useState<'draft' | 'submitted' | 'paused'>('draft');
+  const [statusSaving, setStatusSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -161,9 +168,6 @@ export function CompanyProjectDetailPage({
           setEditQualityMode(found.qualityMode);
           setEditSamplingPct(found.samplingPercentage);
           setEditVisibility(found.visibility);
-          setEditStatus(
-            found.status === 'submitted' || found.status === 'paused' ? found.status : 'draft',
-          );
         }
         setLoading(false);
       }
@@ -189,7 +193,6 @@ export function CompanyProjectDetailPage({
           qualityMode: editQualityMode,
           samplingPercentage: Number(editSamplingPct),
           visibility: editVisibility,
-          status: editStatus,
         },
       },
     );
@@ -201,6 +204,34 @@ export function CompanyProjectDetailPage({
       pushToast({
         tone: 'error',
         title: 'Unable to update project',
+        description: res.error?.message,
+      });
+    }
+  };
+
+  const handleStatusChange = async (nextStatus: CompanyProject['status']) => {
+    if (!project) return;
+    setStatusSaving(true);
+    const res = await platformApiFetch<{ project: CompanyProject }>(
+      `/api/v1/companies/projects/${project.id}`,
+      {
+        method: 'PATCH',
+        token: sessionToken,
+        body: { status: nextStatus },
+      },
+    );
+    setStatusSaving(false);
+    if (res.ok && res.data?.project) {
+      setProject(res.data.project);
+      pushToast({
+        tone: 'success',
+        title: 'Project status updated',
+        description: `Status is now ${res.data.project.status.replace(/_/g, ' ')}.`,
+      });
+    } else {
+      pushToast({
+        tone: 'error',
+        title: 'Status update failed',
         description: res.error?.message,
       });
     }
@@ -275,20 +306,16 @@ export function CompanyProjectDetailPage({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#4C5570] mb-1">
-                    Lifecycle Status
-                  </label>
-                  <select
-                    value={editStatus}
-                    onChange={(e) =>
-                      setEditStatus(e.target.value as 'draft' | 'submitted' | 'paused')
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-sm text-[#192448] bg-white"
-                  >
-                    <option value="draft">Draft</option>
-                    <option value="submitted">Submitted for Review</option>
-                    <option value="paused">Paused</option>
-                  </select>
+                  <span className="block text-xs font-medium text-[#4C5570] mb-1">
+                    Current Lifecycle Status
+                  </span>
+                  <div className="px-3 py-2 rounded-xl border border-[#ECECF5] bg-[#F8F8FF] text-sm text-[#192448] flex items-center justify-between gap-2">
+                    <span>{project.status.replace(/_/g, ' ')}</span>
+                    <StatusTag label={project.status.replace(/_/g, ' ')} tone="lavender" />
+                  </div>
+                  <p className="text-[11px] text-[#737B91] mt-1">
+                    Use the lifecycle actions on the project overview to change status.
+                  </p>
                 </div>
               </div>
 
@@ -377,6 +404,31 @@ export function CompanyProjectDetailPage({
               </div>
               <StatusTag label={project.status.replace(/_/g, ' ')} tone="lavender" />
             </div>
+            <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[#4C5570]">
+                <span className="font-semibold text-[#192448]">Lifecycle status: </span>
+                {project.status.replace(/_/g, ' ')}
+              </div>
+              {(PROJECT_STATUS_ACTIONS[project.status] || []).length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {(PROJECT_STATUS_ACTIONS[project.status] || []).map((action) => (
+                    <Button
+                      key={action.to}
+                      variant={action.to === 'submitted' ? 'primary' : 'secondary'}
+                      size="sm"
+                      loading={statusSaving}
+                      onClick={() => void handleStatusChange(action.to)}
+                    >
+                      {action.label}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-xs text-[#737B91]">
+                  This status is managed by OppSift operations review.
+                </span>
+              )}
+            </div>
             <p className="text-sm text-[#4C5570] leading-relaxed">{project.shortDescription}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#ECECF5] text-xs">
               <div>
@@ -460,6 +512,7 @@ export function CompanyWorkspaceAndTasksPage({
   const [taskDeadline, setTaskDeadline] = useState('');
   const [taskEstimatedMinutes, setTaskEstimatedMinutes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [workspaceProjectId, setWorkspaceProjectId] = useState('');
 
   // contributor assignment
   const [assignTaskId, setAssignTaskId] = useState<string | null>(null);
@@ -483,7 +536,9 @@ export function CompanyWorkspaceAndTasksPage({
       }),
       platformApiFetch<{ tasks: Array<{ id: string; projectId: string; batchId: string | null; title: string; status: string; requiredSkills: string[] }> }>('/api/v1/companies/tasks', { token: sessionToken }),
     ]);
-    setProjects(projRes.data?.projects || []);
+    const loadedProjects = projRes.data?.projects || [];
+    setProjects(loadedProjects);
+    setWorkspaceProjectId((prev) => prev || projectId || loadedProjects[0]?.id || '');
     setBatches(workRes.data?.batches || []);
     setTasks(tasksRes.data?.tasks || []);
     setLoading(false);
@@ -607,9 +662,13 @@ export function CompanyWorkspaceAndTasksPage({
     }
   }
 
-  const selectedProject = projectId
-    ? projects.find((p) => p.id === projectId) || projects[0] || null
-    : projects[0] || null;
+  const selectedProject =
+    projects.find((p) => p.id === projectId) ||
+    projects.find((p) => p.id === workspaceProjectId) ||
+    projects[0] ||
+    null;
+  const projectInactive =
+    selectedProject?.status === 'archived' || selectedProject?.status === 'completed';
 
   const activeStageIdx = selectedProject ? stageIndexForProject(selectedProject) : 0;
 
@@ -654,6 +713,21 @@ export function CompanyWorkspaceAndTasksPage({
               </div>
               <StatusTag label={selectedProject.status.replace(/_/g, ' ')} tone="lavender" />
             </div>
+            <label className="block max-w-md space-y-1">
+              <span className="text-xs font-semibold text-[#192448]">Select Project Workspace</span>
+              <select
+                aria-label="Select project workspace"
+                value={selectedProject.id}
+                onChange={(e) => setWorkspaceProjectId(e.target.value)}
+                className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-2 text-xs text-[#192448]"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title} ({p.status.replace(/_/g, ' ')})
+                  </option>
+                ))}
+              </select>
+            </label>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               {PROJECT_WORKFLOW_STAGES.map((label, idx) => {
@@ -721,6 +795,16 @@ export function CompanyWorkspaceAndTasksPage({
 
           <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
             <h3 className="font-display text-base font-bold text-[#192448]">Task Authoring &amp; Publishing</h3>
+            {projectInactive && (
+              <div
+                role="status"
+                className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 text-xs text-[#4C5570]"
+              >
+                Task creation is not available for archived or completed projects. Select an active
+                project workspace to author tasks.
+              </div>
+            )}
+            {!projectInactive && (
             <form onSubmit={(e) => handleCreateTask(e, selectedProject.id)} className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
               <label className="sm:col-span-4 space-y-1">
                 <span className="text-xs font-semibold text-[#192448]">Draft Task Title</span>
@@ -751,6 +835,7 @@ export function CompanyWorkspaceAndTasksPage({
               </label>
               <Button type="submit" variant="primary" size="sm" loading={saving} className="sm:col-span-12">Add Draft Task</Button>
             </form>
+            )}
             {tasks.filter((t) => t.projectId === selectedProject.id).length === 0 ? (
               <p className="text-sm text-[#737B91]">No tasks authored for this project yet.</p>
             ) : (
