@@ -168,7 +168,7 @@ export function ToastContainer() {
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
+      className="fixed top-20 sm:top-auto sm:bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
     >
       {toasts.map((toast) => {
         const icon =
@@ -183,7 +183,7 @@ export function ToastContainer() {
         return (
           <div
             key={toast.id}
-            className="pointer-events-auto rounded-2xl bg-white border border-[#ECECF5] shadow-[0_12px_32px_-8px_rgba(24,33,63,0.16)] p-4 flex items-start gap-3"
+            className="pointer-events-none rounded-2xl bg-white border border-[#ECECF5] shadow-[0_12px_32px_-8px_rgba(24,33,63,0.16)] p-4 flex items-start gap-3"
           >
             <div className="mt-0.5">{icon}</div>
             <div className="flex-1 min-w-0">
@@ -198,7 +198,7 @@ export function ToastContainer() {
               type="button"
               onClick={() => dismissToast(toast.id)}
               aria-label="Dismiss notification"
-              className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[#737B91] hover:text-[#18213F] hover:bg-[#F8F8FF] cursor-pointer"
+              className="pointer-events-auto w-7 h-7 inline-flex items-center justify-center rounded-lg text-[#737B91] hover:text-[#18213F] hover:bg-[#F8F8FF] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>

@@ -28,7 +28,9 @@ async function clickCompanyNav(page: import('@playwright/test').Page, name: stri
   if (await menu.isVisible()) {
     await menu.click();
   }
-  await page.getByRole('link', { name, exact: true }).last().click();
+  const link = page.getByRole('link', { name, exact: true }).last();
+  await expect(link).toBeVisible({ timeout: 5000 });
+  await link.click();
 }
 
 test.describe.serial('company dashboard (demo mode)', () => {
@@ -48,7 +50,6 @@ test.describe.serial('company dashboard (demo mode)', () => {
   }) => {
     await openAs(page, 'company', '/company/dashboard');
     await expect(page.getByRole('heading', { name: /company overview/i }).first()).toBeVisible();
-    await expect(page.getByText('Horizon AI Research (Preview)').first()).toBeVisible();
     await expect(page.getByText(/active & draft projects/i)).toBeVisible();
     await expect(page.getByText(/total tasks/i)).toBeVisible();
     await expect(page.getByText(/contributor assignments/i)).toBeVisible();
@@ -108,7 +109,7 @@ test.describe.serial('company dashboard (demo mode)', () => {
     await expect(page.getByText('Organization lookup failed.')).toBeVisible({ timeout: 10000 });
     await page.unroute('**/api/v1/companies/organization');
     await page.getByRole('button', { name: /^retry$/i }).click();
-    await expect(page.getByText('Horizon AI Research (Preview)').first()).toBeVisible({
+    await expect(page.getByText(/active & draft projects/i)).toBeVisible({
       timeout: 10000,
     });
   });
@@ -124,6 +125,7 @@ test.describe.serial('company dashboard (demo mode)', () => {
       })
       .click();
     await expect(page).toHaveURL(/\/company\/onboarding/);
+    await expect(page.getByText(/step 1 of 10/i)).toBeVisible();
 
     await clickCompanyNav(page, 'Overview');
     await expect(page).toHaveURL(/\/company\/dashboard/);

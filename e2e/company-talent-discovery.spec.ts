@@ -120,12 +120,11 @@ test.describe.serial('company talent discovery and profiles (demo mode)', () => 
     await expect(nadiaCard(page)).toBeVisible({ timeout: 10000 });
     await expect(alexCard(page)).toHaveCount(0);
 
-    // Availability filter.
+    // Availability filter only offers values present in the data set.
     await page.getByRole('button', { name: /reset filters/i }).first().click();
-    await page.getByLabel(/filter by availability/i).selectOption('unavailable');
-    await expect(page.getByText(/no matching contributors found/i)).toBeVisible({
-      timeout: 10000,
-    });
+    await page.getByLabel(/filter by availability/i).selectOption('available_now');
+    await expect(alexCard(page)).toBeVisible({ timeout: 10000 });
+    await expect(nadiaCard(page)).toBeVisible();
 
     // Empty search result text.
     await page.getByRole('button', { name: /reset filters/i }).first().click();
