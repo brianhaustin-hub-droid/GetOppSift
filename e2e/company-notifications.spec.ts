@@ -99,7 +99,7 @@ test.describe.serial('company notifications (demo mode)', () => {
         ),
       )
       .toBe(unreadBefore - 1);
-    await page.reload();
+    await openAs(page, 'company', '/company/notifications');
     const supportCardAfter = page
       .locator('div.rounded-2xl')
       .filter({ hasText: 'Support reply received' })

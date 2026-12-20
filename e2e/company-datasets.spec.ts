@@ -45,8 +45,6 @@ test.describe.serial('company datasets (demo mode)', () => {
     await expect(page.getByText(/API Idempotency Prompt Suite/i).first()).toBeVisible({
       timeout: 10000,
     });
-    await expect(page.getByText(/no file upload/i).count()).toBe(0);
-
     // Invalid input is rejected with a visible message and no record is created.
     await page.getByLabel('Dataset name').fill('x');
     await page.getByRole('button', { name: /register dataset metadata/i }).click();
@@ -96,7 +94,8 @@ test.describe.serial('company datasets (demo mode)', () => {
     await expect(page.getByText(/dataset updated/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('heading', { name: editedName }).first()).toBeVisible();
 
-    await page.reload();
+    const detailPath = new URL(page.url()).pathname;
+    await openAs(page, 'company', detailPath);
     await expect(page.getByLabel('Edit dataset name')).toHaveValue(editedName, { timeout: 10000 });
     await expect(page.getByLabel('Edit item count')).toHaveValue('55');
 

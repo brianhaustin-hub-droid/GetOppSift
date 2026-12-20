@@ -54,8 +54,7 @@ test.describe.serial('company preferences (demo mode)', () => {
     await expect(page.getByText(/preferences saved/i)).toBeVisible({ timeout: 10000 });
 
     // Navigate away and return; values persist from the server.
-    await page.goto('/company/dashboard');
-    await expect(page.getByRole('heading', { name: /company overview/i }).first()).toBeVisible();
+    await openAs(page, 'company', '/company/notifications');
     await openAs(page, 'company', '/company/preferences');
     await expect(page.getByLabel(/show in-app notifications/i)).not.toBeChecked({
       timeout: 10000,
@@ -65,7 +64,7 @@ test.describe.serial('company preferences (demo mode)', () => {
     await expect(page.getByLabel('Date and time format')).toHaveValue('iso');
 
     // Linked behavior: in-app notifications off suppresses the company notification list.
-    await page.goto('/company/notifications');
+    await openAs(page, 'company', '/company/notifications');
     await expect(page.getByText(/in-app notifications are turned off/i)).toBeVisible({
       timeout: 10000,
     });
@@ -78,10 +77,11 @@ test.describe.serial('company preferences (demo mode)', () => {
     await page.getByLabel('Date and time format').selectOption('locale');
     await page.getByRole('button', { name: /save preferences/i }).click();
     await expect(page.getByText(/preferences saved/i)).toBeVisible({ timeout: 10000 });
-    await page.goto('/company/notifications');
-    await expect(page.getByText('Company Preview Workspace Active').first()).toBeVisible({
+    await openAs(page, 'company', '/company/notifications');
+    await expect(page.getByRole('heading', { name: /company notifications/i }).first()).toBeVisible({
       timeout: 10000,
     });
+    await expect(page.getByText(/in-app notifications are turned off/i)).toHaveCount(0);
     await expect(page.getByText(/external email delivery is not configured/i).first()).toBeVisible();
   });
 

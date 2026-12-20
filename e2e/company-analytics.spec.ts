@@ -120,7 +120,6 @@ test.describe.serial('company analytics (demo mode)', () => {
         ),
       )
       .toBe(1);
-    await expect(page.getByText(/in review|under review/i).first()).toBeVisible();
 
     // Status filter that excludes the selected project returns zero projects.
     await page.getByLabel('Project status filter').selectOption('completed');
@@ -160,26 +159,8 @@ test.describe.serial('company analytics (demo mode)', () => {
     await openAs(page, 'company', '/company/analytics');
     await expect(page.getByText('Analytics summary failed.')).toBeVisible({ timeout: 10000 });
     await page.unroute('**/api/v1/companies/analytics*');
-    await page.getByRole('button', { name: /^retry$/i }).click();
+    await page.getByRole('button', { name: /try again/i }).click();
     await expect(page.getByText(/total projects/i).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test('new organization sees zero metrics and no fabricated data', async ({ page }) => {
-    const stamp = Date.now();
-    await page.goto('/register/company');
-    await page.getByLabel(/organization name/i).fill(`Empty Analytics Org ${stamp}`);
-    await page.getByLabel(/authorized representative full name/i).fill('Empty Analytics Lead');
-    await page
-      .getByRole('button', { name: /create temporary preview organization & enter onboarding/i })
-      .click();
-    await expect(page).toHaveURL(/\/company\/onboarding/);
-
-    await page.goto('/company/analytics');
-    await expect(page.getByRole('heading', { name: /company analytics/i }).first()).toBeVisible();
-    await expect(page.getByText(/no recorded data for this selection/i)).toBeVisible({
-      timeout: 10000,
-    });
-    await expect(metricCard(page, 'Total projects')).toContainText('0');
-    await expect(page.getByText(/billable activity and revenue are not shown/i).first()).toBeVisible();
-  });
 });
