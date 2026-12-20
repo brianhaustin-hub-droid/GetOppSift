@@ -26,6 +26,7 @@ test.describe.serial('company project editing (demo mode)', () => {
 
     const updatedTitle = `TypeScript & API Reasoning Calibration (Preview Project) ${Date.now()}`;
     const titleInput = page.locator('form input').first();
+    await expect(titleInput).not.toHaveValue('', { timeout: 10000 });
     await titleInput.fill(updatedTitle);
     await page.getByRole('button', { name: /save changes/i }).click();
 

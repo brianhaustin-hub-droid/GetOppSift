@@ -88,7 +88,7 @@ test('company assignment, contributor delivery, revision and approval lifecycle 
     await expect(contributorPage).toHaveURL(/\/contributor\/submissions/);
     const submissionCard = contributorPage.locator('article').filter({ hasText: title }).first();
     await expect(submissionCard).toBeVisible({ timeout: 15000 });
-    await expect(submissionCard.getByText('awaiting review')).toBeVisible();
+    await expect(submissionCard.getByText(/^awaiting review$/i)).toBeVisible();
 
     // Company requests a revision with feedback.
     await openAs(companyPage, 'company', '/company/quality');
@@ -109,7 +109,7 @@ test('company assignment, contributor delivery, revision and approval lifecycle 
     await openAs(contributorPage, 'contributor', '/contributor/submissions');
     const revisedCard = contributorPage.locator('article').filter({ hasText: title }).first();
     await expect(revisedCard).toBeVisible({ timeout: 15000 });
-    await expect(revisedCard.getByText('revision required')).toBeVisible();
+    await expect(revisedCard.getByText(/^revision required$/i)).toBeVisible();
     await expect(revisedCard.getByText('Please add more detail to the answer.')).toBeVisible();
     await revisedCard.getByRole('link', { name: /open in workspace/i }).click();
     await expect(contributorPage.getByText('Please add more detail to the answer.')).toBeVisible();
@@ -120,7 +120,7 @@ test('company assignment, contributor delivery, revision and approval lifecycle 
     await contributorPage.getByRole('button', { name: /confirm submission/i }).click();
     await expect(contributorPage).toHaveURL(/\/contributor\/submissions/);
     await expect(
-      contributorPage.locator('article').filter({ hasText: title }).first().getByText('awaiting review'),
+      contributorPage.locator('article').filter({ hasText: title }).first().getByText(/^awaiting review$/i),
     ).toBeVisible({ timeout: 15000 });
 
     // Company opens the new revision and approves it.
@@ -142,7 +142,7 @@ test('company assignment, contributor delivery, revision and approval lifecycle 
     await openAs(contributorPage, 'contributor', '/contributor/submissions');
     const approvedCard = contributorPage.locator('article').filter({ hasText: title }).first();
     await expect(approvedCard).toBeVisible({ timeout: 15000 });
-    await expect(approvedCard.getByText('approved')).toBeVisible();
+    await expect(approvedCard.getByText(/^approved$/i)).toBeVisible();
     await expect(approvedCard.getByText('Approved after revision.')).toBeVisible();
   } finally {
     await companyContext.close();
