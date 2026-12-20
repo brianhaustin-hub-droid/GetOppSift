@@ -65,6 +65,7 @@ const ADMIN_NAV = [
   { label: 'Investor & Governance', to: '/admin/funding-readiness', icon: Presentation },
   { label: 'Platform Audit', to: '/admin/platform-readiness', icon: Activity },
   { label: 'Roles & Permissions', to: '/admin/roles', icon: KeyRound },
+  { label: 'Account Management', to: '/admin/accounts', icon: Users },
   { label: 'Audit Logs', to: '/admin/audit-logs', icon: ScrollText },
   { label: 'Platform Settings', to: '/admin/settings', icon: Settings },
   { label: 'System Health', to: '/admin/system-health', icon: Activity },

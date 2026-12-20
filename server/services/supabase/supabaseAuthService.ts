@@ -21,6 +21,7 @@ export type SupabaseIdentityResult =
       code:
         | 'profile_not_found'
         | 'preview_account_forbidden'
+        | 'account_suspended'
         | 'identity_lookup_failed';
     };
 
@@ -107,6 +108,10 @@ export async function resolveSupabaseIdentity(
   // become production identities through Supabase Auth.
   if (identity.profile.isPreviewAccount || identity.profile.isSynthetic) {
     return { ok: false, code: 'preview_account_forbidden' };
+  }
+
+  if (identity.profile.accountStatus === 'suspended') {
+    return { ok: false, code: 'account_suspended' };
   }
 
   return { ok: true, claims: toClaims(identity.profile, authUserId) };

@@ -4,6 +4,7 @@ import {
   CreditCard,
   HelpCircle,
   KeyRound,
+  Users,
   Scale,
   ScrollText,
   Settings,
@@ -208,7 +209,7 @@ export function AdminFinancePages({
 export function AdminGovernancePages({
   view = 'disputes',
 }: {
-  view?: 'disputes' | 'support' | 'roles' | 'audit_logs' | 'settings' | 'system_health';
+  view?: 'disputes' | 'support' | 'roles' | 'accounts' | 'audit_logs' | 'settings' | 'system_health';
 }) {
   const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
@@ -222,6 +223,10 @@ export function AdminGovernancePages({
   const [roleUsers, setRoleUsers] = useState<Array<{ uid: string; email: string; displayName: string; accountType: string; isAdmin: boolean; adminGrantedBy?: string | null; adminGrantedAt?: string | null }>>([]);
   const [grantAuthorityAvailable, setGrantAuthorityAvailable] = useState(false);
   const [roleFilter, setRoleFilter] = useState('');
+  const [accountUsers, setAccountUsers] = useState<Array<{ uid: string; email: string; displayName: string; accountType: string; accountStatus: string; role?: string; createdAt: string }>>([]);
+  const [accountQuery, setAccountQuery] = useState('');
+  const [accountTypeFilter, setAccountTypeFilter] = useState('');
+  const [accountStatusFilter, setAccountStatusFilter] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -269,6 +274,21 @@ export function AdminGovernancePages({
     };
   }, [sessionToken, view]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (view !== 'accounts') return;
+    async function loadAccounts() {
+      const params = new URLSearchParams();
+      if (accountQuery) params.set('q', accountQuery);
+      if (accountTypeFilter) params.set('accountType', accountTypeFilter);
+      if (accountStatusFilter) params.set('status', accountStatusFilter);
+      const res = await platformApiFetch<{ users: Array<{ uid: string; email: string; displayName: string; accountType: string; accountStatus: string; createdAt: string }> }>('/api/v1/admin/accounts?' + params.toString(), { token: sessionToken });
+      if (!cancelled) setAccountUsers(res.data?.users || []);
+    }
+    void loadAccounts();
+    return () => { cancelled = true; };
+  }, [sessionToken, view, accountQuery, accountTypeFilter, accountStatusFilter]);
+
   async function handleRoleChange(uid: string, grant: boolean) {
     const user = roleUsers.find((u) => u.uid === uid);
     const confirmed = window.confirm(
@@ -286,6 +306,42 @@ export function AdminGovernancePages({
       pushToast({ tone: 'success', title: grant ? 'Administrator role granted' : 'Administrator role revoked' });
     } else {
       pushToast({ tone: 'error', title: 'Role update refused', description: res.error?.message });
+    }
+  }
+
+  async function handleSuspendAccount(uid: string) {
+    const user = accountUsers.find((u) => u.uid === uid);
+    const reason = window.prompt('Suspension reason (required):');
+    if (!reason || reason.trim().length < 3) return;
+    if (!window.confirm(`Suspend ${user?.email || uid}?`)) return;
+    const res = await platformApiFetch('/api/v1/admin/accounts/' + uid + '/suspend', {
+      method: 'POST',
+      token: sessionToken,
+      body: { reason: reason.trim() },
+    });
+    if (res.ok) {
+      setAccountUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, accountStatus: 'suspended' } : u)));
+      pushToast({ tone: 'success', title: 'Account suspended' });
+    } else {
+      pushToast({ tone: 'error', title: 'Suspension refused', description: res.error?.message });
+    }
+  }
+
+  async function handleReactivateAccount(uid: string) {
+    const user = accountUsers.find((u) => u.uid === uid);
+    const reason = window.prompt('Reactivation reason (required):');
+    if (!reason || reason.trim().length < 3) return;
+    if (!window.confirm(`Reactivate ${user?.email || uid}?`)) return;
+    const res = await platformApiFetch('/api/v1/admin/accounts/' + uid + '/reactivate', {
+      method: 'POST',
+      token: sessionToken,
+      body: { reason: reason.trim() },
+    });
+    if (res.ok) {
+      setAccountUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, accountStatus: 'active' } : u)));
+      pushToast({ tone: 'success', title: 'Account reactivated' });
+    } else {
+      pushToast({ tone: 'error', title: 'Reactivation refused', description: res.error?.message });
     }
   }
 
@@ -373,6 +429,7 @@ export function AdminGovernancePages({
     disputes: 'Disputes & Escalations',
     support: 'Platform Support Queue',
     roles: 'Roles & Permissions Matrix',
+    accounts: 'Account Management',
     audit_logs: 'Security Audit Logs',
     settings: 'Global Platform Settings',
     system_health: 'System Health & Diagnostics',
@@ -488,6 +545,45 @@ export function AdminGovernancePages({
               ))}
               {roleUsers.length === 0 && <p className="py-3 text-xs text-[#737B91]">No user accounts found.</p>}
             </div>
+          </div>
+        </div>
+      ) : view === 'accounts' ? (
+        <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Users className="w-4.5 h-4.5 text-[#3B63F5]" />
+            <h2 className="font-display text-base font-bold text-[#192448]">Account Management</h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="text" value={accountQuery} onChange={(e) => setAccountQuery(e.target.value)} placeholder="Search by email, name or uid" className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5 text-xs" />
+            <select value={accountTypeFilter} onChange={(e) => setAccountTypeFilter(e.target.value)} className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5 text-xs">
+              <option value="">All types</option>
+              <option value="contributor">Contributor</option>
+              <option value="company">Company</option>
+            </select>
+            <select value={accountStatusFilter} onChange={(e) => setAccountStatusFilter(e.target.value)} className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5 text-xs">
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
+            </select>
+          </div>
+          <div className="divide-y divide-[#ECECF5] text-xs">
+            {accountUsers.map((u) => (
+              <div key={u.uid} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-[#192448]">{u.displayName || 'Unnamed user'}</div>
+                  <div className="text-[#737B91]">{u.email} · {u.accountType} · {new Date(u.createdAt).toLocaleDateString()}</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusTag label={u.accountStatus} tone={u.accountStatus === 'suspended' ? 'danger' : 'success'} />
+                  {u.accountStatus === 'suspended' ? (
+                    <Button variant="secondary" size="sm" onClick={() => handleReactivateAccount(u.uid)}>Reactivate</Button>
+                  ) : (
+                    <Button variant="secondary" size="sm" onClick={() => handleSuspendAccount(u.uid)}>Suspend</Button>
+                  )}
+                </div>
+              </div>
+            ))}
+            {accountUsers.length === 0 && <p className="py-3 text-xs text-[#737B91]">No accounts found.</p>}
           </div>
         </div>
       ) : view === 'audit_logs' ? (

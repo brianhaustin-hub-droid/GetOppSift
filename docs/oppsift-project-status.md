@@ -59,21 +59,28 @@ OppSift is a platform that connects organizations with vetted contributors for A
 - Preview-mode role management endpoints for demos and tests.
 - Security tests (API and Playwright).
 
+### Admin Phase 2B.2 (secure account suspension, reactivation and access control)
+
+- Account status field on `app_users` (`active`/`suspended`) plus history table.
+- Suspension and reactivation endpoints in persistent and preview modes.
+- Self-suspension prevention, last-administrator protection, protected platform owners.
+- Server-side enforcement: Supabase identity resolution rejects suspended accounts; preview middleware rejects suspended accounts.
+- Audit events for suspension/reactivation and rejected attempts.
+- Account management UI with search, filters, suspend/reactivate controls.
+- Tests: `e2e/admin-account-lifecycle.spec.ts` (28 API cases passed; browser cases blocked by sandbox library limitations).
+
 ## Current feature branch HEAD
 
-- Local HEAD at this update: `8aa0c40` plus Phase 2B.1 commits (push pending).
-- Remote feature HEAD before this phase: `022e276`.
+- Feature branch HEAD after Phase 2B.2: `4f29501` plus Phase 2B.2 commits (push pending).
 - Remote main HEAD: `cc5e8ef` (unchanged).
 
 ## Verified test results
 
 - `bun run lint`: passed.
 - `bun run build`: passed.
-- `bun run test`: 47 unit tests passed.
-- Playwright desktop: 73 passed, 0 failed, 0 skipped (prior full suite).
-- Playwright mobile: 73 passed, 0 failed, 0 skipped (prior full suite).
-- Governance access audit: 6 passed, 1 skipped on Chromium and mobile.
-- New role management spec: pending run.
+- `bun run test`: 48 unit tests passed (47 + 1 migration count).
+- Playwright (admin-account-lifecycle): 28 passed (API), 2 browser cases not run (sandbox library limitation).
+- Playwright (admin-platform-role-management): 22 passed (API).
 
 ## Demo-mode versus live-Supabase status
 
@@ -96,13 +103,12 @@ OppSift is a platform that connects organizations with vetted contributors for A
 
 ## Current development phase
 
-- Admin Phase 2B.1: Secure Platform Role Management (in progress).
+- Admin Phase 2B.2: Secure Account Suspension, Reactivation and Access Control (implemented, demo-tested).
 
 ## Prioritized next development phases
 
-1. Admin Phase 2B.2: Administrator account controls (suspend/reactivate).
-2. Admin Phase 2B.3: Company membership role management.
-3. Admin Phase 2B.4: Organization suspension and reactivation.
-4. Audit log filtering and pagination.
+1. Admin Phase 2B.3: Company membership role management.
+2. Admin Phase 2B.4: Organization suspension and reactivation.
+3. Audit log filtering and pagination.
 5. Payment provider integration.
 6. Identity verification provider integration.

@@ -1682,6 +1682,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/admin/accounts"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminGovernancePages view="accounts" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
                   path="/admin/audit-logs"
                   element={
                     <AdminRouteGuard>

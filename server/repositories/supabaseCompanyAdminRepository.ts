@@ -561,6 +561,152 @@ export async function revokeAdminRole(targetUid: string, actorId: string, actorE
 }
 
 // ---------------------------------------------------------------------------
+// Administrator: account lifecycle (suspension / reactivation)
+// ---------------------------------------------------------------------------
+
+export async function listAdminAccounts(filters: { q?: string; accountType?: string; status?: string } = {}) {
+  const admin = adminClient();
+  let query = admin
+    .from('app_users')
+    .select('id,email,display_name,account_type,account_status,onboarding_status,is_preview_account,is_synthetic,created_at,updated_at')
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (filters.accountType) query = query.eq('account_type', filters.accountType);
+  if (filters.status) query = query.eq('account_status', filters.status);
+  const { data, error } = await query;
+  if (error) throw error;
+  let rows = ((data || []) as Row[]).map((u) => ({
+    uid: String(u.id),
+    email: String(u.email || ''),
+    displayName: String(u.display_name || ''),
+    accountType: String(u.account_type || 'contributor'),
+    accountStatus: String(u.account_status || 'active'),
+    onboardingStatus: String(u.onboarding_status || ''),
+    isPreviewAccount: Boolean(u.is_preview_account),
+    isSynthetic: Boolean(u.is_synthetic),
+    createdAt: iso(u.created_at),
+    updatedAt: iso(u.updated_at),
+  }));
+  if (filters.q) {
+    const q = filters.q.trim().toLowerCase();
+    rows = rows.filter((r) => (r.email + ' ' + r.displayName + ' ' + r.uid).toLowerCase().includes(q));
+  }
+  return rows;
+}
+
+export async function getAccountStatusEvents(userId: string) {
+  const admin = adminClient();
+  const { data, error } = await admin
+    .from('account_status_events')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  return ((data || []) as Row[]).map((e) => ({
+    id: String(e.id),
+    userId: String(e.user_id),
+    actorId: e.actor_id ? String(e.actor_id) : null,
+    previousStatus: String(e.previous_status),
+    newStatus: String(e.new_status),
+    reason: String(e.reason || ''),
+    organizationId: e.organization_id ? String(e.organization_id) : null,
+    createdAt: iso(e.created_at),
+  }));
+}
+
+export async function suspendAccount(targetUid: string, actorId: string, actorEmail: string | null, reason: string, organizationId?: string | null) {
+  const admin = adminClient();
+  if (!reason || reason.trim().length < 3) throw fail('A suspension reason is required.', 400, 'reason_required');
+  if (targetUid === actorId) {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Rejected self-suspension attempt.' }).catch(() => undefined);
+    throw fail('You cannot suspend your own account.', 403, 'self_suspension_forbidden');
+  }
+  if (isTrustedGrantAuthority(actorId, actorEmail)) {
+    // Platform owners are protected from suspension by non-owners; owners may suspend others.
+  } else {
+    // Non-owner administrators may still suspend contributor/company accounts.
+  }
+
+  const { data: user, error } = await admin.from('app_users').select('id,email,display_name,account_type,account_status').eq('id', targetUid).maybeSingle<Row>();
+  if (error) throw error;
+  if (!user) throw fail('User not found.', 404, 'user_not_found');
+
+  // Protect trusted platform owners from suspension.
+  if (isTrustedGrantAuthority(targetUid, String(user.email || ''))) {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Rejected suspension of protected platform owner.' }).catch(() => undefined);
+    throw fail('Protected platform owners cannot be suspended.', 403, 'protected_account');
+  }
+
+  // Last-administrator protection.
+  const { data: roles } = await admin.from('user_roles').select('user_id').eq('user_id', targetUid).eq('role', 'admin');
+  const isAdmin = (roles || []).length > 0;
+  if (isAdmin) {
+    const { count } = await admin.from('user_roles').select('id', { count: 'exact', head: true }).eq('role', 'admin');
+    if ((count || 0) <= 1) {
+      await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Rejected suspension: last administrator protected.' }).catch(() => undefined);
+      throw fail('Cannot suspend the last active administrator.', 409, 'last_administrator_protected');
+    }
+  }
+
+  if (String(user.account_status) === 'suspended') {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Duplicate suspension attempt.' }).catch(() => undefined);
+    throw fail('Account is already suspended.', 409, 'already_suspended');
+  }
+
+  const previousStatus = String(user.account_status || 'active');
+  const now = new Date().toISOString();
+  const { error: ue } = await admin
+    .from('app_users')
+    .update({ account_status: 'suspended', suspended_at: now, suspended_by: actorId, suspension_reason: reason.trim(), updated_at: now })
+    .eq('id', targetUid);
+  if (ue) throw ue;
+
+  await admin.from('account_status_events').insert({
+    user_id: targetUid,
+    actor_id: actorId,
+    previous_status: previousStatus,
+    new_status: 'suspended',
+    reason: reason.trim(),
+    organization_id: organizationId || null,
+  });
+
+  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_suspended', targetType: 'account', targetId: targetUid, summary: `Suspended account ${user.email}: ${reason.trim()}` });
+  return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), accountType: String(user.account_type || 'contributor'), accountStatus: 'suspended', reason: reason.trim(), suspendedAt: now };
+}
+
+export async function reactivateAccount(targetUid: string, actorId: string, actorEmail: string | null, reason: string, organizationId?: string | null) {
+  const admin = adminClient();
+  if (!reason || reason.trim().length < 3) throw fail('A reactivation reason is required.', 400, 'reason_required');
+  const { data: user, error } = await admin.from('app_users').select('id,email,display_name,account_type,account_status').eq('id', targetUid).maybeSingle<Row>();
+  if (error) throw error;
+  if (!user) throw fail('User not found.', 404, 'user_not_found');
+  if (String(user.account_status) !== 'suspended') {
+    await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_reactivation_rejected', targetType: 'account', targetId: targetUid, summary: 'Reactivation attempted on non-suspended account.' }).catch(() => undefined);
+    throw fail('Account is not suspended.', 409, 'not_suspended');
+  }
+  const previousStatus = 'suspended';
+  const now = new Date().toISOString();
+  const { error: ue } = await admin
+    .from('app_users')
+    .update({ account_status: 'active', reactivated_at: now, reactivated_by: actorId, reactivation_reason: reason.trim(), updated_at: now })
+    .eq('id', targetUid);
+  if (ue) throw ue;
+
+  await admin.from('account_status_events').insert({
+    user_id: targetUid,
+    actor_id: actorId,
+    previous_status: previousStatus,
+    new_status: 'active',
+    reason: reason.trim(),
+    organization_id: organizationId || null,
+  });
+
+  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_reactivated', targetType: 'account', targetId: targetUid, summary: `Reactivated account ${user.email}: ${reason.trim()}` });
+  return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), accountType: String(user.account_type || 'contributor'), accountStatus: 'active', reason: reason.trim(), reactivatedAt: now };
+}
+
+// ---------------------------------------------------------------------------
 // Administrator: assessment publishing and review decisions
 // ---------------------------------------------------------------------------
 

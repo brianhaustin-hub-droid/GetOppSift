@@ -13,6 +13,7 @@ export interface PreviewSessionAccount {
   email: string;
   displayName: string;
   role: PlatformAccountRole;
+  accountStatus?: 'active' | 'suspended';
   countryCode: string;
   organizationId?: string;
   organizationName?: string;

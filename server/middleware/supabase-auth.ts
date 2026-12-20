@@ -111,6 +111,12 @@ export async function attachAuth(
           code: 'preview_account_forbidden',
           message: 'Development preview accounts cannot authenticate through Supabase Auth.',
         };
+      } else if (identity.code === 'account_suspended') {
+        req.authFailure = {
+          status: 403,
+          code: 'account_suspended',
+          message: 'This account is suspended and cannot access the platform.',
+        };
       } else {
         req.authFailure = {
           status: 503,

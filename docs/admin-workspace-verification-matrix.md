@@ -33,3 +33,9 @@ when the development server restarts. It is not durable database persistence.
 - Live Supabase grading, result publication and question-bank persistence were not executed.
 - No external email or file storage provider is configured.
 - Finance and governance sections are not part of this subchunk.
+
+## Account lifecycle (Phase 2B.2)
+
+- `GET/POST /api/v1/admin/accounts*` require admin role.
+- Suspended accounts receive 403 `account_suspended`.
+- Tests: `e2e/admin-account-lifecycle.spec.ts`.

@@ -12,6 +12,7 @@ export interface TrustedIdentityProfile {
   email: string;
   displayName: string;
   accountType: 'contributor' | 'company';
+  accountStatus: 'active' | 'suspended';
   countryCode: string;
   organizationId?: string;
   organizationName?: string;
@@ -31,6 +32,7 @@ interface AppUserRow {
   email: string | null;
   display_name: string | null;
   account_type: string | null;
+  account_status: string | null;
   country_code: string | null;
   is_preview_account: boolean | null;
   is_synthetic: boolean | null;
@@ -65,7 +67,7 @@ export async function loadTrustedIdentity(
     const { data: userRow, error: userError } = await admin
       .from('app_users')
       .select(
-        'id,email,display_name,account_type,country_code,is_preview_account,is_synthetic',
+        'id,email,display_name,account_type,account_status,country_code,is_preview_account,is_synthetic',
       )
       .eq('id', authUserId)
       .maybeSingle<AppUserRow>();
@@ -123,6 +125,7 @@ export async function loadTrustedIdentity(
         email: userRow.email || '',
         displayName: userRow.display_name || 'OppSift Member',
         accountType: userRow.account_type === 'company' ? 'company' : 'contributor',
+        accountStatus: userRow.account_status === 'suspended' ? 'suspended' : 'active',
         countryCode: userRow.country_code || '',
         // A single membership is unambiguous. Multiple memberships require an
         // explicit organization selection validated against this list.

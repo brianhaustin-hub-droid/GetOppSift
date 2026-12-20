@@ -157,3 +157,8 @@ Remaining risks:
 - No account or organization suspension workflow.
 - Limited audit filtering and retention.
 - Preview-only test coverage cannot exercise persistent cross-organization header selection.
+## Account lifecycle boundary (Phase 2B.2)
+
+- Suspension is an application access control, not account deletion.
+- Supabase Auth session revocation occurs on next authenticated request via identity resolution.
+- Audit events are append-only and cannot be edited by admins.

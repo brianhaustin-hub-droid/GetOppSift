@@ -361,3 +361,13 @@ Security considerations:
 
 - Separation of duties reduces insider risk.
 - Approval records must be auditable.
+## Account lifecycle (Phase 2B.2)
+
+Status: implemented for Contributor and Company accounts in demo and persistent modes.
+
+- Suspension and reactivation endpoints exist in both modes.
+- Server-side enforcement rejects suspended accounts on authentication.
+- Self-suspension, last-administrator and protected-owner safeguards implemented.
+- Historical data preserved.
+- Audit events recorded.
+- Remaining: organization-wide suspension, company membership role management, live Supabase deployment of migration.

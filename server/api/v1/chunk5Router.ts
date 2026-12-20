@@ -63,9 +63,13 @@ import {
   createTask,
   createTaskBatch,
   decideAssessmentAttempt,
+  getAccountStatusEvents,
   grantAdminRole,
   isTrustedGrantAuthority,
   listAdminRoleUsers,
+  listAdminAccounts,
+  reactivateAccount,
+  suspendAccount,
   listCompanySupportTickets,
   listOrganizationTasks,
   revokeAdminRole,
@@ -785,6 +789,45 @@ export function createChunk5PersistentRouter() {
   router.delete('/admin/roles/:uid', async (req: AuthenticatedRequest, res) => {
     try {
       res.json({ ok: true, requestId: req.requestId, user: await revokeAdminRole(req.params.uid, req.auth!.uid, req.auth!.email) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/accounts', async (req: AuthenticatedRequest, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const accountType = typeof req.query.accountType === 'string' ? req.query.accountType : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      res.json({ ok: true, requestId: req.requestId, users: await listAdminAccounts({ q, accountType, status }) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/accounts/:uid/status-events', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, events: await getAccountStatusEvents(req.params.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/accounts/:uid/suspend', async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      res.json({ ok: true, requestId: req.requestId, user: await suspendAccount(req.params.uid, req.auth!.uid, req.auth!.email, parsed.data.reason) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/accounts/:uid/reactivate', async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
+    if (!parsed.success) return validation(req, res, parsed.error.flatten());
+    try {
+      res.json({ ok: true, requestId: req.requestId, user: await reactivateAccount(req.params.uid, req.auth!.uid, req.auth!.email, parsed.data.reason) });
     } catch (error) {
       sendError(req, res, error);
     }

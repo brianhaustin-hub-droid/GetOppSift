@@ -288,6 +288,22 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
 
   router.use(attachAuth);
 
+  // Enforce suspended preview accounts on every authenticated request.
+  router.use((req: AuthenticatedRequest, res, next) => {
+    if (req.auth?.isPreviewAccount) {
+      const account = store.accounts.get(req.auth.uid);
+      if (account?.accountStatus === 'suspended') {
+        res.status(403).json({
+          ok: false,
+          requestId: req.requestId,
+          error: { code: 'account_suspended', message: 'This account is suspended and cannot access the platform.' },
+        });
+        return;
+      }
+    }
+    next();
+  });
+
   // Persistent Supabase-backed workflows for verified Supabase sessions.
   // Development preview sessions fall through to the existing preview routes.
   router.use(createChunk5PersistentRouter());
@@ -345,6 +361,14 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
           ok: false,
           requestId: req.requestId,
           error: { code: 'preview_not_found', message: 'Preview account unavailable.' },
+        });
+        return;
+      }
+      if (account.accountStatus === 'suspended') {
+        res.status(403).json({
+          ok: false,
+          requestId: req.requestId,
+          error: { code: 'account_suspended', message: 'This account is suspended and cannot access the platform.' },
         });
         return;
       }
@@ -505,6 +529,7 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         email,
         displayName: fullName,
         role: accountType,
+        accountStatus: 'active',
         countryCode,
         organizationId: orgId,
         organizationName: resolvedOrgName,
@@ -3526,6 +3551,96 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       requestId: req.requestId,
     });
     res.json({ ok: true, requestId: req.requestId, user: { uid: targetUid, email: account.email, displayName: account.displayName, roles: [], isAdmin: false } });
+  });
+
+  // Preview-mode account lifecycle management.
+  router.get('/admin/accounts', (req: AuthenticatedRequest, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const accountType = typeof req.query.accountType === 'string' ? req.query.accountType : '';
+    const status = typeof req.query.status === 'string' ? req.query.status : '';
+    let items = Array.from(store.accounts.values()).map((u) => ({
+      uid: u.uid,
+      email: u.email,
+      displayName: u.displayName,
+      accountType: u.role === 'company' ? 'company' : u.role === 'admin' ? 'contributor' : u.role,
+      accountStatus: u.accountStatus || 'active',
+      role: u.role,
+      createdAt: u.createdAt,
+    }));
+    if (q) items = items.filter((u) => (u.email + ' ' + u.displayName + ' ' + u.uid).toLowerCase().includes(q));
+    if (accountType) items = items.filter((u) => u.accountType === accountType);
+    if (status) items = items.filter((u) => u.accountStatus === status);
+    res.json({ ok: true, requestId: req.requestId, users: items });
+  });
+
+  router.get('/admin/accounts/:uid/status-events', (req: AuthenticatedRequest, res) => {
+    res.json({ ok: true, requestId: req.requestId, events: [] });
+  });
+
+  router.post('/admin/accounts/:uid/suspend', (req: AuthenticatedRequest, res) => {
+    const targetUid = req.params.uid;
+    const actorId = req.auth!.uid;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 3) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'reason_required', message: 'A suspension reason is required.' } });
+      return;
+    }
+    if (targetUid === actorId) {
+      recordAuditEvent(store, { actorUid: actorId, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Rejected self-suspension attempt.', requestId: req.requestId });
+      res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'self_suspension_forbidden', message: 'You cannot suspend your own account.' } });
+      return;
+    }
+    const account = store.accounts.get(targetUid);
+    if (!account) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'user_not_found', message: 'User not found.' } });
+      return;
+    }
+    // Protect platform owners (preview admin).
+    if (targetUid === 'dev-preview-admin') {
+      recordAuditEvent(store, { actorUid: actorId, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Rejected suspension of protected platform owner.', requestId: req.requestId });
+      res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'protected_account', message: 'Protected platform owners cannot be suspended.' } });
+      return;
+    }
+    // Last admin protection.
+    const adminCount = Array.from(store.accounts.values()).filter((u) => u.role === 'admin' && (u.accountStatus || 'active') === 'active').length;
+    if (account.role === 'admin' && adminCount <= 1) {
+      recordAuditEvent(store, { actorUid: actorId, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Rejected suspension: last administrator protected.', requestId: req.requestId });
+      res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'last_administrator_protected', message: 'Cannot suspend the last active administrator.' } });
+      return;
+    }
+    if ((account.accountStatus || 'active') === 'suspended') {
+      recordAuditEvent(store, { actorUid: actorId, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'account_suspension_rejected', targetType: 'account', targetId: targetUid, summary: 'Duplicate suspension attempt.', requestId: req.requestId });
+      res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'already_suspended', message: 'Account is already suspended.' } });
+      return;
+    }
+    account.accountStatus = 'suspended';
+    store.accounts.set(targetUid, account);
+    recordAuditEvent(store, { actorUid: actorId, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'account_suspended', targetType: 'account', targetId: targetUid, summary: `Suspended account ${account.email}: ${reason}`, requestId: req.requestId });
+    res.json({ ok: true, requestId: req.requestId, user: { uid: targetUid, accountStatus: 'suspended', reason } });
+  });
+
+  router.post('/admin/accounts/:uid/reactivate', (req: AuthenticatedRequest, res) => {
+    const targetUid = req.params.uid;
+    const actorId = req.auth!.uid;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 3) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'reason_required', message: 'A reactivation reason is required.' } });
+      return;
+    }
+    const account = store.accounts.get(targetUid);
+    if (!account) {
+      res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'user_not_found', message: 'User not found.' } });
+      return;
+    }
+    if ((account.accountStatus || 'active') !== 'suspended') {
+      recordAuditEvent(store, { actorUid: actorId, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'account_reactivation_rejected', targetType: 'account', targetId: targetUid, summary: 'Reactivation attempted on non-suspended account.', requestId: req.requestId });
+      res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'not_suspended', message: 'Account is not suspended.' } });
+      return;
+    }
+    account.accountStatus = 'active';
+    store.accounts.set(targetUid, account);
+    recordAuditEvent(store, { actorUid: actorId, actorEmail: req.auth!.email, actorRole: req.auth!.role, action: 'account_reactivated', targetType: 'account', targetId: targetUid, summary: `Reactivated account ${account.email}: ${reason}`, requestId: req.requestId });
+    res.json({ ok: true, requestId: req.requestId, user: { uid: targetUid, accountStatus: 'active', reason } });
   });
 
   router.get('/admin/audit-logs', (req: AuthenticatedRequest, res) => {
