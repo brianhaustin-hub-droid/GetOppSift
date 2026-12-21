@@ -13,6 +13,7 @@
 | D-09 | High | Cross-project E2E state leak | Ownership transfer changed company owner; later mobile spec failed | Reset preview store after transfer test | Full combined Playwright run | Fixed |
 | D-10 | Medium | CI test reporting | Workflow did not print per-project passed/failed/skipped counts explicitly | Added JSON reporter and `scripts/playwright-summary.mjs`; workflow writes counts to job summary and uploads report/traces | `.github/workflows/playwright.yml`; GitHub Actions run `50741787931` on `ad6035e` | Fixed |
 | D-11 | Low | Local Playwright fonts | Chromium fontconfig fatal error without a usable font dir | Private fontconfig file points at extracted fonts; CI runner already has fonts/deps | Local focused and full Playwright runs | Fixed (sandbox only) |
+| D-12 | Medium | CI browser test stability | One intermediate docs-only CI run (`50742517131`) failed in the browser step; logs/artifacts need authenticated GitHub access | Added GitHub annotations reporter and failed-test names to the summary; reruns on `ad6035e` (run `50741787931`) and final HEAD `c5cc352` (run `50744309917`) succeeded | CI runs on feature branch | Open observation — monitor next CI runs; no local reproduction in full 280-test run |
 
 ## Security Status
 

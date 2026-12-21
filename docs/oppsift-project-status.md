@@ -12,8 +12,10 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
 - Protected main branch: `main` (HEAD `cc5e8ef`, unchanged)
 - Working feature branch: `feature/oppsift-persistent-backend`
 - Sprint starting commit on this branch: `e4c495f` (prior HEAD `450d22b` preserved as ancestor)
-- Code commit for this sprint: `ad6035e` (pushed to remote feature branch; remote main unchanged at `cc5e8ef`)
-- GitHub Actions Playwright run for `ad6035e`: run `50741787931`, conclusion `success` (https://github.com/brianhaustin-hub-droid/GetOppSift/actions/runs/50741787931)
+- Main code commit for this sprint: `ad6035e` (remote main unchanged at `cc5e8ef`)
+- Final remote feature branch HEAD: `c5cc352` (adds docs and GitHub annotations for failed Playwright tests)
+- GitHub Actions Playwright runs: `ad6035e` -> run `50741787931` success; final HEAD `c5cc352` -> run `50744309917` success (https://github.com/brianhaustin-hub-droid/GetOppSift/actions/runs/50744309917)
+- CI history note: an intermediate docs-only commit (`071011f`) failed once in the browser test step (run `50742517131`). Its logs were not retrievable without authenticated GitHub access. The same test code passed on `ad6035e` and on final HEAD `c5cc352`; the intermittent failure is tracked as D-12.
 
 ## Existing Supabase project
 
