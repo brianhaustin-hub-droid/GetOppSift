@@ -25,7 +25,6 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       CONTACT_RATE_LIMIT_HMAC_SECRET: ${{ secrets.CONTACT_RATE_LIMIT_HMAC_SECRET }}
       OPPSIFT_TRUSTED_PLATFORM_OWNERS: ${{ secrets.OPPSIFT_TRUSTED_PLATFORM_OWNERS }}
 
@@ -53,6 +52,8 @@ jobs:
 
       - name: Run live Supabase browser tests (desktop + mobile)
         id: e2e-live
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: bunx playwright test --config=playwright.live.config.ts
 
       - name: Summarize live Playwright results

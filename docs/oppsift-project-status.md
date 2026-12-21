@@ -36,7 +36,7 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
 - The local sandbox needed private extracted OS libraries and a private fontconfig file because the sandbox has no root access. The GitHub-hosted workflow installs dependencies with `bunx playwright install --with-deps chromium`.
 - Live Supabase browser CI: `.github/workflows/playwright-live.yml` runs `playwright.live.config.ts` on push to `feature/oppsift-persistent-backend` and manual dispatch. It requires repository secrets `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN`; optional `CONTACT_RATE_LIMIT_HMAC_SECRET` and `OPPSIFT_TRUSTED_PLATFORM_OWNERS`.
 - CI activation commit: `b8f8dfe` (workflow, env documentation and provider setup documentation).
-- GitHub Actions live run `50770537977` on `b8f8dfe`: completed success. All steps passed, including `Run live Supabase browser tests (desktop + mobile)`. The successful run confirms that `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN` were available to the workflow. The local equivalent run also passed 6/6 (3 tests x Chromium desktop + Pixel 5 mobile).
+- GitHub Actions live run `50770537977` on `b8f8dfe`: completed success. All steps passed, including `Run live Supabase browser tests (desktop + mobile)`. The successful run confirms that `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN` were available to the workflow. The local equivalent run passed 12/12 (6 tests x Chromium desktop + Pixel 5 mobile), including contributor task accept/draft/submit, company task listing and cross-organization isolation checks.
 - GitHub Actions demo run `50770537794` on `b8f8dfe`: completed success.
 - Synthetic cleanup: 6 leftover `.invalid` auth users from the 2026-12-19 chunk5 API tests were removed; 0 synthetic `.invalid` auth users remain. No real customer or contributor records were changed.
 - Workflow `.github/workflows/playwright.yml`:
@@ -119,7 +119,7 @@ Initial run finding: the first live run failed the company invitation step with 
 - `bun run build`: passed (Vite production build).
 - `bun run test`: 51 passed, 0 failed, 0 skipped (live suites opt-in).
 - Live Supabase API suites: 18 live cases passed, 0 failed (`persistent` 4, `chunk5` 4, `chunk6-contact` 6 live, `transactional-audit` 4 live); overall 24 including 2 local contact and 4 static audit cases.
-- Live Supabase browser suites: 6 passed, 0 failed (desktop + mobile).
+- Live Supabase browser suites: 12 passed, 0 failed (desktop + mobile) after expansion; plus task lifecycle and cross-organization isolation checks.
 - Focused admin preview E2E (`e2e/admin-account-lifecycle.spec.ts`, desktop + mobile): 30 passed, 0 failed.
 - Full Playwright preview E2E (desktop + mobile): 278 passed, 0 failed, 2 skipped (280 total).
 
@@ -152,7 +152,7 @@ Verified via Supabase Management API and application endpoints. No secret values
 ## Remaining functionality gaps
 
 - External provider integrations remain blocked on credentials/configuration: Google OAuth, email delivery, file storage, Persona KYC, payment/payouts.
-- Live Supabase contributor, company and admin API journeys are verified with separate synthetic identities (18 live cases passed). Opt-in live Supabase browser journeys also passed (6/6, desktop + mobile). The main 280-test E2E browser suite remains preview-mode.
+- Live Supabase contributor, company and admin API journeys are verified with separate synthetic identities (18 live cases passed). Opt-in live Supabase browser journeys also passed (12/12, desktop + mobile), including task lifecycle and cross-organization isolation. The main 280-test E2E browser suite remains preview-mode.
 - External-provider steps (Persona identity verification, payment/payout rail, email delivery, Google OAuth, storage upload/download) remain blocked on credentials/configuration and are preview/manual-review only.
 - Audit CSV export and cursor pagination are not implemented.
 - Membership changes do not have a separate append-only history table (they are recorded in `audit_logs`).

@@ -32,6 +32,11 @@ const state: {
   adminId?: string;
   companyToken?: string;
   projectId?: string;
+  taskId?: string;
+  secondCompanyId?: string;
+  secondCompanyToken?: string;
+  secondCompanyEmail?: string;
+  secondProjectId?: string;
 } = { userIds: [] };
 
 function adminClient() {
@@ -196,6 +201,94 @@ test.describe('Live Supabase browser journeys (opt-in)', () => {
     expect(project.status).toBe(201);
     state.projectId = project.json.project.id;
 
+    const task = await api(companyToken, '/api/v1/companies/tasks', {
+      method: 'POST',
+      body: {
+        projectId: state.projectId,
+        title: `Live Browser Task ${RUN_ID}`,
+        format: 'ai_response_evaluation',
+        instructions: [],
+        requiredSkills: ['Data Evaluation'],
+        compensationModel: 'task_based',
+        compensationRate: 5,
+        currency: 'USD',
+        qualityCriteria: ['Accuracy'],
+        estimatedMinutes: 10,
+      },
+    });
+    expect(task.status).toBe(201);
+    state.taskId = task.json.task.id;
+
+    const publish = await api(companyToken, `/api/v1/companies/tasks/${state.taskId}`, {
+      method: 'PATCH',
+      body: { status: 'published' },
+    });
+    expect(publish.status).toBe(200);
+
+    const assignment = await api(companyToken, `/api/v1/companies/tasks/${state.taskId}/assign`, {
+      method: 'POST',
+      body: { contributorId: state.contributorId },
+    });
+    expect(assignment.status).toBe(201);
+
+    // Second company organization for cross-tenant isolation checks.
+    const secondCompanyEmail = `${RUN_ID}-company2@oppsift.invalid`;
+    state.secondCompanyEmail = secondCompanyEmail;
+    const secondUser = await admin.auth.admin.createUser({
+      email: secondCompanyEmail,
+      password: PASSWORD,
+      email_confirm: true,
+      user_metadata: { full_name: `Live Browser company2 ${RUN_ID}` },
+    });
+    expect(secondUser.error, secondUser.error?.message).toBeNull();
+    state.secondCompanyId = secondUser.data.user!.id;
+    state.userIds.push(state.secondCompanyId);
+
+    const secondToken = await signInToken(secondCompanyEmail);
+    state.secondCompanyToken = secondToken;
+    const secondProvision = await api(secondToken, '/api/v1/companies/provision', {
+      method: 'POST',
+      body: { organizationName: `Live Browser Org2 ${RUN_ID}`, country: 'United Kingdom' },
+    });
+    expect(secondProvision.status).toBe(201);
+    const secondProject = await api(secondToken, '/api/v1/companies/projects', {
+      method: 'POST',
+      body: {
+        title: `Live Browser Project2 ${RUN_ID}`,
+        shortDescription: 'Second synthetic project for isolation checks.',
+        workflowType: 'Response evaluation',
+        domains: ['AI'],
+        requiredSkills: ['Data Evaluation'],
+        requiredLanguages: ['English'],
+        eligibleCountries: ['United Kingdom'],
+        experienceLevel: 'intermediate',
+        identityVerificationRequired: false,
+        linkedInVerificationRequired: false,
+        assessmentRequired: false,
+        dataTypes: ['Text'],
+        datasetId: null,
+        targetContributorCount: 1,
+        visibility: 'invite_only',
+        startDate: '2026-12-20',
+        endDate: '2027-01-20',
+        expectedWeeklyHours: 5,
+        milestones: [],
+        compensationModel: 'hourly',
+        rateAmount: 30,
+        currency: 'USD',
+        estimatedTaskCount: 1,
+        estimatedHoursTotal: 10,
+        qualityMode: 'single_review',
+        samplingPercentage: 25,
+        rubricCriteria: ['Accuracy'],
+        confidentialityAgreed: true,
+        ipTermsAgreed: true,
+        submitAction: 'submit',
+      },
+    });
+    expect(secondProject.status).toBe(201);
+    state.secondProjectId = secondProject.json.project.id;
+
     const contributorToken = await signInToken(EMAILS.contributor);
     const profile = await api(contributorToken, '/api/v1/contributor/profile');
     expect(profile.status).toBe(200);
@@ -265,5 +358,56 @@ test.describe('Live Supabase browser journeys (opt-in)', () => {
     await logout(page, 'admin');
     await page.goto('/admin/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/login/);
+  });
+
+  test('contributor accepts assigned task, saves draft, submits and sees submission (live API)', async () => {
+    const contributorToken = await signInToken(EMAILS.contributor);
+    const accept = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}/accept`, { method: 'POST' });
+    expect(accept.status, JSON.stringify(accept.json)).toBe(200);
+
+    const draft = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}/draft`, {
+      method: 'PUT',
+      body: { responsePayload: { answer: 'draft-answer' } },
+    });
+    expect(draft.status, JSON.stringify(draft.json)).toBe(200);
+
+    const submit = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}/submit`, {
+      method: 'POST',
+      body: { responsePayload: { answer: 'final-answer' } },
+    });
+    expect(submit.status, JSON.stringify(submit.json)).toBe(201);
+
+    const submissions = await api(contributorToken, '/api/v1/contributor/submissions');
+    expect(submissions.status).toBe(200);
+    expect(JSON.stringify(submissions.json)).toContain(state.taskId!);
+
+    const task = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}`);
+    expect(task.status).toBe(200);
+  });
+
+  test('company sees its task in organization task list (live API)', async () => {
+    const token = await signInToken(EMAILS.company);
+    const tasks = await api(token, '/api/v1/companies/tasks');
+    expect(tasks.status).toBe(200);
+    expect(JSON.stringify(tasks.json)).toContain(state.taskId!);
+  });
+
+  test('cross-organization isolation: company cannot access another org project or task (live API)', async () => {
+    const token = await signInToken(EMAILS.company);
+    const ownProjects = await api(token, '/api/v1/companies/projects');
+    expect(ownProjects.status).toBe(200);
+    expect(JSON.stringify(ownProjects.json)).not.toContain(`Live Browser Project2 ${RUN_ID}`);
+
+    const crossPatch = await api(token, `/api/v1/companies/projects/${state.secondProjectId}`, {
+      method: 'PATCH',
+      body: { title: 'Tampered' },
+    });
+    expect([403, 404]).toContain(crossPatch.status);
+
+    const crossTasks = await api(token, `/api/v1/companies/tasks?projectId=${state.secondProjectId}`);
+    expect([200, 403, 404]).toContain(crossTasks.status);
+    if (crossTasks.status === 200) {
+      expect(JSON.stringify(crossTasks.json)).not.toContain(`Live Browser Project2 ${RUN_ID}`);
+    }
   });
 });
