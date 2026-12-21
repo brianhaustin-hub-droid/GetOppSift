@@ -83,6 +83,7 @@ test.describe.serial('company datasets (demo mode)', () => {
     await page.getByRole('link', { name: /open dataset details/i }).first().click({ force: true });
     await expect(page).toHaveURL(/\/company\/data\/ds-/);
     await expect(page.getByRole('heading', { name: datasetName }).first()).toBeVisible();
+    await expect(page.getByText(/loading files/i)).toBeHidden({ timeout: 10000 });
     await expect(page.getByText(/storage unavailable/i).first()).toBeVisible();
     await expect(page.getByRole('link', { name: /view related project|TypeScript & API Reasoning/i }).first()).toBeVisible();
 
