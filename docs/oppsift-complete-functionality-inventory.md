@@ -4,7 +4,10 @@
 
 - Total unique routes: 198 (from `src/App.tsx`).
 - Unit tests (static/preview): 51 passed, 0 failed.
-- Live transactional-audit tests: 8 passed, 0 failed (`OPPSIFT_RUN_LIVE_PERSISTENCE_TESTS=1`).
+- Live opt-in staging suites: 18 live test cases passed, 0 failed across contributor, company, admin and audit journeys (`OPPSIFT_RUN_LIVE_PERSISTENCE_TESTS=1`). Overall 24 passed including 2 local contact cases and 4 static audit invariants.
+- Live contributor journey: profile/skills/verification/preferences/support, assessment scoring, task accept/draft/submit/revision/resubmit/approval/result visibility, time tracking, earnings and notifications.
+- Live company journey: onboarding, project, talent discovery, invitation, task assignment, submission review, support, settings, billing and team workflows, with tenant isolation checks.
+- Live admin journey: roles, account/organization suspend/reactivate, assessment grading/result publication, verification decisions, support, finance/disputes, opportunity authoring and governance audit logs.
 - Lint: passed. Build: passed.
 - Browser E2E: see `docs/oppsift-project-status.md` for latest desktop/mobile counts and CI run.
 - Supabase migrations: 14 local = 14 applied on `yelrofltqtqopilosxqt`.
@@ -50,12 +53,21 @@ Routes under /admin/*: dashboard, contributors, companies, organizations, roles,
 - Audit logs are append-only with trigger protection, server-side search/filter/pagination, sanitized metadata and a detail panel in the admin UI.
 - Audit UI: search, event type, actor, target, organization, date range, page size, previous/next, event details.
 
+## Live Journey Verification (2026-12-21)
+
+Verified against existing Supabase staging project `yelrofltqtqopilosxqt` with separate synthetic `.invalid` identities and post-run cleanup:
+
+- Contributor: PASS for profile, assessment scoring, task acceptance, draft, submission, revision request, resubmission, approval, result visibility, time and earnings. Identity provider and payout rail remain blocked/preview-only.
+- Company: PASS for onboarding, project creation, talent discovery, invitation, task assignment, QA review, support, settings, billing and team management. Email delivery is not configured.
+- Admin: PASS for authorization, roles, account and organization management, grading/result publication, verification decisions, finance/dispute actions and audit-log evidence. Payout `paid` transition remains blocked by unconfigured payment provider.
+- Browser UI E2E remains preview-only; the live evidence above is API/server-level against real Supabase persistence.
+
 ## Persistence Classification
 
 - Supabase-backed: accounts, orgs, memberships, projects, tasks, assignments, submissions, reviews, assessment attempts/results, invitations, datasets, notifications, preferences, support, billing, audit events, status history.
 - Demo-only (in-memory preview): all of the above in preview mode.
 - Browser-only: none intended; some UI state may be local.
-- Blocked: external providers requiring credentials (identity verification, payments/payouts, email delivery). Live Supabase end-to-end suites are opt-in and require staging test accounts.
+- Blocked: external providers requiring credentials (identity verification, payments/payouts, email delivery). Live Supabase API journey suites are opt-in and have passed with synthetic staging identities; full live-Supabase browser journeys are not yet covered.
 
 ## Known Defects
 

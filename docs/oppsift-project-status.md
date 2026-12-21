@@ -43,6 +43,32 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
   - Writes per-project and total passed/failed/skipped counts to the job summary via `scripts/playwright-summary.mjs`.
   - Verified in GitHub Actions run `50741787931` on `ad6035e`: all steps succeeded (`Install Playwright Chromium with OS dependencies`, `Run Playwright demo-mode tests (desktop + mobile)`, `Summarize Playwright results`, `Upload Playwright HTML report`, `Upload Playwright test results`); artifacts were uploaded. The GitHub-hosted CI run executes the same 280-test desktop + mobile suite that passed locally (278 passed, 2 skipped, 0 failed).
 
+### Live Supabase contributor, company and admin journeys (2026-12-21)
+
+All tests ran against the existing Supabase staging project `yelrofltqtqopilosxqt` on branch `feature/oppsift-persistent-backend`. Each suite created separate synthetic `.invalid` identities (contributor A/B, company A/B, admin A/B as applicable) and removed its records after the run. No real customer data was used.
+
+- `tests/persistent-workflows.test.ts`: 4 passed, 0 failed.
+- `tests/chunk5-workflows.test.ts`: 4 passed, 0 failed.
+- `tests/chunk6-contact.test.ts`: 2 local + 6 live passed, 0 failed.
+- `tests/transactional-audit.test.ts`: 4 static + 4 live passed, 0 failed.
+- Live total: 18 live test cases passed, 0 failed.
+
+| Journey | Live Supabase result | Evidence and notes |
+| --- | --- | --- |
+| Contributor: assigned task -> accept -> draft -> submit -> review -> revision -> resubmit -> approval -> result visibility | PASS | Task assignment, acceptance, draft save, submission, company `revision_requested` decision, contributor `revision_required` feedback, revised draft/resubmission, company approval, and contributor seeing `approved` + reviewer feedback. Cross-contributor and cross-organization attempts rejected (403/404). |
+| Contributor: profile, skills, preferences, support, notifications, time tracking and earnings | PASS | Persisted and reloaded through API; contributor B isolation checked. Time session pause/resume/submit and own earnings checked; contributor B ledger empty. |
+| Contributor: assessment attempt and server-side scoring | PASS | Auto-scored wrong answer was `not_passed`; no fabricated pass. Manual-review assessment path verified under company/admin journeys. |
+| Contributor: identity verification provider, payouts and email delivery | PREVIEW / BLOCKED | Identity session records `manual_review_required` without Persona; payout provider reports unconfigured; no external email delivery. These external-provider steps are not live-verified. |
+| Company: onboarding -> project -> talent discovery -> invitation -> task assignment -> submission review -> support -> billing | PASS | Incomplete onboarding rejected with `onboarding_incomplete`; complete onboarding persisted. Project, talent search/shortlist, invitation, task batch/task authoring/assignment, company QA decision, support ticket/reply, settings, billing settings/summary and team invitation/role workflows passed. Email delivery remains unconfigured (in-app invitation persists). |
+| Company: tenant isolation | PASS | Company B received 403/404 on Company A projects, tasks, batches, reviews, support tickets, invitations and billing records. |
+| Admin: login -> account/organization management -> grading/result publication -> audit log | PASS | Admin token resolved; contributor/company access to admin endpoints denied 403. Account suspend/reactivate with status event, organization suspend/reactivate with status event, roles, assessment decision/result publication visible to contributor, support reply, verification decision, finance and audit-log checks passed. |
+| Admin: audit trail for governance actions | PASS | Audit log contains `company_provisioned`, `qa_review_decision`, `account_suspended`, `account_reactivated`, `organization_suspended`, `organization_reactivated`, and `admin_assessment_attempt_reviewed`. |
+| Admin: payout rail | PREVIEW / BLOCKED | Attempt to mark a payout `paid` returned 409 `payment_provider_unconfigured`; `on_hold` and dispute resolution persisted. |
+| Browser UI journeys against live Supabase | PREVIEW ONLY | The desktop + mobile Playwright suite runs against in-memory preview mode, not the live Supabase staging project. Live journey evidence above is API/server-level with real Supabase identities and persistence. |
+| Cross-organization header selection | PREVIEW ONLY (SKIPPED) | One skipped preview E2E test; not exercisable in demo mode. |
+
+Initial run finding: the first live run failed the company invitation step with 403 because the synthetic contributor fixture had not opted in to company enquiries (`allow_company_enquiries` defaults to false). The fixture was corrected to publish the portfolio with `allowCompanyEnquiries: true`; the product behavior is correct and the full suite then passed.
+
 ### Transactional audit reliability
 
 - Added migration `202612200014_transactional_audit.sql`:
@@ -86,7 +112,8 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
 - `bun run lint`: passed.
 - `bun run build`: passed.
 - `bun run test`: 51 passed, 0 failed, 0 skipped (live suites opt-in).
-- Live `tests/transactional-audit.test.ts`: 8 passed, 0 failed.
+- Live `tests/transactional-audit.test.ts`: 4 static + 4 live passed, 0 failed.
+- Live contributor/company/admin journeys (all four opt-in suites): 18 live cases passed, 0 failed; overall 24 passed including local contact and static audit cases.
 - Focused audit E2E (`e2e/admin-audit-integrity.spec.ts`, desktop + mobile): 20 passed, 0 failed.
 - Full Playwright desktop + mobile: 278 passed, 0 failed, 2 skipped.
 
@@ -105,11 +132,12 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
 ## Remaining functionality gaps
 
 - External provider integrations above remain blocked on credentials/configuration.
-- Full live Supabase end-to-end user journeys are opt-in and require staging test accounts; the sprint verified live transactional audit behavior and migration deployment, while the main E2E browser suite runs in preview mode.
+- Live Supabase contributor, company and admin API journeys are verified with separate synthetic identities (18 live cases passed). Full browser UI journeys against live Supabase were not run; the main E2E browser suite remains preview-only.
+- External-provider steps (Persona identity verification, payment/payout rail, email delivery) remain blocked on credentials/configuration and are preview/manual-review only.
 - Audit CSV export and cursor pagination are not implemented.
 - Membership changes do not have a separate append-only history table (they are recorded in `audit_logs`).
 - Cross-organization header selection is not exercisable in preview mode (the one skipped E2E test).
 
 ## Release-readiness assessment
 
-OppSift existing functionality now has trustworthy execution evidence in preview mode (278 browser tests passed across desktop and mobile) and live database evidence for the new transactional audit functions. Critical governance audit writes are transactionally reliable. The Admin audit log search/filter/pagination/detail interface is complete. All 14 migrations are deployed to the existing project. Remaining blockers to production are external provider credentials and staging-account live journey coverage, not the audited governance paths.
+OppSift existing functionality now has trustworthy execution evidence in preview mode (278 browser tests passed across desktop and mobile) and live staging evidence for contributor, company and admin API journeys with separate identities, plus transactional audit behavior. Critical governance audit writes are transactionally reliable. The Admin audit log search/filter/pagination/detail interface is complete. All 14 migrations are deployed to the existing project. Remaining blockers to production are external provider credentials and full live-Supabase browser journey coverage, not the audited governance paths.

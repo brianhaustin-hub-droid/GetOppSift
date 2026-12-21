@@ -363,6 +363,28 @@ describe('Part 7 Chunk 5 — remaining persistent workflows (live, opt-in)', { s
     const provisionA = await api(companyA, '/api/v1/companies/provision', { method: 'POST', body: { organizationName: `Synthetic Org A ${RUN_ID}`, country: 'United Kingdom' } });
     assert.equal(provisionA.status, 201);
     ids.orgA = provisionA.json.organization.id;
+    const incompleteOnboarding = await api(companyA, '/api/v1/companies/onboarding', {
+      method: 'PUT',
+      body: {
+        name: `Synthetic Org A ${RUN_ID}`, industry: 'Synthetic AI Testing', website: 'https://example.invalid',
+        country: 'United Kingdom', timezone: 'Europe/London', billingCurrency: 'GBP', billingContactEmail: 'billing@example.invalid',
+        primaryRepresentative: 'Synthetic Owner', onboardingStep: 10, onboardingCompleted: true, confidentialityAccepted: false,
+      },
+    });
+    assert.equal(incompleteOnboarding.status, 400);
+    assert.equal(incompleteOnboarding.json.error.code, 'onboarding_incomplete');
+    const onboarding = await api(companyA, '/api/v1/companies/onboarding', {
+      method: 'PUT',
+      body: {
+        name: `Synthetic Org A ${RUN_ID}`, industry: 'Synthetic AI Testing', website: 'https://example.invalid',
+        country: 'United Kingdom', timezone: 'Europe/London', billingCurrency: 'GBP', billingContactEmail: 'billing@example.invalid',
+        primaryRepresentative: 'Synthetic Owner', onboardingStep: 10, onboardingCompleted: true, confidentialityAccepted: true,
+        securityNotes: 'Synthetic onboarding completion.',
+      },
+    });
+    assert.equal(onboarding.status, 200);
+    assert.equal(onboarding.json.organization.onboardingCompleted, true);
+    assert.equal(onboarding.json.organization.onboardingStep, 10);
     const provisionB = await api(companyB, '/api/v1/companies/provision', { method: 'POST', body: { organizationName: `Synthetic Org B ${RUN_ID}`, country: 'United Kingdom' } });
     assert.equal(provisionB.status, 201);
     ids.orgB = provisionB.json.organization.id;
@@ -495,6 +517,15 @@ describe('Part 7 Chunk 5 — remaining persistent workflows (live, opt-in)', { s
     assert.equal(selfReview.status, 200);
     assert.equal(selfReview.json.result.status, 'passed');
     assert.equal((await api(adminA, `/api/v1/admin/assessment-attempts/${attemptId}/decision`, { method: 'POST', body: { outcome: 'not_passed', feedback: 'Again.', retakeEligible: true } })).status, 409);
+    const contributorResults = await api(contributorA, '/api/v1/contributor/assessment-results');
+    assert.equal(contributorResults.status, 200);
+    const publishedResult = contributorResults.json.results.find((r: any) => r.attemptId === attemptId);
+    assert.ok(publishedResult);
+    assert.equal(publishedResult.status, 'passed');
+    assert.equal(publishedResult.scoreReleased, true);
+    const assessmentAudit = await api(adminA, '/api/v1/admin/audit-logs');
+    assert.equal(assessmentAudit.status, 200);
+    assert.ok(assessmentAudit.json.logs.some((l: any) => l.action === 'admin_assessment_attempt_reviewed'));
 
     const oppPayload = {
       slug: `synthetic-single-${RUN_ID}`, title: 'Synthetic Single Opportunity', category: 'Data Annotation', description: 'Synthetic single opportunity created through the admin authoring endpoint.',

@@ -456,9 +456,10 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
 
     const publishedPortfolio = await api(contributorA, '/api/v1/contributor/portfolio', {
       method: 'PUT',
-      body: { visibility: 'public', headline: 'Persistent profile test' },
+      body: { visibility: 'public', headline: 'Persistent profile test', allowCompanyEnquiries: true },
     });
     assert.equal(publishedPortfolio.status, 200);
+    assert.equal(publishedPortfolio.json.portfolio.allowCompanyEnquiries, true);
 
     const talent = await api(companyA, `/api/v1/companies/talent?projectId=${ids.projectId}`);
     assert.equal(talent.status, 200);
@@ -534,19 +535,59 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
 
     const workspace = await api(companyA, '/api/v1/companies/workspace');
     assert.equal(workspace.status, 200);
-    const review = workspace.json.qaReviews.find((r: any) => r.projectId === ids.projectId);
+    const review = workspace.json.qaReviews.find((r: any) => r.projectId === ids.projectId && r.status === 'pending_review');
     assert.ok(review);
     const selfApproved = await api(contributorA, `/api/v1/companies/quality/${review.id}/decision`, {
       method: 'POST',
       body: { status: 'approved', reviewerNotes: 'self', rubricScores: { accuracy: 5 } },
     });
     assert.equal(selfApproved.status, 403);
-    const decision = await api(companyA, `/api/v1/companies/quality/${review.id}/decision`, {
+
+    const revision = await api(companyA, `/api/v1/companies/quality/${review.id}/decision`, {
+      method: 'POST',
+      body: { status: 'revision_requested', reviewerNotes: 'Synthetic revision requested', rubricScores: { accuracy: 3 } },
+    });
+    assert.equal(revision.status, 200);
+    assert.equal(revision.json.review.status, 'revision_requested');
+
+    const afterRevision = await api(contributorA, '/api/v1/contributor/submissions');
+    assert.equal(afterRevision.status, 200);
+    const revisionSubmission = afterRevision.json.submissions.find((s: any) => s.taskId === ids.taskId);
+    assert.equal(revisionSubmission.status, 'revision_required');
+    assert.equal(revisionSubmission.reviewerFeedback, 'Synthetic revision requested');
+
+    const revisedDraft = await api(contributorA, `/api/v1/contributor/tasks/${ids.taskId}/draft`, {
+      method: 'PUT',
+      body: { responsePayload: { text: 'Synthetic revised draft' } },
+    });
+    assert.equal(revisedDraft.status, 200);
+    assert.equal(revisedDraft.json.submission.status, 'draft');
+    const resubmitted = await api(contributorA, `/api/v1/contributor/tasks/${ids.taskId}/submit`, {
+      method: 'POST',
+      body: { responsePayload: { text: 'Synthetic revised final response' } },
+    });
+    assert.equal(resubmitted.status, 201);
+    assert.equal(resubmitted.json.submission.status, 'submitted');
+
+    const workspaceAfterRevision = await api(companyA, '/api/v1/companies/workspace');
+    const nextReview = workspaceAfterRevision.json.qaReviews.find((r: any) => r.projectId === ids.projectId && r.status === 'pending_review');
+    assert.ok(nextReview);
+    const crossOrgDecision = await api(companyB, `/api/v1/companies/quality/${nextReview.id}/decision`, {
+      method: 'POST',
+      body: { status: 'approved', reviewerNotes: 'Cross-tenant approval attempt', rubricScores: { accuracy: 5 } },
+    });
+    assert.equal(crossOrgDecision.status, 403);
+    const decision = await api(companyA, `/api/v1/companies/quality/${nextReview.id}/decision`, {
       method: 'POST',
       body: { status: 'approved', reviewerNotes: 'Synthetic approval', rubricScores: { accuracy: 5 } },
     });
     assert.equal(decision.status, 200);
     assert.equal(decision.json.review.status, 'approved');
+
+    const approvedSubmissions = await api(contributorA, '/api/v1/contributor/submissions');
+    const approvedSubmission = approvedSubmissions.json.submissions.find((s: any) => s.taskId === ids.taskId);
+    assert.equal(approvedSubmission.status, 'approved');
+    assert.equal(approvedSubmission.reviewerFeedback, 'Synthetic approval');
 
     // Time tracking and earnings.
     const time = await api(contributorA, '/api/v1/contributor/time-sessions', {
@@ -588,9 +629,56 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     assert.ok(overview.json.metrics.totalContributors >= 2);
     assert.ok(overview.json.metrics.totalCompanies >= 2);
 
-    const logs = await api(adminToken, '/api/v1/admin/audit-logs');
+    // Account and organization management with audit trail.
+    const accounts = await api(adminToken, `/api/v1/admin/accounts?q=${encodeURIComponent(EMAILS.contributorB)}`);
+    assert.equal(accounts.status, 200);
+    assert.ok(accounts.json.users.some((u: any) => u.uid === ids.contributorB));
+    const suspended = await api(adminToken, `/api/v1/admin/accounts/${ids.contributorB}/suspend`, {
+      method: 'POST',
+      body: { reason: 'Synthetic administrator journey suspension.' },
+    });
+    assert.equal(suspended.status, 200);
+    assert.equal(suspended.json.user.accountStatus, 'suspended');
+    const accountEvents = await api(adminToken, `/api/v1/admin/accounts/${ids.contributorB}/status-events`);
+    assert.equal(accountEvents.status, 200);
+    assert.ok(accountEvents.json.events.length >= 1);
+    const reactivated = await api(adminToken, `/api/v1/admin/accounts/${ids.contributorB}/reactivate`, {
+      method: 'POST',
+      body: { reason: 'Synthetic administrator journey reactivation.' },
+    });
+    assert.equal(reactivated.status, 200);
+    assert.equal(reactivated.json.user.accountStatus, 'active');
+
+    const adminOrg = await api(adminToken, `/api/v1/admin/companies/${ids.orgB}`);
+    assert.equal(adminOrg.status, 200);
+    assert.ok(adminOrg.json.organization.id === ids.orgB);
+    const orgMembers = await api(adminToken, `/api/v1/admin/companies/${ids.orgB}/members`);
+    assert.equal(orgMembers.status, 200);
+    assert.ok(orgMembers.json.members.some((m: any) => m.uid === ids.companyB));
+    const orgSuspended = await api(adminToken, `/api/v1/admin/companies/${ids.orgB}/suspend`, {
+      method: 'POST',
+      body: { reason: 'Synthetic administrator journey suspension.' },
+    });
+    assert.equal(orgSuspended.status, 200);
+    assert.equal(orgSuspended.json.organization.organizationStatus || orgSuspended.json.organization.status, 'suspended');
+    const orgEvents = await api(adminToken, `/api/v1/admin/companies/${ids.orgB}/status-events`);
+    assert.equal(orgEvents.status, 200);
+    assert.ok(orgEvents.json.events.length >= 1);
+    const orgReactivated = await api(adminToken, `/api/v1/admin/companies/${ids.orgB}/reactivate`, {
+      method: 'POST',
+      body: { reason: 'Synthetic administrator journey reactivation.' },
+    });
+    assert.equal(orgReactivated.status, 200);
+    assert.equal(orgReactivated.json.organization.organizationStatus || orgReactivated.json.organization.status, 'active');
+
+    const logs = await api(adminToken, '/api/v1/admin/audit-logs?pageSize=100');
     assert.equal(logs.status, 200);
     assert.ok(logs.json.logs.some((l: any) => l.action === 'company_provisioned'));
+    assert.ok(logs.json.logs.some((l: any) => l.action === 'qa_review_decision'));
+    assert.ok(logs.json.logs.some((l: any) => l.action === 'account_suspended'));
+    assert.ok(logs.json.logs.some((l: any) => l.action === 'account_reactivated'));
+    assert.ok(logs.json.logs.some((l: any) => l.action === 'organization_suspended'));
+    assert.ok(logs.json.logs.some((l: any) => l.action === 'organization_reactivated'));
 
     const queue = await api(adminToken, '/api/v1/admin/verifications');
     assert.equal(queue.status, 200);
