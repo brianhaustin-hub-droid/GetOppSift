@@ -210,7 +210,7 @@ export function createPersistentSupabaseRouter() {
   const router = express.Router();
 
   router.use((req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
-    if (req.path.startsWith('/portfolios/public/') || req.auth?.authSource === 'supabase') {
+    if (req.path.startsWith('/portfolios/public/') || req.auth?.authSource === 'supabase' || req.authFailure) {
       next();
       return;
     }

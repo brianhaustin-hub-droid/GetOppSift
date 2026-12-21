@@ -95,6 +95,8 @@ async function cleanup() {
       `delete from public.payouts where contributor_id in (${literals});`,
       `delete from public.disputes where opened_by in (${literals});`,
       `delete from public.support_tickets where contributor_id in (${literals});`,
+      `delete from public.company_datasets where organization_id in (select id from public.organizations where name like '%${RUN_ID}%') or created_at >= '${STARTED_AT}';`,
+      `delete from public.company_user_preferences where user_id in (${literals}) or organization_id in (select id from public.organizations where name like '%${RUN_ID}%');`,
       `delete from public.assessment_results where contributor_id in (${literals});`,
       `delete from public.assessment_attempts where contributor_id in (${literals});`,
       `delete from public.assessment_questions where created_at >= '${STARTED_AT}';`,
@@ -434,6 +436,47 @@ describe('Part 7 Chunk 5 — remaining persistent workflows (live, opt-in)', { s
     assert.equal((await api(companyA, `/api/v1/companies/tasks/${ids.task}`, { method: 'PATCH', body: { status: 'archived' } })).status, 200);
     assert.equal((await api(companyA, `/api/v1/companies/tasks/${ids.task}`, { method: 'PATCH', body: { title: 'Edit archived' } })).status, 409);
 
+    const dataset = await api(companyA, '/api/v1/companies/datasets', {
+      method: 'POST',
+      body: {
+        name: 'Synthetic Dataset Metadata', projectId: ids.project, dataTypes: ['Text'],
+        schemaSummary: 'Synthetic schema summary for metadata-only dataset verification.',
+        itemCount: 1, retentionDays: 30, piiRedactionPolicy: 'Synthetic data contains no personal information.',
+      },
+    });
+    assert.equal(dataset.status, 201);
+    ids.dataset = dataset.json.dataset.id;
+    const datasetDetail = await api(companyA, `/api/v1/companies/datasets/${ids.dataset}`);
+    assert.equal(datasetDetail.status, 200);
+    assert.equal(datasetDetail.json.storage.fileUploadsAvailable, false);
+    assert.equal((await api(companyB, `/api/v1/companies/datasets/${ids.dataset}`)).status, 404);
+    const crossDataset = await api(companyB, '/api/v1/companies/datasets', {
+      method: 'POST',
+      body: {
+        name: 'Cross-org Dataset Attempt', projectId: ids.project, dataTypes: ['Text'],
+        schemaSummary: 'Cross-organization dataset association attempt.',
+        itemCount: 1, retentionDays: 30, piiRedactionPolicy: 'No personal data.',
+      },
+    });
+    assert.equal(crossDataset.status, 403);
+    assert.equal(crossDataset.json.error.code, 'forbidden_tenant');
+    const analytics = await api(companyA, '/api/v1/companies/analytics');
+    assert.equal(analytics.status, 200);
+    assert.ok(analytics.json.summary);
+    const companyNotifications = await api(companyA, '/api/v1/companies/notifications');
+    assert.equal(companyNotifications.status, 200);
+    assert.ok(Array.isArray(companyNotifications.json.notifications));
+    assert.equal(companyNotifications.json.delivery.emailConfigured, false);
+    const companyPrefs = await api(companyA, '/api/v1/companies/preferences', {
+      method: 'PUT',
+      body: { timezone: 'Europe/London', dateFormat: 'iso' },
+    });
+    assert.equal(companyPrefs.status, 200);
+    assert.equal(companyPrefs.json.preferences.timezone, 'Europe/London');
+    const loadedCompanyPrefs = await api(companyA, '/api/v1/companies/preferences');
+    assert.equal(loadedCompanyPrefs.status, 200);
+    assert.equal(loadedCompanyPrefs.json.preferences.dateFormat, 'iso');
+
     const support = await api(companyA, '/api/v1/companies/support', { method: 'POST', body: { subject: 'Synthetic Company Support', category: 'general', description: 'Synthetic company support issue for persistence testing.' } });
     assert.equal(support.status, 201);
     ids.supportTicket = support.json.ticket.id;
@@ -478,6 +521,11 @@ describe('Part 7 Chunk 5 — remaining persistent workflows (live, opt-in)', { s
     assert.ok(inviteeMember);
     assert.equal(inviteeMember.role, 'reviewer');
     assert.equal((await api(companyA, `/api/v1/companies/team/members/${inviteeMember.id}`, { method: 'PATCH', body: { role: 'project_manager' } })).json.member.role, 'project_manager');
+    assert.equal((await api(companyA, `/api/v1/companies/team/members/${inviteeMember.id}`, { method: 'PATCH', body: { status: 'suspended' } })).json.member.status, 'suspended');
+    const suspendedMembershipAccess = await api(contributorB, '/api/v1/companies/projects');
+    assert.equal(suspendedMembershipAccess.status, 403);
+    assert.equal((await api(companyA, `/api/v1/companies/team/members/${inviteeMember.id}`, { method: 'PATCH', body: { status: 'active' } })).json.member.status, 'active');
+    assert.equal((await api(contributorB, '/api/v1/companies/projects')).status, 200);
     const selfMember = bundle.json.members.find((m: any) => m.uid === ids.companyA);
     const selfChange = await api(companyA, `/api/v1/companies/team/members/${selfMember.id}`, { method: 'PATCH', body: { role: 'viewer' } });
     assert.equal(selfChange.status, 403);

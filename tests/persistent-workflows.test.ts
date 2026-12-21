@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { createClient } from '@supabase/supabase-js';
 import { after, before, describe, it } from 'node:test';
 import { createOppSiftBaseApp } from '../server/createApp';
 import {
@@ -433,6 +434,12 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     });
     assert.equal(project.status, 201);
     ids.projectId = project.json.project.id;
+    const editedProject = await api(companyA, `/api/v1/companies/projects/${ids.projectId}`, {
+      method: 'PATCH',
+      body: { title: 'Synthetic Persistent Project Edited' },
+    });
+    assert.equal(editedProject.status, 200);
+    assert.equal(editedProject.json.project.title, 'Synthetic Persistent Project Edited');
 
     // Company B cannot modify Company A's project.
     const provisionB = await api(companyB, '/api/v1/companies/provision', {
@@ -441,6 +448,12 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     });
     assert.equal(provisionB.status, 201);
     ids.orgB = provisionB.json.organization.id;
+    const projectsB = await api(companyB, '/api/v1/companies/projects');
+    assert.equal(projectsB.status, 200);
+    assert.equal(projectsB.json.projects.some((p: any) => p.id === ids.projectId), false);
+    const orgBundleB = await api(companyB, '/api/v1/companies/organization');
+    assert.equal(orgBundleB.status, 200);
+    assert.equal(orgBundleB.json.members.some((m: any) => m.uid === ids.companyA), false);
     const forbidden = await api(companyB, `/api/v1/companies/projects/${ids.projectId}`, {
       method: 'PATCH',
       body: { title: 'Cross-tenant change attempt' },
@@ -471,6 +484,16 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
       body: { projectId: ids.projectId, contributorUid: ids.contributorA, message: 'Synthetic project invitation for testing.' },
     });
     assert.equal(invitation.status, 201);
+    const pendingInvitations = await api(contributorA, '/api/v1/contributor/invitations');
+    assert.equal(pendingInvitations.status, 200);
+    const pendingInvite = pendingInvitations.json.invitations.find((i: any) => i.id === invitation.json.invitation.id);
+    assert.ok(pendingInvite);
+    const acceptedInvite = await api(contributorA, `/api/v1/contributor/invitations/${pendingInvite.id}/respond`, {
+      method: 'POST',
+      body: { action: 'accept' },
+    });
+    assert.equal(acceptedInvite.status, 200);
+    assert.equal(acceptedInvite.json.invitation.status, 'accepted');
     const contributorProjects = await api(contributorA, '/api/v1/contributor/projects');
     assert.ok(contributorProjects.json.projects.some((p: any) => p.id === ids.projectId));
 
@@ -607,6 +630,9 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     assert.ok(Array.isArray(ownEarnings.json.ledger));
     const otherEarnings = await api(contributorB, '/api/v1/contributor/earnings');
     assert.equal(otherEarnings.json.ledger.length, 0);
+    const otherSubmissions = await api(contributorB, '/api/v1/contributor/submissions');
+    assert.equal(otherSubmissions.status, 200);
+    assert.equal(otherSubmissions.json.submissions.length, 0);
 
     // Notifications and read state.
     const notifications = await api(contributorA, '/api/v1/contributor/notifications');
@@ -623,6 +649,36 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     assert.equal(denied.status, 403);
     const deniedCompany = await api(companyA, '/api/v1/admin/overview');
     assert.equal(deniedCompany.status, 403);
+    const noToken = await api(null, '/api/v1/auth/me');
+    assert.equal(noToken.status, 401);
+    const invalidToken = await api('invalid-token', '/api/v1/auth/me');
+    assert.equal(invalidToken.status, 401);
+    assert.equal(invalidToken.json.error.code, 'invalid_token');
+    const noTokenProfile = await api(null, '/api/v1/contributor/profile');
+    assert.equal(noTokenProfile.status, 404);
+    const invalidTokenProfile = await api('invalid-token', '/api/v1/contributor/profile');
+    assert.equal(invalidTokenProfile.status, 401);
+    assert.equal(invalidTokenProfile.json.error.code, 'invalid_token');
+
+    // Independent Supabase session sign-in -> sign-out revokes refresh token and clears local session.
+    const authClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const signedIn = await authClient.auth.signInWithPassword({ email: EMAILS.contributorB, password: PASSWORD });
+    assert.equal(signedIn.error, null, signedIn.error?.message);
+    const refreshToken = signedIn.data.session?.refresh_token;
+    assert.ok(refreshToken);
+    await authClient.auth.signOut();
+    const afterSignOut = await authClient.auth.getSession();
+    assert.equal(afterSignOut.data.session, null);
+    const refreshAttempt = await fetch(`${process.env.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: { apikey: process.env.SUPABASE_PUBLISHABLE_KEY!, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    assert.notEqual(refreshAttempt.status, 200);
+    // Supabase sign-out revokes the user's sessions; obtain a fresh token for the suspension check.
+    contributorB = await tokenFor(EMAILS.contributorB);
 
     const overview = await api(adminToken, '/api/v1/admin/overview');
     assert.equal(overview.status, 200);
@@ -639,6 +695,9 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     });
     assert.equal(suspended.status, 200);
     assert.equal(suspended.json.user.accountStatus, 'suspended');
+    const suspendedAccess = await api(contributorB, '/api/v1/contributor/profile');
+    assert.equal(suspendedAccess.status, 403);
+    assert.equal(suspendedAccess.json.error.code, 'account_suspended');
     const accountEvents = await api(adminToken, `/api/v1/admin/accounts/${ids.contributorB}/status-events`);
     assert.equal(accountEvents.status, 200);
     assert.ok(accountEvents.json.events.length >= 1);
@@ -661,6 +720,12 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     });
     assert.equal(orgSuspended.status, 200);
     assert.equal(orgSuspended.json.organization.organizationStatus || orgSuspended.json.organization.status, 'suspended');
+    const suspendedOrgWrite = await api(companyB, `/api/v1/companies/projects/${ids.projectId}`, {
+      method: 'PATCH',
+      body: { title: 'Suspended organization write attempt' },
+    });
+    assert.equal(suspendedOrgWrite.status, 403);
+    assert.equal(suspendedOrgWrite.json.error.code, 'organization_suspended');
     const orgEvents = await api(adminToken, `/api/v1/admin/companies/${ids.orgB}/status-events`);
     assert.equal(orgEvents.status, 200);
     assert.ok(orgEvents.json.events.length >= 1);
@@ -670,6 +735,12 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     });
     assert.equal(orgReactivated.status, 200);
     assert.equal(orgReactivated.json.organization.organizationStatus || orgReactivated.json.organization.status, 'active');
+    const reactivatedOrgWrite = await api(companyB, `/api/v1/companies/projects/${ids.projectId}`, {
+      method: 'PATCH',
+      body: { title: 'Cross-tenant write attempt after reactivation' },
+    });
+    assert.equal(reactivatedOrgWrite.status, 403);
+    assert.equal(reactivatedOrgWrite.json.error.code, 'forbidden_tenant');
 
     const logs = await api(adminToken, '/api/v1/admin/audit-logs?pageSize=100');
     assert.equal(logs.status, 200);
@@ -679,6 +750,11 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     assert.ok(logs.json.logs.some((l: any) => l.action === 'account_reactivated'));
     assert.ok(logs.json.logs.some((l: any) => l.action === 'organization_suspended'));
     assert.ok(logs.json.logs.some((l: any) => l.action === 'organization_reactivated'));
+    const filteredAudit = await api(adminToken, '/api/v1/admin/audit-logs?action=account_suspended&page=1&pageSize=1');
+    assert.equal(filteredAudit.status, 200);
+    assert.equal(filteredAudit.json.logs.length, 1);
+    assert.equal(filteredAudit.json.logs[0].action, 'account_suspended');
+    assert.ok(filteredAudit.json.total >= 1);
 
     const queue = await api(adminToken, '/api/v1/admin/verifications');
     assert.equal(queue.status, 200);

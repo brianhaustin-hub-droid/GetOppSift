@@ -4,7 +4,9 @@
 
 - Total unique routes: 198 (from `src/App.tsx`).
 - Unit tests (static/preview): 51 passed, 0 failed.
-- Live opt-in staging suites: 18 live test cases passed, 0 failed across contributor, company, admin and audit journeys (`OPPSIFT_RUN_LIVE_PERSISTENCE_TESTS=1`). Overall 24 passed including 2 local contact cases and 4 static audit invariants.
+- Live opt-in Supabase API suites: 18 live test cases passed, 0 failed across contributor, company, admin and audit journeys (`OPPSIFT_RUN_LIVE_PERSISTENCE_TESTS=1`). Overall 24 passed including 2 local contact cases and 4 static audit invariants.
+- Live opt-in Supabase browser suites: 6 passed, 0 failed across Chromium desktop and Pixel 5 mobile (`playwright.live.config.ts`, `OPPSIFT_RUN_LIVE_BROWSER_TESTS=1`): contributor, company and admin persistence plus role boundaries.
+- Preview browser suites remain separate: 278 passed, 0 failed, 2 skipped (desktop + mobile).
 - Live contributor journey: profile/skills/verification/preferences/support, assessment scoring, task accept/draft/submit/revision/resubmit/approval/result visibility, time tracking, earnings and notifications.
 - Live company journey: onboarding, project, talent discovery, invitation, task assignment, submission review, support, settings, billing and team workflows, with tenant isolation checks.
 - Live admin journey: roles, account/organization suspend/reactivate, assessment grading/result publication, verification decisions, support, finance/disputes, opportunity authoring and governance audit logs.
@@ -60,14 +62,14 @@ Verified against existing Supabase staging project `yelrofltqtqopilosxqt` with s
 - Contributor: PASS for profile, assessment scoring, task acceptance, draft, submission, revision request, resubmission, approval, result visibility, time and earnings. Identity provider and payout rail remain blocked/preview-only.
 - Company: PASS for onboarding, project creation, talent discovery, invitation, task assignment, QA review, support, settings, billing and team management. Email delivery is not configured.
 - Admin: PASS for authorization, roles, account and organization management, grading/result publication, verification decisions, finance/dispute actions and audit-log evidence. Payout `paid` transition remains blocked by unconfigured payment provider.
-- Browser UI E2E remains preview-only; the live evidence above is API/server-level against real Supabase persistence.
+- Browser UI E2E against live Supabase is now covered by the opt-in live browser suite: 6 passed, 0 failed (desktop + mobile). The main 280-test Playwright suite remains preview-mode and is separate.
 
 ## Persistence Classification
 
 - Supabase-backed: accounts, orgs, memberships, projects, tasks, assignments, submissions, reviews, assessment attempts/results, invitations, datasets, notifications, preferences, support, billing, audit events, status history.
 - Demo-only (in-memory preview): all of the above in preview mode.
 - Browser-only: none intended; some UI state may be local.
-- Blocked: external providers requiring credentials (identity verification, payments/payouts, email delivery). Live Supabase API journey suites are opt-in and have passed with synthetic staging identities; full live-Supabase browser journeys are not yet covered.
+- Blocked: external providers requiring credentials (identity verification, payments/payouts, email delivery, Google OAuth, file storage). Live Supabase API journey suites and the opt-in live browser suite have passed with synthetic staging identities.
 
 ## Known Defects
 

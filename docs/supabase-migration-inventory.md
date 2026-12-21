@@ -53,3 +53,17 @@ command is `npx supabase db push --remote --yes` from a network that can reach
 the project database. Required credential: `SUPABASE_DB_PASSWORD` (and
 `SUPABASE_ACCESS_TOKEN` for linking). No second project was created. The
 database was not reset.
+
+## Remote schema verification (2026-12-21)
+
+Verified through the Supabase Management API `database/query` endpoint for project `yelrofltqtqopilosxqt`:
+
+- Migration history: 14 versions `202612170001` through `202612200014`.
+- Public tables: 68, all with RLS enabled.
+- Indexes: 166; constraints: 335; triggers: 62.
+- RPCs present: `audited_mutation`, `search_audit_logs`; execution granted only to `postgres`/`service_role`.
+- Account lifecycle columns and `account_status_events` / `organization_status_events` exist.
+- Row counts at verification: `app_users` 6, `organizations` 0, `company_projects` 0, `contact_submissions` 43, `audit_logs` 24. The project is staging and contained no real customer organization/project data.
+- Auth config: email enabled, Google OAuth disabled, phone disabled, mailer autoconfirm false, SMTP not configured.
+- Storage: 0 buckets.
+- No schema drift requiring correction was found; no historical migration was edited.

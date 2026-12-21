@@ -64,7 +64,7 @@ All tests ran against the existing Supabase staging project `yelrofltqtqopilosxq
 | Admin: login -> account/organization management -> grading/result publication -> audit log | PASS | Admin token resolved; contributor/company access to admin endpoints denied 403. Account suspend/reactivate with status event, organization suspend/reactivate with status event, roles, assessment decision/result publication visible to contributor, support reply, verification decision, finance and audit-log checks passed. |
 | Admin: audit trail for governance actions | PASS | Audit log contains `company_provisioned`, `qa_review_decision`, `account_suspended`, `account_reactivated`, `organization_suspended`, `organization_reactivated`, and `admin_assessment_attempt_reviewed`. |
 | Admin: payout rail | PREVIEW / BLOCKED | Attempt to mark a payout `paid` returned 409 `payment_provider_unconfigured`; `on_hold` and dispute resolution persisted. |
-| Browser UI journeys against live Supabase | PREVIEW ONLY | The desktop + mobile Playwright suite runs against in-memory preview mode, not the live Supabase staging project. Live journey evidence above is API/server-level with real Supabase identities and persistence. |
+| Browser UI journeys against live Supabase | PASS (opt-in) | `playwright.live.config.ts` + `e2e-live/live-supabase.spec.ts`: 6 passed, 0 failed (Chromium desktop + Pixel 5 mobile). Contributor, company and admin sign-in, persisted profile/project, reload, sign-out/sign-in and role boundaries all passed. The main 280-test Playwright suite remains preview-mode and separate. |
 | Cross-organization header selection | PREVIEW ONLY (SKIPPED) | One skipped preview E2E test; not exercisable in demo mode. |
 
 Initial run finding: the first live run failed the company invitation step with 403 because the synthetic contributor fixture had not opted in to company enquiries (`allow_company_enquiries` defaults to false). The fixture was corrected to publish the portfolio with `allowCompanyEnquiries: true`; the product behavior is correct and the full suite then passed.
@@ -109,13 +109,25 @@ Initial run finding: the first live run failed the company invitation step with 
 
 ### Quality gates
 
-- `bun run lint`: passed.
-- `bun run build`: passed.
+- `bun run lint`: passed (`tsc --noEmit`).
+- `bun run build`: passed (Vite production build).
 - `bun run test`: 51 passed, 0 failed, 0 skipped (live suites opt-in).
-- Live `tests/transactional-audit.test.ts`: 4 static + 4 live passed, 0 failed.
-- Live contributor/company/admin journeys (all four opt-in suites): 18 live cases passed, 0 failed; overall 24 passed including local contact and static audit cases.
-- Focused audit E2E (`e2e/admin-audit-integrity.spec.ts`, desktop + mobile): 20 passed, 0 failed.
-- Full Playwright desktop + mobile: 278 passed, 0 failed, 2 skipped.
+- Live Supabase API suites: 18 live cases passed, 0 failed (`persistent` 4, `chunk5` 4, `chunk6-contact` 6 live, `transactional-audit` 4 live); overall 24 including 2 local contact and 4 static audit cases.
+- Live Supabase browser suites: 6 passed, 0 failed (desktop + mobile).
+- Focused admin preview E2E (`e2e/admin-account-lifecycle.spec.ts`, desktop + mobile): 30 passed, 0 failed.
+- Full Playwright preview E2E (desktop + mobile): 278 passed, 0 failed, 2 skipped (280 total).
+
+### Configuration and external provider audit (2026-12-21)
+
+Verified via Supabase Management API and application endpoints. No secret values were recorded.
+
+- Supabase Auth config: `external_email_enabled=true`, `external_google_enabled=false`, `external_phone_enabled=false`, `mailer_autoconfirm=false`, `disable_signup=false`, SMTP host/sender not configured.
+- Storage: 0 buckets in the project.
+- Google OAuth: disabled on staging; UI calls `signInWithOAuth`, so callback is not ready until the provider is enabled and redirect URLs are configured.
+- Email delivery: unconfigured; API reports `emailConfigured:false`; no Resend/SMTP provider.
+- Identity/KYC: no Persona credentials; endpoint returns `manual_review_required`.
+- Payments/payouts: no Stripe/Wise credentials; `paid` transition returns 409 `payment_provider_unconfigured`.
+- Required before launch: Google OAuth provider enablement + redirect URLs; SMTP sender configuration; a storage bucket + upload/download policy; Persona API key/template; payment provider credentials and webhook configuration.
 
 ## Demo-mode versus live-Supabase status
 
@@ -131,13 +143,13 @@ Initial run finding: the first live run failed the company invitation step with 
 
 ## Remaining functionality gaps
 
-- External provider integrations above remain blocked on credentials/configuration.
-- Live Supabase contributor, company and admin API journeys are verified with separate synthetic identities (18 live cases passed). Full browser UI journeys against live Supabase were not run; the main E2E browser suite remains preview-only.
-- External-provider steps (Persona identity verification, payment/payout rail, email delivery) remain blocked on credentials/configuration and are preview/manual-review only.
+- External provider integrations remain blocked on credentials/configuration: Google OAuth, email delivery, file storage, Persona KYC, payment/payouts.
+- Live Supabase contributor, company and admin API journeys are verified with separate synthetic identities (18 live cases passed). Opt-in live Supabase browser journeys also passed (6/6, desktop + mobile). The main 280-test E2E browser suite remains preview-mode.
+- External-provider steps (Persona identity verification, payment/payout rail, email delivery, Google OAuth, storage upload/download) remain blocked on credentials/configuration and are preview/manual-review only.
 - Audit CSV export and cursor pagination are not implemented.
 - Membership changes do not have a separate append-only history table (they are recorded in `audit_logs`).
-- Cross-organization header selection is not exercisable in preview mode (the one skipped E2E test).
+- Cross-organization header selection is not exercisable in preview mode (one skipped E2E test).
 
 ## Release-readiness assessment
 
-OppSift existing functionality now has trustworthy execution evidence in preview mode (278 browser tests passed across desktop and mobile) and live staging evidence for contributor, company and admin API journeys with separate identities, plus transactional audit behavior. Critical governance audit writes are transactionally reliable. The Admin audit log search/filter/pagination/detail interface is complete. All 14 migrations are deployed to the existing project. Remaining blockers to production are external provider credentials and full live-Supabase browser journey coverage, not the audited governance paths.
+OppSift existing functionality now has trustworthy execution evidence in preview mode (278 browser tests passed across desktop and mobile) and live staging evidence for contributor, company and admin API journeys with separate identities, plus transactional audit behavior. Critical governance audit writes are transactionally reliable. The Admin audit log search/filter/pagination/detail interface is complete. All 14 migrations are deployed to the existing project. The opt-in live Supabase browser suite now covers contributor, company and admin persistence and role boundaries. Remaining blockers to production are external provider credentials and configuration, plus production deployment promotion; not the audited governance paths.

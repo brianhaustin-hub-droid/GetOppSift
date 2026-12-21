@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth';
 import { usePlatformSession } from '../../hooks/usePlatformSession';
 import { ToastContainer } from '../feedback/FeedbackStates';
 import { OppSiftLogo } from '../logos/OppSiftLogo';
@@ -85,6 +86,7 @@ export function AdminShell({
   const location = useLocation();
   const navigate = useNavigate();
   const { previewAccount, isPreviewActive, exitPreviewSession } = usePlatformSession();
+  const { logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -95,9 +97,14 @@ export function AdminShell({
     document.title = `${title} — OppSift Operations Console`;
   }, [title]);
 
-  function handleExit() {
-    exitPreviewSession();
-    navigate('/');
+  async function handleExit() {
+    if (isPreviewActive) {
+      exitPreviewSession();
+      navigate('/');
+      return;
+    }
+    await logout();
+    navigate('/login');
   }
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -221,6 +228,16 @@ export function AdminShell({
                 );
               })}
             </nav>
+            <div className="border-t border-[#ECECF5] p-3">
+              <button
+                type="button"
+                onClick={handleExit}
+                className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium text-[#737B91] hover:text-rose-600 hover:bg-rose-50/70 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>{isPreviewActive ? 'Exit Admin Preview' : 'Log Out'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

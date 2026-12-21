@@ -1,0 +1,269 @@
+import { test, expect, type Page } from '@playwright/test';
+import { createClient } from '@supabase/supabase-js';
+
+/**
+ * Opt-in live Supabase browser journeys.
+ * Run with:
+ *   OPPSIFT_RUN_LIVE_BROWSER_TESTS=1 npx playwright test --config=playwright.live.config.ts
+ *
+ * Creates dedicated `.invalid` synthetic users/records and removes only those records.
+ * Preview E2E remains in `e2e/` and does not run this spec.
+ */
+const RUN = process.env.OPPSIFT_RUN_LIVE_BROWSER_TESTS === '1';
+const HAS_SUPABASE =
+  Boolean(process.env.SUPABASE_URL) &&
+  Boolean(process.env.SUPABASE_PUBLISHABLE_KEY) &&
+  Boolean(process.env.SUPABASE_SECRET_KEY);
+const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
+const RUN_ID = `livebrowser-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const PASSWORD = 'LiveBrowser!Synthetic#2026';
+const EMAILS = {
+  contributor: `${RUN_ID}-contributor@oppsift.invalid`,
+  company: `${RUN_ID}-company@oppsift.invalid`,
+  admin: `${RUN_ID}-admin@oppsift.invalid`,
+};
+const PROJECT_TITLE = `Live Browser Project ${RUN_ID}`;
+const PROFILE_HEADLINE = `Live browser persistence check ${RUN_ID}`;
+
+const state: {
+  userIds: string[];
+  contributorId?: string;
+  companyId?: string;
+  adminId?: string;
+  companyToken?: string;
+  projectId?: string;
+} = { userIds: [] };
+
+function adminClient() {
+  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function publishableClient() {
+  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function api(token: string | null, path: string, options: { method?: string; body?: unknown } = {}) {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method: options.method || 'GET',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  const json = await res.json().catch(() => null);
+  return { status: res.status, json };
+}
+
+async function signInToken(email: string): Promise<string> {
+  const client = publishableClient();
+  const { data, error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
+  expect(error, error?.message).toBeNull();
+  expect(data.session?.access_token).toBeTruthy();
+  return data.session!.access_token;
+}
+
+async function cleanup() {
+  const accessToken = process.env.SUPABASE_ACCESS_TOKEN;
+  const admin = adminClient();
+  if (accessToken && state.userIds.length > 0) {
+    const literals = state.userIds.map((id) => `'${id}'`).join(',');
+    const sql = [
+      `delete from public.audit_logs where actor_id in (${literals}) or actor_email like '${RUN_ID}%';`,
+      `delete from public.notifications where recipient_user_id in (${literals}) or recipient_organization_id in (select id from public.organizations where name like '%${RUN_ID}%');`,
+      `delete from public.qa_reviews where contributor_id in (${literals}) or project_title like '%${RUN_ID}%';`,
+      `delete from public.task_submissions where contributor_id in (${literals});`,
+      `delete from public.task_assignments where contributor_id in (${literals});`,
+      `delete from public.project_invitations where contributor_id in (${literals});`,
+      `delete from public.project_assignments where contributor_id in (${literals});`,
+      `delete from public.tasks where project_id in (select id from public.company_projects where title like '%${RUN_ID}%');`,
+      `delete from public.task_batches where project_id in (select id from public.company_projects where title like '%${RUN_ID}%');`,
+      `delete from public.company_projects where organization_id in (select id from public.organizations where name like '%${RUN_ID}%') or title like '%${RUN_ID}%';`,
+      `delete from public.company_datasets where organization_id in (select id from public.organizations where name like '%${RUN_ID}%');`,
+      `delete from public.company_user_preferences where user_id in (${literals}) or organization_id in (select id from public.organizations where name like '%${RUN_ID}%');`,
+      `delete from public.organization_members where user_id in (${literals}) or organization_id in (select id from public.organizations where name like '%${RUN_ID}%');`,
+      `delete from public.organizations where name like '%${RUN_ID}%';`,
+      `delete from public.contributor_profiles where user_id in (${literals});`,
+      `delete from public.user_roles where user_id in (${literals});`,
+    ];
+    const ref = new URL(process.env.SUPABASE_URL!).hostname.split('.')[0];
+    await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: `begin;\nset local session_replication_role = replica;\n${sql.join('\n')}\ncommit;` }),
+    }).catch(() => undefined);
+  }
+  for (const id of state.userIds) {
+    await admin.auth.admin.deleteUser(id).catch(() => undefined);
+  }
+}
+
+async function login(page: Page, email: string, redirect: string) {
+  await page.goto(`/login?redirect=${encodeURIComponent(redirect)}`, { waitUntil: 'domcontentloaded' });
+  await page.getByPlaceholder('you@example.com').fill(email);
+  await page.getByPlaceholder('Enter your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Log In' }).click({ noWaitAfter: true });
+  await expect(page).not.toHaveURL(/\/login/);
+}
+
+async function logout(page: Page, role: 'contributor' | 'company' | 'admin') {
+  if (role === 'contributor') {
+    await page.locator('button[aria-haspopup="menu"]').click();
+    await page.getByRole('menuitem', { name: /Log Out/i }).click({ noWaitAfter: true });
+  } else {
+    const label = role === 'company' ? 'Logout' : 'Log Out';
+    let button = page.getByRole('button', { name: label }).first();
+    if (!(await button.isVisible().catch(() => false))) {
+      const openLabel = role === 'company' ? 'Open company navigation' : 'Open admin menu';
+      await page.getByRole('button', { name: openLabel }).click();
+      button = page.getByRole('button', { name: label }).first();
+    }
+    await button.click({ noWaitAfter: true });
+  }
+  await expect(page).toHaveURL(/\/login/);
+}
+
+test.describe('Live Supabase browser journeys (opt-in)', () => {
+  test.skip(!RUN || !HAS_SUPABASE, 'Live Supabase browser tests are opt-in and need server Supabase credentials.');
+
+  test.beforeAll(async () => {
+    const admin = adminClient();
+    for (const [key, email] of Object.entries(EMAILS)) {
+      const { data, error } = await admin.auth.admin.createUser({
+        email,
+        password: PASSWORD,
+        email_confirm: true,
+        user_metadata: { full_name: `Live Browser ${key} ${RUN_ID}` },
+      });
+      expect(error, error?.message).toBeNull();
+      expect(data.user).toBeTruthy();
+      state.userIds.push(data.user!.id);
+      if (key === 'contributor') state.contributorId = data.user!.id;
+      if (key === 'company') state.companyId = data.user!.id;
+      if (key === 'admin') state.adminId = data.user!.id;
+    }
+    const roleInsert = await admin.from('user_roles').insert({ user_id: state.adminId!, role: 'admin' });
+    expect(roleInsert.error).toBeNull();
+
+    const companyToken = await signInToken(EMAILS.company);
+    state.companyToken = companyToken;
+    const provision = await api(companyToken, '/api/v1/companies/provision', {
+      method: 'POST',
+      body: { organizationName: `Live Browser Org ${RUN_ID}`, country: 'United Kingdom' },
+    });
+    expect(provision.status).toBe(201);
+
+    const project = await api(companyToken, '/api/v1/companies/projects', {
+      method: 'POST',
+      body: {
+        title: PROJECT_TITLE,
+        shortDescription: 'Synthetic project created for live browser persistence verification.',
+        workflowType: 'Response evaluation',
+        domains: ['AI'],
+        requiredSkills: ['Data Evaluation'],
+        requiredLanguages: ['English'],
+        eligibleCountries: ['United Kingdom'],
+        experienceLevel: 'intermediate',
+        identityVerificationRequired: false,
+        linkedInVerificationRequired: false,
+        assessmentRequired: false,
+        dataTypes: ['Text'],
+        datasetId: null,
+        targetContributorCount: 1,
+        visibility: 'invite_only',
+        startDate: '2026-12-20',
+        endDate: '2027-01-20',
+        expectedWeeklyHours: 5,
+        milestones: [],
+        compensationModel: 'hourly',
+        rateAmount: 30,
+        currency: 'USD',
+        estimatedTaskCount: 1,
+        estimatedHoursTotal: 10,
+        qualityMode: 'single_review',
+        samplingPercentage: 25,
+        rubricCriteria: ['Accuracy'],
+        confidentialityAgreed: true,
+        ipTermsAgreed: true,
+        submitAction: 'submit',
+      },
+    });
+    expect(project.status).toBe(201);
+    state.projectId = project.json.project.id;
+
+    const contributorToken = await signInToken(EMAILS.contributor);
+    const profile = await api(contributorToken, '/api/v1/contributor/profile');
+    expect(profile.status).toBe(200);
+    const saved = await api(contributorToken, '/api/v1/contributor/profile', {
+      method: 'PUT',
+      body: {
+        ...profile.json.profile,
+        legalName: 'Live Browser Contributor',
+        displayName: `Live Browser Contributor ${RUN_ID}`,
+        headline: PROFILE_HEADLINE,
+        countryCode: 'GB',
+        timezone: 'Europe/London',
+        onboardingCompleted: true,
+      },
+    });
+    expect(saved.status).toBe(200);
+  });
+
+  test.afterAll(async () => {
+    await cleanup();
+  });
+
+  test('contributor signs in, sees persisted profile across reload and sign-out/sign-in, and cannot open admin', async ({ page }) => {
+    await login(page, EMAILS.contributor, '/contributor/dashboard');
+    await expect(page).toHaveURL(/\/contributor\/dashboard/);
+    await page.goto('/contributor/profile', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(PROFILE_HEADLINE).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(PROFILE_HEADLINE).first()).toBeVisible({ timeout: 15_000 });
+
+    await logout(page, 'contributor');
+    await login(page, EMAILS.contributor, '/contributor/profile');
+    await expect(page.getByText(PROFILE_HEADLINE).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.goto('/admin/dashboard', { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => new URL(page.url()).pathname).not.toBe('/admin/dashboard');
+  });
+
+  test('company signs in, sees persisted project across reload and sign-out/sign-in, and cannot open admin', async ({ page }) => {
+    await login(page, EMAILS.company, '/company/dashboard');
+    await expect(page).toHaveURL(/\/company\/dashboard/);
+    await expect(page.getByText('Company Overview').first()).toBeVisible();
+
+    await page.goto('/company/projects', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(PROJECT_TITLE).first()).toBeVisible();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(PROJECT_TITLE).first()).toBeVisible();
+
+    await logout(page, 'company');
+    await login(page, EMAILS.company, '/company/projects');
+    await expect(page.getByText(PROJECT_TITLE).first()).toBeVisible();
+
+    await page.goto('/admin/dashboard', { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => new URL(page.url()).pathname).not.toBe('/admin/dashboard');
+  });
+
+  test('admin signs in, loads live admin overview, reloads and signs out', async ({ page }) => {
+    await login(page, EMAILS.admin, '/admin/dashboard');
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+    await expect(page.getByText('Admin Operations Overview').first()).toBeVisible();
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+    await expect(page.getByText('Admin Operations Overview').first()).toBeVisible();
+
+    await logout(page, 'admin');
+    await page.goto('/admin/dashboard', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/\/login/);
+  });
+});

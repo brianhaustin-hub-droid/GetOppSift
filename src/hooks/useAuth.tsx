@@ -1,11 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   getMissingSupabaseEnvKeys,
+  getSupabaseClient,
   isSupabaseConfigured,
 } from '../lib/supabaseClient';
 import {
   loginWithEmail,
   logoutAccount,
+  mapSupabaseUser,
   refreshEmailVerificationStatus,
   registerWithEmail,
   resendVerificationEmail,
@@ -64,6 +66,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInEmail = useCallback(
     async (email: string, password: string, rememberMe: boolean) => {
       const nextProfile = await loginWithEmail(email, password, rememberMe);
+      // Hydrate auth state before the caller navigates so route guards do not
+      // bounce the just-signed-in user back to /login.
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const { data } = await supabase.auth.getSession();
+        if (data.session?.user) {
+          setUser(mapSupabaseUser(data.session.user));
+          setAccessToken(data.session.access_token);
+          setAuthReady(true);
+        }
+      }
       setProfile(nextProfile);
       return nextProfile;
     },

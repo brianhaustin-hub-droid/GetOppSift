@@ -317,7 +317,7 @@ export function createChunk5PersistentRouter() {
   const router = express.Router();
 
   router.use((req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
-    if (req.auth?.authSource === 'supabase') {
+    if (req.auth?.authSource === 'supabase' || req.authFailure) {
       next();
       return;
     }
