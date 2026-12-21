@@ -34,6 +34,7 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
   - Combined: 278 passed, 0 failed, 2 skipped (280 total).
 - The skipped test is the documented preview-mode limitation: cross-organization header selection cannot be exercised in demo mode.
 - The local sandbox needed private extracted OS libraries and a private fontconfig file because the sandbox has no root access. The GitHub-hosted workflow installs dependencies with `bunx playwright install --with-deps chromium`.
+- Live Supabase browser CI: `.github/workflows/playwright-live.yml` runs `playwright.live.config.ts` on push to `feature/oppsift-persistent-backend` and manual dispatch. It requires repository secrets `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN`; optional `CONTACT_RATE_LIMIT_HMAC_SECRET` and `OPPSIFT_TRUSTED_PLATFORM_OWNERS`.
 - Workflow `.github/workflows/playwright.yml`:
   - Installs Bun/Node from the lockfile.
   - Installs Chromium and OS dependencies using the Playwright-supported procedure.
@@ -129,6 +130,8 @@ Verified via Supabase Management API and application endpoints. No secret values
 - Identity/KYC: no Persona credentials; endpoint returns `manual_review_required`.
 - Payments/payouts: no Stripe/Wise credentials; `paid` transition returns 409 `payment_provider_unconfigured`.
 - Required before launch: Google OAuth provider enablement + redirect URLs; SMTP sender configuration; a storage bucket + upload/download policy; Persona API key/template; payment provider credentials and webhook configuration.
+- Configuration locations: Supabase Dashboard -> Authentication -> Providers for Google OAuth; Supabase Dashboard -> Storage for buckets/policies; application secrets for `IDENTITY_VERIFICATION_API_KEY`, `IDENTITY_VERIFICATION_TEMPLATE_ID`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM_ADDRESS`, `DATASET_BUCKET_NAME`, `STORAGE_CREDENTIALS`, `STRIPE_SECRET_KEY` and `PAYOUT_WEBHOOK_SECRET`.
+- `.env.example` now documents the unconfigured provider variable names. No provider integration code was activated because credentials are not available.
 
 ## Demo-mode versus live-Supabase status
 
