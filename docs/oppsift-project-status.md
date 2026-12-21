@@ -12,6 +12,8 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
 - Protected main branch: `main` (HEAD `cc5e8ef`, unchanged)
 - Working feature branch: `feature/oppsift-persistent-backend`
 - Sprint starting commit on this branch: `e4c495f` (prior HEAD `450d22b` preserved as ancestor)
+- Code commit for this sprint: `ad6035e` (pushed to remote feature branch; remote main unchanged at `cc5e8ef`)
+- GitHub Actions Playwright run for `ad6035e`: run `50741787931`, conclusion `success` (https://github.com/brianhaustin-hub-droid/GetOppSift/actions/runs/50741787931)
 
 ## Existing Supabase project
 
@@ -37,6 +39,7 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
   - Fails when tests fail.
   - Uploads the HTML report, JSON results, screenshots and traces.
   - Writes per-project and total passed/failed/skipped counts to the job summary via `scripts/playwright-summary.mjs`.
+  - Verified in GitHub Actions run `50741787931` on `ad6035e`: all steps succeeded (`Install Playwright Chromium with OS dependencies`, `Run Playwright demo-mode tests (desktop + mobile)`, `Summarize Playwright results`, `Upload Playwright HTML report`, `Upload Playwright test results`); artifacts were uploaded. The GitHub-hosted CI run executes the same 280-test desktop + mobile suite that passed locally (278 passed, 2 skipped, 0 failed).
 
 ### Transactional audit reliability
 

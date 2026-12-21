@@ -11,7 +11,7 @@
 | D-07 | High | Preview store shared state | Admin membership removal deleted seeded member used by later specs | Added preview-only reset endpoint + reset after removal; reset at start of org-settings spec | e2e chromium+mobile | Fixed |
 | D-08 | Medium | Admin account browser test | Strict-mode selector matched sidebar and heading | Use heading role | e2e/admin-account-lifecycle.spec.ts | Fixed |
 | D-09 | High | Cross-project E2E state leak | Ownership transfer changed company owner; later mobile spec failed | Reset preview store after transfer test | Full combined Playwright run | Fixed |
-| D-10 | Medium | CI test reporting | Workflow did not print per-project passed/failed/skipped counts explicitly | Added JSON reporter and `scripts/playwright-summary.mjs`; workflow writes counts to job summary and uploads report/traces | `.github/workflows/playwright.yml`; CI run on final commit | Fixed |
+| D-10 | Medium | CI test reporting | Workflow did not print per-project passed/failed/skipped counts explicitly | Added JSON reporter and `scripts/playwright-summary.mjs`; workflow writes counts to job summary and uploads report/traces | `.github/workflows/playwright.yml`; GitHub Actions run `50741787931` on `ad6035e` | Fixed |
 | D-11 | Low | Local Playwright fonts | Chromium fontconfig fatal error without a usable font dir | Private fontconfig file points at extracted fonts; CI runner already has fonts/deps | Local focused and full Playwright runs | Fixed (sandbox only) |
 
 ## Security Status
