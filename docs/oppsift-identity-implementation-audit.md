@@ -73,3 +73,13 @@ Admin:
 - Encrypted evidence upload disabled until `IDENTITY_EVIDENCE_ENCRYPTION_KEY` configured.
 - 24-hour cleanup scheduler not yet verified as running.
 - No Playwright coverage added for new identity screens.
+## Phase 2 Update (2026-12-21)
+
+- Admin navigation includes Identity Verification.
+- Deletion uses pending receipt, storage-first/database-second deletion, clears extracted and corrected fields and derived signals, and records completed/failed status.
+- Expired evidence cleanup deletes storage objects first and removes only successful database records; failed records remain retryable.
+- Private `identity-evidence` bucket created and encrypted evidence upload verified end to end.
+- Supabase Edge Function `identity-cleanup` deployed and active pg_cron job scheduled at 03:00 UTC.
+- Live Supabase Playwright coverage added and passing: 14 desktop/mobile tests covering case creation, extracted submission, admin decision, deletion, isolation, company access, and manual review.
+- Health endpoint reports `identityEvidenceConfigured`.
+- OCR, biometric, NFC, issuer signature and barcode verification remain intentionally unimplemented.
