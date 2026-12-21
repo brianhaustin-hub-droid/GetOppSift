@@ -19,6 +19,16 @@ const publishedOpportunitiesCatalog: Opportunity[] = [];
 async function startServer() {
   const { app, apiErrorHandler } = createOppSiftBaseApp(publishedOpportunitiesCatalog);
 
+  // API error handler and API 404 must run before any SPA fallback so unknown
+  // /api/* requests never receive index.html.
+  app.use('/api', apiErrorHandler);
+  app.use('/api', (_req, res) => {
+    res.status(404).json({
+      ok: false,
+      error: { code: 'not_found', message: 'API route not found.' },
+    });
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -28,7 +38,11 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { index: false }));
+    // Missing built assets must return 404, not the SPA HTML.
+    app.get('/assets/*', (_req, res) => {
+      res.status(404).type('text/plain').send('Asset not found.');
+    });
     app.get('*', (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
@@ -38,8 +52,6 @@ async function startServer() {
       }
     });
   }
-
-  app.use('/api', apiErrorHandler);
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(
