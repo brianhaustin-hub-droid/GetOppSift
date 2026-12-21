@@ -34,7 +34,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
 
   app.use(requestContextMiddleware);
   app.use(corsPolicyMiddleware);
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   app.use('/api/v1', createApiV1Router(sharedCatalog));
 

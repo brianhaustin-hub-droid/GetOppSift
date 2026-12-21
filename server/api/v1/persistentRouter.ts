@@ -24,7 +24,7 @@ import { buildCompanyContributorProfile } from '../../services/companyTalentServ
 import { sendEmail } from '../../services/email';
 import { companyInvitationEmail, teamInvitationEmail } from '../../services/email/templates';
 import { isEmailConfigured } from '../../config/email';
-import { isStorageConfigured, uploadFile, listFilesForDataset, getFileRecord, createSignedDownloadUrl, deleteFile, STORAGE_BUCKETS } from '../../services/storage';
+import { isStorageConfigured, uploadFile, listFilesForDataset, listFilesForTask, listFilesForSubmission, listPortfolioFiles, getFileRecord, createSignedDownloadUrl, deleteFile, replaceFile, STORAGE_BUCKETS } from '../../services/storage';
 import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
 import {
   acceptTask,
@@ -1314,7 +1314,6 @@ export function createPersistentSupabaseRouter() {
 
   router.get(
     '/files/:fileId/download',
-    requireAuth,
     async (req: AuthenticatedRequest, res) => {
       try {
         const file = await getFileRecord(req.params.fileId);
@@ -1322,14 +1321,19 @@ export function createPersistentSupabaseRouter() {
           res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'File not found.' } });
           return;
         }
-        // Authorization: owner or org member.
-        let allowed = file.ownerUid === req.auth!.uid;
-        if (!allowed && file.organizationId) {
-          // check org membership by querying file_records? Use admin org bundle check via repository.
-          allowed = req.auth!.organizationId === file.organizationId;
+        const auth = req.auth;
+        const isPublicPortfolio = file.isPortfolio && file.visibility === 'public';
+        let allowed = false;
+        if (isPublicPortfolio) {
+          allowed = true;
+        } else if (auth) {
+          allowed = file.ownerUid === auth.uid;
+          if (!allowed && file.organizationId) {
+            allowed = auth.organizationId === file.organizationId;
+          }
         }
         if (!allowed) {
-          res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'You are not authorized to download this file.' } });
+          res.status(auth ? 403 : 401).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'You are not authorized to download this file.' } });
           return;
         }
         const url = await createSignedDownloadUrl(file, 300);
@@ -1357,6 +1361,219 @@ export function createPersistentSupabaseRouter() {
         }
         await deleteFile(req.params.fileId, req.auth!.uid, req.auth!.organizationId || null);
         res.json({ ok: true, requestId: req.requestId });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Contributor task deliverable files (Supabase Storage)
+  // -------------------------------------------------------------------------
+
+  router.post(
+    '/contributor/tasks/:taskId/files',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        // verify assignment ownership
+        const admin = (await import('../../repositories/supabasePlatformRepository')).adminClient();
+        const { data: assignment } = await admin.from('task_assignments').select('task_id, contributor_id, tasks(project_id, company_projects(organization_id))').eq('task_id', req.params.taskId).eq('contributor_id', req.auth!.uid).maybeSingle();
+        if (!assignment) {
+          res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'Task is not assigned to this contributor.' } });
+          return;
+        }
+        const task = (assignment as any).tasks;
+        const project = Array.isArray(task?.company_projects) ? task.company_projects[0] : task?.company_projects;
+        const orgId = project?.organization_id || null;
+        const body = req.body as Record<string, unknown>;
+        const filename = typeof body?.filename === 'string' ? body.filename : '';
+        const contentType = typeof body?.contentType === 'string' ? body.contentType : '';
+        const dataBase64 = typeof body?.dataBase64 === 'string' ? body.dataBase64 : '';
+        if (!dataBase64) {
+          res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'File data is required.' } });
+          return;
+        }
+        const file = await uploadFile({
+          bucket: STORAGE_BUCKETS.deliverables,
+          filename,
+          contentType,
+          dataBase64,
+          ownerUid: req.auth!.uid,
+          organizationId: orgId,
+          projectId: task?.project_id || null,
+          taskId: req.params.taskId,
+        });
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'contributor_task_file_uploaded',
+          targetType: 'task_file',
+          targetId: file.id,
+          summary: `Uploaded file "${file.originalFilename}" for task ${req.params.taskId}`,
+          requestId: req.requestId,
+        });
+        res.status(201).json({ ok: true, requestId: req.requestId, file });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/contributor/tasks/:taskId/files',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const files = await listFilesForTask(req.params.taskId, req.auth!.uid);
+        res.json({ ok: true, requestId: req.requestId, files, storage: { configured: isStorageConfigured() } });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  // Company access to a task's submitted deliverable files
+  router.get(
+    '/companies/projects/:projectId/tasks/:taskId/files',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        // verify project belongs to org
+        const project = await getProjectById(req.params.projectId);
+        if (!project || project.organizationId !== req.auth!.organizationId) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Project not found in your organization.' } });
+          return;
+        }
+        const admin = (await import('../../repositories/supabasePlatformRepository')).adminClient();
+        const { data: taskRow } = await admin.from('tasks').select('id, project_id').eq('id', req.params.taskId).maybeSingle();
+        if (!taskRow || taskRow.project_id !== req.params.projectId) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Task not found in this project.' } });
+          return;
+        }
+        const files = await listFilesForTask(req.params.taskId);
+        // filter to files whose org matches
+        const filtered = files.filter((f) => !f.organizationId || f.organizationId === req.auth!.organizationId);
+        res.json({ ok: true, requestId: req.requestId, files: filtered, storage: { configured: isStorageConfigured() } });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Contributor portfolio files (Supabase Storage)
+  // -------------------------------------------------------------------------
+
+  router.post(
+    '/contributor/portfolio/files',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const body = req.body as Record<string, unknown>;
+        const filename = typeof body?.filename === 'string' ? body.filename : '';
+        const contentType = typeof body?.contentType === 'string' ? body.contentType : '';
+        const dataBase64 = typeof body?.dataBase64 === 'string' ? body.dataBase64 : '';
+        const visibility = body?.visibility === 'public' ? 'public' : 'private';
+        if (!dataBase64) {
+          res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'File data is required.' } });
+          return;
+        }
+        const file = await uploadFile({
+          bucket: STORAGE_BUCKETS.portfolio,
+          filename,
+          contentType,
+          dataBase64,
+          ownerUid: req.auth!.uid,
+          isPortfolio: true,
+          visibility,
+        });
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'contributor_portfolio_file_uploaded',
+          targetType: 'portfolio_file',
+          targetId: file.id,
+          summary: `Uploaded portfolio file "${file.originalFilename}" (${visibility})`,
+          requestId: req.requestId,
+        });
+        res.status(201).json({ ok: true, requestId: req.requestId, file });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/contributor/portfolio/files',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const files = await listPortfolioFiles(req.auth!.uid);
+        res.json({ ok: true, requestId: req.requestId, files, storage: { configured: isStorageConfigured() } });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.patch(
+    '/contributor/portfolio/files/:fileId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const file = await getFileRecord(req.params.fileId);
+        if (!file || file.ownerUid !== req.auth!.uid || !file.isPortfolio) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'File not found.' } });
+          return;
+        }
+        const body = req.body as Record<string, unknown>;
+        const visibility = body?.visibility === 'public' || body?.visibility === 'private' ? body.visibility : null;
+        if (visibility) {
+          const admin = (await import('../../repositories/supabasePlatformRepository')).adminClient();
+          await admin.from('file_records').update({ visibility, updated_at: new Date().toISOString() }).eq('id', file.id);
+        }
+        const updated = await getFileRecord(file.id);
+        res.json({ ok: true, requestId: req.requestId, file: updated });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.delete(
+    '/contributor/portfolio/files/:fileId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const file = await getFileRecord(req.params.fileId);
+        if (!file || file.ownerUid !== req.auth!.uid || !file.isPortfolio) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'File not found.' } });
+          return;
+        }
+        await deleteFile(req.params.fileId, req.auth!.uid, null);
+        res.json({ ok: true, requestId: req.requestId });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  // Public download for explicitly public portfolio files
+  router.get(
+    '/portfolio/files/:fileId/public-download',
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const file = await getFileRecord(req.params.fileId);
+        if (!file || !file.isPortfolio || file.visibility !== 'public') {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'File not found.' } });
+          return;
+        }
+        const url = await createSignedDownloadUrl(file, 300);
+        res.json({ ok: true, requestId: req.requestId, url, expiresIn: 300, file });
       } catch (error) {
         sendError(req, res, error);
       }

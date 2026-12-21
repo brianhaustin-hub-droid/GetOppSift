@@ -172,8 +172,12 @@ OppSift existing functionality now has trustworthy execution evidence in preview
 - Metadata table: `public.file_records` (object path, bucket, original filename, content type, size, owner, organization, project, dataset, task, submission, version, timestamps).
 - RLS: `file_records` scoped to owner/org membership; `storage.objects` SELECT allowed only when a matching `file_records` row grants access; direct INSERT/UPDATE/DELETE on `storage.objects` denied for authenticated users (server/service-role only).
 - Server service: `server/services/storage.ts` (validation, upload, signed download URLs with 5-minute expiry, delete, list).
-- API endpoints: `GET/POST /api/v1/companies/datasets/:datasetId/files`, `GET /api/v1/files/:fileId/download`, `DELETE /api/v1/files/:fileId`.
+- API endpoints: `GET/POST /api/v1/companies/datasets/:datasetId/files`, `GET/POST /api/v1/contributor/tasks/:taskId/files`, `GET /api/v1/companies/projects/:projectId/tasks/:taskId/files`, `GET/POST/PATCH/DELETE /api/v1/contributor/portfolio/files`, `GET /api/v1/files/:fileId/download`, `DELETE /api/v1/files/:fileId`.
+- Task deliverable uploads are linked to the submission version on submit (historical attachments preserved; re-submission creates new records).
+- Portfolio files carry a per-file `visibility` (`private`/`public`); public files are downloadable without authentication, private files require authorization.
+- File replacement helper preserves historical records (`replaced_by`). Deletion is blocked for files referenced by a submission.
+- Express JSON body limit raised to 15 MB to support the 10 MB file cap.
 - Company dataset detail page now shows a Dataset Files panel with upload, list, download and delete.
 - Health endpoint reports `storageConfigured`.
-- Live verification: real upload/download/delete against Supabase Storage succeeded (signed URL returned HTTP 200 with file content).
+- Live verification: real upload/download/delete against Supabase Storage succeeded for company datasets, task deliverables and portfolio files (desktop + mobile Playwright projects, synthetic accounts only). Cross-organization access rejected; unsupported MIME and oversized files rejected.
 - Limitations: no resumable/multipart uploads (base64 JSON, 10 MB cap); no malware scanning service configured; storage available in persistent mode only (preview mode reports unavailable).

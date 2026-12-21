@@ -392,6 +392,104 @@ test.describe('Live Supabase browser journeys (opt-in)', () => {
     expect(JSON.stringify(tasks.json)).toContain(state.taskId!);
   });
 
+  test('storage: contributor uploads task deliverable; company accesses; portfolio visibility (live API)', async () => {
+    const contributorToken = await signInToken(EMAILS.contributor);
+    const smallB64 = Buffer.from('synthetic task deliverable content ' + RUN_ID).toString('base64');
+    const upload = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}/files`, {
+      method: 'POST',
+      body: { filename: `deliverable-${RUN_ID}.txt`, contentType: 'text/plain', dataBase64: smallB64 },
+    });
+    expect(upload.status, JSON.stringify(upload.json)).toBe(201);
+    const fileId = upload.json.file.id;
+
+    const listContrib = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}/files`);
+    expect(listContrib.status).toBe(200);
+    expect(JSON.stringify(listContrib.json)).toContain(fileId);
+
+    // unsupported type rejection
+    const badType = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}/files`, {
+      method: 'POST',
+      body: { filename: 'bad.exe', contentType: 'application/x-msdownload', dataBase64: smallB64 },
+    });
+    expect(badType.status).toBe(400);
+
+    // oversized rejection
+    const bigB64 = Buffer.alloc(11 * 1024 * 1024).toString('base64');
+    const tooBig = await api(contributorToken, `/api/v1/contributor/tasks/${state.taskId}/files`, { method: 'POST', body: { filename: 'big.txt', contentType: 'text/plain', dataBase64: bigB64 } });
+    expect(tooBig.status).toBe(400);
+
+    // company access
+    const companyToken = await signInToken(EMAILS.company);
+    const companyList = await api(companyToken, `/api/v1/companies/projects/${state.projectId}/tasks/${state.taskId}/files`);
+    expect(companyList.status).toBe(200);
+    expect(JSON.stringify(companyList.json)).toContain(fileId);
+    const dl = await api(companyToken, `/api/v1/files/${fileId}/download`);
+    expect(dl.status).toBe(200);
+    expect(dl.json.url).toBeTruthy();
+
+    // cross-org company rejection
+    const secondToken = await signInToken(state.secondCompanyEmail!);
+    const crossList = await api(secondToken, `/api/v1/companies/projects/${state.projectId}/tasks/${state.taskId}/files`);
+    expect([403, 404]).toContain(crossList.status);
+    const crossDl = await api(secondToken, `/api/v1/files/${fileId}/download`);
+    expect([403, 404]).toContain(crossDl.status);
+
+    // portfolio files
+    const pubB64 = Buffer.from('public portfolio sample ' + RUN_ID).toString('base64');
+    const privB64 = Buffer.from('private portfolio sample ' + RUN_ID).toString('base64');
+    const pubUpload = await api(contributorToken, '/api/v1/contributor/portfolio/files', {
+      method: 'POST',
+      body: { filename: `pub-${RUN_ID}.txt`, contentType: 'text/plain', dataBase64: pubB64, visibility: 'public' },
+    });
+    expect(pubUpload.status, JSON.stringify(pubUpload.json)).toBe(201);
+    const pubId = pubUpload.json.file.id;
+    const privUpload = await api(contributorToken, '/api/v1/contributor/portfolio/files', {
+      method: 'POST',
+      body: { filename: `priv-${RUN_ID}.txt`, contentType: 'text/plain', dataBase64: privB64, visibility: 'private' },
+    });
+    expect(privUpload.status, JSON.stringify(privUpload.json)).toBe(201);
+    const privId = privUpload.json.file.id;
+
+    const portList = await api(contributorToken, '/api/v1/contributor/portfolio/files');
+    expect(portList.status).toBe(200);
+    expect(JSON.stringify(portList.json)).toContain(pubId);
+    expect(JSON.stringify(portList.json)).toContain(privId);
+
+    // visibility update
+    const visUpdate = await api(contributorToken, `/api/v1/contributor/portfolio/files/${privId}`, {
+      method: 'PATCH',
+      body: { visibility: 'public' },
+    });
+    expect(visUpdate.status).toBe(200);
+    expect(visUpdate.json.file.visibility).toBe('public');
+
+    // public file is downloadable by an authenticated company user
+    const compPubDl = await api(companyToken, `/api/v1/files/${pubId}/download`);
+    expect(compPubDl.status).toBe(200);
+    expect(compPubDl.json.url).toBeTruthy();
+
+    // private (non-public) file download rejected for company
+    await api(contributorToken, `/api/v1/contributor/portfolio/files/${privId}`, { method: 'PATCH', body: { visibility: 'private' } });
+    const compPrivDl2 = await api(companyToken, `/api/v1/files/${privId}/download`);
+    expect([403, 404]).toContain(compPrivDl2.status);
+
+    // authenticated download of own private file works
+    const privDl = await api(contributorToken, `/api/v1/files/${privId}/download`);
+    expect(privDl.status).toBe(200);
+
+    // company cannot download private portfolio file
+    const compPrivDl = await api(companyToken, `/api/v1/files/${privId}/download`);
+    expect([403, 404]).toContain(compPrivDl.status);
+
+    // removal
+    const del = await api(contributorToken, `/api/v1/contributor/portfolio/files/${privId}`, { method: 'DELETE' });
+    expect(del.status).toBe(200);
+    // pub remains
+    const portList2 = await api(contributorToken, '/api/v1/contributor/portfolio/files');
+    expect(JSON.stringify(portList2.json)).toContain(pubId);
+    expect(JSON.stringify(portList2.json)).not.toContain(privId);
+  });
+
   test('cross-organization isolation: company cannot access another org project or task (live API)', async () => {
     const token = await signInToken(EMAILS.company);
     const ownProjects = await api(token, '/api/v1/companies/projects');

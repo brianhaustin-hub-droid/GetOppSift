@@ -70,3 +70,4 @@ Verified through the Supabase Management API `database/query` endpoint for proje
 - No schema drift requiring correction was found; no historical migration was edited.
 
 - `202612210015_storage_metadata_and_rls.sql` — file_records metadata table, RLS for storage.objects, private buckets metadata.
+- `202612210016_file_records_visibility.sql` — adds `visibility` column to `file_records` for portfolio file access control.

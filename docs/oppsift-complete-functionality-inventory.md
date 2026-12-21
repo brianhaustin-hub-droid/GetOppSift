@@ -70,7 +70,7 @@ Verified against existing Supabase staging project `yelrofltqtqopilosxqt` with s
 - Supabase-backed: accounts, orgs, memberships, projects, tasks, assignments, submissions, reviews, assessment attempts/results, invitations, datasets, notifications, preferences, support, billing, audit events, status history.
 - Demo-only (in-memory preview): all of the above in preview mode.
 - Browser-only: none intended; some UI state may be local.
-- Blocked: external providers requiring credentials (identity verification, payments/payouts, Google OAuth, file storage). Resend email is implemented in code but live delivery pending domain verification and API key. Live Supabase API journey suites and the opt-in live browser suite have passed with synthetic staging identities.
+- Blocked: external providers requiring credentials (identity verification, payments/payouts, Google OAuth). Resend email is implemented in code but live delivery pending domain verification and API key. Supabase Storage is live-tested for company datasets, task deliverables and portfolio files. Live Supabase API journey suites and the opt-in live browser suite have passed with synthetic staging identities.
 
 ## Known Defects
 

@@ -1489,6 +1489,13 @@ export async function saveTaskSubmission(
   const { data, error: se } = await submissionQuery.select('*').single<Row>();
   if (se) throw se;
   if (submit) {
+    // Link any uploaded deliverable files for this task to the submission version.
+    await admin
+      .from('file_records')
+      .update({ submission_id: data.id, updated_at: now })
+      .eq('task_id', taskId)
+      .eq('owner_uid', uid)
+      .is('submission_id', null);
     await admin
       .from('task_assignments')
       .update({ status: 'awaiting_review' })
