@@ -209,3 +209,10 @@ OppSift existing functionality now has trustworthy execution evidence in preview
 - Encryption remains disabled in the current environment because `IDENTITY_EVIDENCE_ENCRYPTION_KEY` is not configured; the `identity-evidence` bucket is not created.
 - The 24-hour scheduler is not activated; cleanup endpoint is verified and deployable, but no scheduled run has succeeded.
 - Biometric, OCR, NFC, issuer signature and barcode verification remain unimplemented and are not claimed complete.
+
+## Identity Verification Scheduler (2026-12-21)
+- Deployed Supabase Edge Function `identity-cleanup` to existing project `yelrofltqtqopilosxqt`.
+- Function validates a stored cleanup secret, deletes expired evidence objects, then deletes only successfully removed database records.
+- Scheduled active pg_cron job `identity-cleanup-daily` at 03:00 UTC.
+- Manual invocation verified: expired evidence object and database record were both removed.
+- Raw evidence storage remains disabled until `IDENTITY_EVIDENCE_ENCRYPTION_KEY` and the `identity-evidence` bucket are configured.

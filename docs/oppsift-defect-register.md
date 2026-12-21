@@ -52,3 +52,8 @@
 - Open: encryption key not configured, so raw evidence upload cannot be activated.
 - Open: 24-hour scheduler not activated or verified.
 - Open: OCR, biometric, NFC, issuer signature and barcode verification remain unimplemented by design.
+
+## Identity Verification Scheduler (2026-12-21)
+- Resolved: 24-hour cleanup scheduler was not activated; active pg_cron job now invokes deployed Edge Function.
+- Verified: manual Edge Function invocation removed expired evidence storage and database records.
+- Open: raw encrypted evidence upload remains inactive until encryption key and private bucket are configured.
