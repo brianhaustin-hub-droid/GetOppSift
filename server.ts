@@ -41,11 +41,21 @@ async function startServer() {
 
   app.use('/api', apiErrorHandler);
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(
       `OppSift server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'non-production'})`,
     );
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}; shutting down gracefully.`);
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
