@@ -5,6 +5,7 @@ export const STORAGE_BUCKETS = {
   datasets: 'company-datasets',
   deliverables: 'task-deliverables',
   portfolio: 'contributor-portfolio',
+  identityEvidence: 'identity-evidence',
 } as const;
 
 export type StorageBucket = (typeof STORAGE_BUCKETS)[keyof typeof STORAGE_BUCKETS];

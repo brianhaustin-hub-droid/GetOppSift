@@ -21,6 +21,16 @@ import {
   qaReviewDecisionSchema,
 } from '../../validators/schemas';
 import { buildCompanyContributorProfile } from '../../services/companyTalentService';
+import {
+  createCase,
+  getCase,
+  submitExtracted,
+  recordStructuralValidation,
+  requestDeletion,
+  listCasesForReview,
+  decideCase,
+  encryptionAvailable,
+} from '../../services/identityVerificationService';
 import { sendEmail } from '../../services/email';
 import { companyInvitationEmail, teamInvitationEmail } from '../../services/email/templates';
 import { isEmailConfigured } from '../../config/email';
@@ -2328,6 +2338,113 @@ export function createPersistentSupabaseRouter() {
         requestId: req.requestId,
       });
       res.json({ ok: true, requestId: req.requestId, settings });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Global Identity Verification (Phase 3)
+  // -------------------------------------------------------------------------
+
+  router.get('/contributor/verification/identity/case', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, case: await getCase(req.auth!.uid), encryptionAvailable: encryptionAvailable() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/verification/identity/case', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    const countryCode = typeof body?.countryCode === 'string' ? body.countryCode.trim().toUpperCase() : '';
+    const documentType = typeof body?.documentType === 'string' ? body.documentType.trim() : '';
+    if (!countryCode || !documentType) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'countryCode and documentType are required.' } });
+      return;
+    }
+    try {
+      const accountType = req.auth!.role === 'company' ? 'company' : 'contributor';
+      const c = await createCase(req.auth!.uid, accountType, countryCode, documentType);
+      res.status(201).json({ ok: true, requestId: req.requestId, case: c });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/verification/identity/case/:caseId/extracted', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    const extracted = (body?.extracted && typeof body.extracted === 'object') ? body.extracted as Record<string, unknown> : {};
+    const corrected = (body?.corrected && typeof body.corrected === 'object') ? body.corrected as Record<string, unknown> : {};
+    const mrzValid = typeof body?.mrzValid === 'boolean' ? body.mrzValid : undefined;
+    const nameConsistent = typeof body?.nameConsistent === 'boolean' ? body.nameConsistent : undefined;
+    const imageQualitySufficient = typeof body?.imageQualitySufficient === 'boolean' ? body.imageQualitySufficient : undefined;
+    try {
+      const c = await submitExtracted(req.params.caseId, req.auth!.uid, extracted, corrected, mrzValid, nameConsistent, imageQualitySufficient);
+      res.json({ ok: true, requestId: req.requestId, case: c });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/verification/identity/case/:caseId/structural', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    const mrzValid = Boolean(body?.mrzValid);
+    try {
+      const c = await recordStructuralValidation(req.params.caseId, req.auth!.uid, mrzValid);
+      res.json({ ok: true, requestId: req.requestId, case: c });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/verification/identity/delete', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const result = await requestDeletion(req.auth!.uid);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'identity_data_deleted',
+        targetType: 'identity_verification',
+        targetId: req.auth!.uid,
+        summary: `Deleted identity data; receipt ${result.receiptReference}`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, ...result });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/identity/cases', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, cases: await listCasesForReview() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/identity/cases/:caseId/decision', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    const decision = String(body?.decision || '');
+    if (!['approve', 'reject', 'request_info', 'escalate'].includes(decision)) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'Invalid decision.' } });
+      return;
+    }
+    try {
+      await decideCase(req.params.caseId, req.auth!.uid, decision as 'approve' | 'reject' | 'request_info' | 'escalate', typeof body?.reasonCode === 'string' ? body.reasonCode : undefined, typeof body?.notes === 'string' ? body.notes : undefined);
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'identity_review_decision',
+        targetType: 'identity_verification_case',
+        targetId: req.params.caseId,
+        summary: `Identity case ${req.params.caseId} decided ${decision}`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId });
     } catch (error) {
       sendError(req, res, error);
     }

@@ -181,3 +181,14 @@ OppSift existing functionality now has trustworthy execution evidence in preview
 - Health endpoint reports `storageConfigured`.
 - Live verification: real upload/download/delete against Supabase Storage succeeded for company datasets, task deliverables and portfolio files (desktop + mobile Playwright projects, synthetic accounts only). Cross-organization access rejected; unsupported MIME and oversized files rejected.
 - Limitations: no resumable/multipart uploads (base64 JSON, 10 MB cap); no malware scanning service configured; storage available in persistent mode only (preview mode reports unavailable).
+
+## Global Identity Verification (Phase 3, 2026-12-21)
+
+- Migration `202612210017_identity_verification.sql` applied to existing project `yelrofltqtqopilosxqt`.
+- Tables: identity_verification_cases, identity_verification_signals, identity_evidence_records, identity_reviewer_decisions, identity_deletion_receipts (RLS; service-role writes).
+- Engine modules under `server/services/identity/`: countries, mrz, nameNormalization, dateValidation, riskEngine, encryption, duplicateDetection, deletion.
+- Service `server/services/identityVerificationService.ts` and routes `/api/v1/contributor/verification/identity/*`, `/api/v1/admin/identity/*`.
+- Frontend VerificationPages updated with privacy controls and "DELETE MY ID DATA NOW".
+- Encryption disabled unless `IDENTITY_EVIDENCE_ENCRYPTION_KEY` set; raw evidence storage not enabled.
+- Biometric production activation disabled pending DPIA/legal review.
+- Tests: 87 unit tests pass; MRZ, name, risk, encryption covered.

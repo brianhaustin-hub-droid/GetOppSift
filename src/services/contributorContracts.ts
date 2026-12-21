@@ -53,6 +53,7 @@ export interface ContributorProfileService {
 export interface VerificationService {
   getIdentityVerification(): Promise<ServiceResult<ContributorVerification>>;
   initiateIdentitySession(countryCode: string, docType: 'passport' | 'national_id' | 'drivers_license'): Promise<ServiceResult<ContributorVerification>>;
+  deleteIdentityData(): Promise<ServiceResult<{ receiptReference: string; categories: string[] }>>;
   getLinkedInVerification(): Promise<ServiceResult<LinkedInVerification>>;
   submitLinkedInVerification(payload: {
     profileUrl: string;

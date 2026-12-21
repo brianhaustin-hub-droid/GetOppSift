@@ -71,3 +71,8 @@ Verified through the Supabase Management API `database/query` endpoint for proje
 
 - `202612210015_storage_metadata_and_rls.sql` — file_records metadata table, RLS for storage.objects, private buckets metadata.
 - `202612210016_file_records_visibility.sql` — adds `visibility` column to `file_records` for portfolio file access control.
+
+## 202612210017_identity_verification.sql
+- Identity verification case/signal/evidence/reviewer/deletion tables.
+- RLS: owner/admin read; writes service-role only.
+- identity-evidence bucket not created (manual, after encryption key configured).

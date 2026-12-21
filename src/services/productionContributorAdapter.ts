@@ -123,6 +123,14 @@ export function createProductionBoundaryAdapter(
           ? ok(res.data.verification as never)
           : fail(res.error?.message || 'Unable to start verification.');
       },
+      deleteIdentityData: async () => {
+        const res = await api<{ receiptReference: string; categories: string[] }>(
+          token,
+          '/api/v1/contributor/verification/identity/delete',
+          { method: 'POST', body: {} },
+        );
+        return res.ok && res.data ? ok(res.data) : fail(res.error?.message || 'Unable to delete identity data.');
+      },
       getLinkedInVerification: async () => {
         const res = await api<{ verification: Parameters<typeof ok>[0] }>(
           token,

@@ -75,3 +75,15 @@ Verified against existing Supabase staging project `yelrofltqtqopilosxqt` with s
 ## Known Defects
 
 See `docs/oppsift-defect-register.md`. Open high-severity defects: none known in the tested paths. External provider integration remains blocked.
+
+## Global Identity Verification (Phase 3)
+- Country/document registry with support levels 0-5.
+- ICAO MRZ parsing and check-digit validation (TD1/TD2/TD3/MRV-A/MRV-B).
+- Name normalization and tolerant comparison.
+- Date validation and cross-field consistency.
+- Deterministic explainable risk engine.
+- AES-256-GCM encryption (disabled without key).
+- Keyed HMAC duplicate-identity detection (no raw numbers).
+- Deletion receipts and immediate deletion.
+- Admin review queue and decision endpoints.
+- Privacy controls UI and delete action.

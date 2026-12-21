@@ -105,6 +105,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
         }),
       initiateIdentitySession: async () =>
         unconfigured('Identity verification sessions are not yet enabled for this workspace.'),
+      deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
       getLinkedInVerification: async () =>
         ok({
           uid,
@@ -707,6 +708,7 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
         };
         return ok({ ...identityVerification });
       },
+      deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
       getLinkedInVerification: async () => ok({ ...linkedInVerification }),
       submitLinkedInVerification: async (payload) => {
         linkedInVerification = {

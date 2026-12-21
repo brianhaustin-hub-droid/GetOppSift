@@ -31,3 +31,10 @@
 - Client roles cannot execute `audited_mutation` or `search_audit_logs`, and cannot insert audit logs.
 - Audit metadata is sanitized before reaching clients.
 - Last-owner protection and separation of duties enforced for governance endpoints.
+
+## Identity Verification (Phase 3) — known limitations
+- OCR engine (Tesseract/PaddleOCR) not yet integrated; manual extraction input only.
+- Issuer signature, NFC, barcode signature verification not implemented.
+- Advanced image tampering detection not implemented.
+- Biometric production activation disabled pending DPIA/legal review.
+- identity-evidence bucket not created until encryption key configured.

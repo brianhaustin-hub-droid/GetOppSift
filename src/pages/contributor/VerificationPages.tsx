@@ -206,6 +206,8 @@ export function IdentityVerificationPage() {
   const [docType, setDocType] = useState<'passport' | 'national_id' | 'drivers_license'>('passport');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteReceipt, setDeleteReceipt] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -249,6 +251,19 @@ export function IdentityVerificationPage() {
     }
   }
 
+  async function handleDelete() {
+    setDeleting(true);
+    setError(null);
+    const res = await adapter.verification.deleteIdentityData();
+    setDeleting(false);
+    if (!res.ok) {
+      setError(res.error?.message || 'Unable to delete identity data.');
+      return;
+    }
+    setDeleteReceipt(res.data?.receiptReference || 'deleted');
+    setNotice('Identity data deleted. Minimal verification status may remain.');
+  }
+
   return (
     <ContributorShell
       title="Identity Verification"
@@ -266,7 +281,7 @@ export function IdentityVerificationPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-xl font-bold text-[#192448]">
-                  Provider-Hosted Identity Verification
+                  OppSift Global Identity Verification
                 </h2>
                 <p className="text-sm text-[#737B91] mt-1">
                   Verification partner: {record?.providerName || 'Authorized partner session'}
@@ -367,6 +382,23 @@ export function IdentityVerificationPage() {
               </Link>
             </div>
           </form>
+
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-[#192448]">
+              Privacy Controls
+            </h3>
+            <p className="text-xs text-[#737B91] leading-relaxed">
+              Identity evidence is temporary and encrypted where configured. You can delete your identity data now. Minimal verification status and audit records may remain where lawful.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="secondary" disabled={deleting} onClick={handleDelete}>
+                {deleting ? 'Deleting...' : 'DELETE MY ID DATA NOW'}
+              </Button>
+              {deleteReceipt && (
+                <span className="text-xs text-[#4C5570]">Receipt: {deleteReceipt}</span>
+              )}
+            </div>
+          </section>
 
           <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
             <h3 className="font-display text-lg font-bold text-[#192448]">
