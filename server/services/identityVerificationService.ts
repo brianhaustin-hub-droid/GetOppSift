@@ -2,7 +2,7 @@ import { getSupabaseAdminClient } from '../config/supabase';
 import { assessRisk } from './identity/riskEngine';
 import { createDeletionReceipt, DELETABLE_CATEGORIES } from './identity/deletion';
 import { isEncryptionAvailable } from './identity/encryption';
-import { getProfilesForCountry, supportLevelFor } from './identity/countries';
+import { getProfilesForCountry, supportLevelFor, COUNTRIES, DOCUMENT_PROFILES, SUPPORT_LEVEL_LABEL } from './identity/countries';
 
 function admin() {
   const c = getSupabaseAdminClient();
@@ -205,4 +205,46 @@ export async function decideCase(caseId: string, reviewerId: string, decision: '
 
 export function encryptionAvailable(): boolean {
   return isEncryptionAvailable();
+}
+
+export function getCountryRegistry() {
+  return { countries: COUNTRIES, profiles: DOCUMENT_PROFILES, supportLevels: SUPPORT_LEVEL_LABEL };
+}
+
+export async function getCaseById(caseId: string): Promise<IdentityCase | null> {
+  const c = admin();
+  const { data, error } = await c.from('identity_verification_cases').select('*').eq('id', caseId).maybeSingle();
+  if (error) throw Object.assign(new Error(error.message), { status: 500, code: 'case_get_failed' });
+  return data ? mapCase(data) : null;
+}
+
+export async function getSignalsForCase(caseId: string): Promise<any[]> {
+  const c = admin();
+  const { data, error } = await c.from('identity_verification_signals').select('*').eq('case_id', caseId).order('created_at', { ascending: true });
+  if (error) throw Object.assign(new Error(error.message), { status: 500, code: 'signals_get_failed' });
+  return data || [];
+}
+
+export async function cleanupExpiredEvidence(): Promise<{ deletedRecords: number; deletedObjects: number }> {
+  const c = admin();
+  const now = new Date().toISOString();
+  const { data: ev } = await c.from('identity_evidence_records').select('*').lt('expires_at', now);
+  let deletedObjects = 0;
+  for (const e of ev || []) {
+    try {
+      await c.storage.from(String(e.bucket)).remove([String(e.object_path)]);
+      deletedObjects += 1;
+    } catch { /* continue */ }
+  }
+  const { data: deleted } = await c.from('identity_evidence_records').delete().lt('expires_at', now).select('id');
+  return { deletedRecords: (deleted || []).length, deletedObjects };
+}
+
+export async function listDeletionReceipts(userId?: string): Promise<any[]> {
+  const c = admin();
+  let q = c.from('identity_deletion_receipts').select('*').order('requested_at', { ascending: false });
+  if (userId) q = q.eq('user_id', userId);
+  const { data, error } = await q;
+  if (error) throw Object.assign(new Error(error.message), { status: 500, code: 'receipts_get_failed' });
+  return data || [];
 }

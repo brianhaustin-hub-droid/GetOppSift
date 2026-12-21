@@ -76,3 +76,8 @@ Verified through the Supabase Management API `database/query` endpoint for proje
 - Identity verification case/signal/evidence/reviewer/deletion tables.
 - RLS: owner/admin read; writes service-role only.
 - identity-evidence bucket not created (manual, after encryption key configured).
+
+## Identity Verification Frontend/Admin Implementation (2026-12-21)
+- No new migration added in this pass.
+- Cleanup job uses existing `identity_evidence_records.expires_at`.
+- Scheduler not activated; protected admin endpoint available.

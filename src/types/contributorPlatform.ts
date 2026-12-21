@@ -117,6 +117,22 @@ export type IdentityVerificationLifecycleState =
   | 'failed'
   | 'manual_review_required';
 
+export interface IdentityVerificationCase {
+  id: string;
+  userId: string;
+  accountType: 'contributor' | 'company';
+  countryCode: string;
+  documentType: string;
+  documentProfileId: string | null;
+  status: string;
+  assuranceLevel: string;
+  riskOutcome: string | null;
+  extractedFields: Record<string, unknown>;
+  correctedFields: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ContributorVerification {
   uid: string;
   providerName: string;

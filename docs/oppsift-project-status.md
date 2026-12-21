@@ -192,3 +192,8 @@ OppSift existing functionality now has trustworthy execution evidence in preview
 - Encryption disabled unless `IDENTITY_EVIDENCE_ENCRYPTION_KEY` set; raw evidence storage not enabled.
 - Biometric production activation disabled pending DPIA/legal review.
 - Tests: 87 unit tests pass; MRZ, name, risk, encryption covered.
+
+## Identity Verification Frontend/Admin (2026-12-21)
+- Added contributor identity case flow, country/document registry UI, manual extracted information review, privacy/data centre, deletion history.
+- Added admin identity review workspace with queue, case detail, signals, decisions, deletion operations, expired evidence cleanup.
+- Added audit, user journey, security/retention docs.

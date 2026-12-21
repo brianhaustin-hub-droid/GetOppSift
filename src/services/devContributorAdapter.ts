@@ -81,6 +81,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
     consentAcceptedAt: null,
     updatedAt: new Date().toISOString(),
   };
+  const profile = emptyProfile;
 
   return {
     isPreviewSession: false,
@@ -106,6 +107,12 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
       initiateIdentitySession: async () =>
         unconfigured('Identity verification sessions are not yet enabled for this workspace.'),
       deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
+      getIdentityCase: async () => ok(null),
+      createIdentityCase: async (countryCode, documentType) => ok({ id: 'dev-case', userId: profile.uid, accountType: 'contributor', countryCode, documentType, documentProfileId: null, status: 'not_started', assuranceLevel: 'none', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      submitIdentityExtracted: async (caseId, extracted, corrected) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'data_extracted', assuranceLevel: 'extraction', riskOutcome: null, extractedFields: extracted, correctedFields: corrected, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
+      listIdentityDeletions: async () => ok([]),
       getLinkedInVerification: async () =>
         ok({
           uid,
@@ -709,6 +716,12 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
         return ok({ ...identityVerification });
       },
       deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
+      getIdentityCase: async () => ok(null),
+      createIdentityCase: async (countryCode, documentType) => ok({ id: 'dev-case', userId: profile.uid, accountType: 'contributor', countryCode, documentType, documentProfileId: null, status: 'not_started', assuranceLevel: 'none', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      submitIdentityExtracted: async (caseId, extracted, corrected) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'data_extracted', assuranceLevel: 'extraction', riskOutcome: null, extractedFields: extracted, correctedFields: corrected, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
+      listIdentityDeletions: async () => ok([]),
       getLinkedInVerification: async () => ok({ ...linkedInVerification }),
       submitLinkedInVerification: async (payload) => {
         linkedInVerification = {

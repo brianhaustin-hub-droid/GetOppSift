@@ -64,6 +64,7 @@ import { TaskWorkspacePage } from './pages/contributor/TaskWorkspacePage';
 import { TimeTrackingPage } from './pages/contributor/TimeTrackingPage';
 import {
   IdentityVerificationPage,
+  IdentityPrivacyCentrePage,
   LinkedInVerificationPage,
   VerificationOverviewPage,
 } from './pages/contributor/VerificationPages';
@@ -122,6 +123,7 @@ import {
   AdminTechnicalReadinessPage,
 } from './pages/admin/AdminReadinessAndDemoStudioPages';
 import { AdminSupabasePage } from './pages/admin/AdminSupabasePage';
+import { AdminIdentityVerificationPage } from './pages/admin/AdminIdentityPages';
 
 
 function NotFoundPage() {
@@ -407,6 +409,14 @@ export default function App() {
                   element={
                     <ContributorRouteGuard>
                       <IdentityVerificationPage />
+                    </ContributorRouteGuard>
+                  }
+                />
+                <Route
+                  path="/contributor/privacy/identity"
+                  element={
+                    <ContributorRouteGuard>
+                      <IdentityPrivacyCentrePage />
                     </ContributorRouteGuard>
                   }
                 />
@@ -1001,6 +1011,22 @@ export default function App() {
                   element={
                     <AdminRouteGuard>
                       <AdminVerificationsPage />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/identity"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminIdentityVerificationPage />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/identity/:caseId"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminIdentityVerificationPage />
                     </AdminRouteGuard>
                   }
                 />

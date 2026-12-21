@@ -24,12 +24,17 @@ import { buildCompanyContributorProfile } from '../../services/companyTalentServ
 import {
   createCase,
   getCase,
+  getCaseById,
+  getSignalsForCase,
   submitExtracted,
   recordStructuralValidation,
   requestDeletion,
   listCasesForReview,
   decideCase,
   encryptionAvailable,
+  getCountryRegistry,
+  listDeletionReceipts,
+  cleanupExpiredEvidence,
 } from '../../services/identityVerificationService';
 import { sendEmail } from '../../services/email';
 import { companyInvitationEmail, teamInvitationEmail } from '../../services/email/templates';
@@ -2445,6 +2450,79 @@ export function createPersistentSupabaseRouter() {
         requestId: req.requestId,
       });
       res.json({ ok: true, requestId: req.requestId });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Global Identity Verification (Phase 3) — registry, detail, receipts
+  // -------------------------------------------------------------------------
+
+  router.get('/contributor/verification/identity/countries', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, registry: getCountryRegistry() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/verification/identity/case/:caseId/signals', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const c = await getCaseById(req.params.caseId);
+      if (!c || c.userId !== req.auth!.uid) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Case not found.' } });
+        return;
+      }
+      res.json({ ok: true, requestId: req.requestId, signals: await getSignalsForCase(req.params.caseId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/verification/identity/deletions', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, receipts: await listDeletionReceipts(req.auth!.uid) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/identity/cases/:caseId', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const c = await getCaseById(req.params.caseId);
+      if (!c) {
+        res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Case not found.' } });
+        return;
+      }
+      res.json({ ok: true, requestId: req.requestId, case: c, signals: await getSignalsForCase(req.params.caseId) });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/admin/identity/deletions', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ ok: true, requestId: req.requestId, receipts: await listDeletionReceipts() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/admin/identity/cleanup-expired', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const result = await cleanupExpiredEvidence();
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'identity_expired_evidence_cleanup',
+        targetType: 'identity_evidence',
+        targetId: 'expired',
+        summary: `Cleaned ${result.deletedRecords} expired evidence records`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, ...result });
     } catch (error) {
       sendError(req, res, error);
     }

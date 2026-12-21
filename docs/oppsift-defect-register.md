@@ -38,3 +38,8 @@
 - Advanced image tampering detection not implemented.
 - Biometric production activation disabled pending DPIA/legal review.
 - identity-evidence bucket not created until encryption key configured.
+
+## Identity Verification (2026-12-21)
+- OCR, biometrics, NFC, issuer signature, barcode signature remain gated/unimplemented.
+- 24-hour cleanup scheduler not activated/verified.
+- Encrypted evidence upload disabled until encryption key configured.

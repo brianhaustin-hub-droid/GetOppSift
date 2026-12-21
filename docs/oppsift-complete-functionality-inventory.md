@@ -87,3 +87,8 @@ See `docs/oppsift-defect-register.md`. Open high-severity defects: none known in
 - Deletion receipts and immediate deletion.
 - Admin review queue and decision endpoints.
 - Privacy controls UI and delete action.
+
+## Identity Verification (2026-12-21)
+- Contributor routes: /contributor/verification/identity, /contributor/privacy/identity.
+- Admin route: /admin/identity, /admin/identity/:caseId.
+- Endpoints listed in docs/oppsift-identity-implementation-audit.md.

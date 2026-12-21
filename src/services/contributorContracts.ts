@@ -6,6 +6,7 @@ import {
   ContributorPreference,
   ContributorProfile,
   ContributorVerification,
+  IdentityVerificationCase,
   EarningEntry,
   EarningsSummary,
   LinkedInVerification,
@@ -53,6 +54,12 @@ export interface ContributorProfileService {
 export interface VerificationService {
   getIdentityVerification(): Promise<ServiceResult<ContributorVerification>>;
   initiateIdentitySession(countryCode: string, docType: 'passport' | 'national_id' | 'drivers_license'): Promise<ServiceResult<ContributorVerification>>;
+  getIdentityCase(): Promise<ServiceResult<IdentityVerificationCase | null>>;
+  createIdentityCase(countryCode: string, documentType: string): Promise<ServiceResult<IdentityVerificationCase>>;
+  submitIdentityExtracted(caseId: string, extracted: Record<string, unknown>, corrected: Record<string, unknown>, mrzValid?: boolean, nameConsistent?: boolean, imageQualitySufficient?: boolean): Promise<ServiceResult<IdentityVerificationCase>>;
+  recordIdentityStructural(caseId: string, mrzValid: boolean): Promise<ServiceResult<IdentityVerificationCase>>;
+  getIdentityRegistry(): Promise<ServiceResult<{ countries: any[]; profiles: any[]; supportLevels: Record<string, string> }>>;
+  listIdentityDeletions(): Promise<ServiceResult<any[]>>;
   deleteIdentityData(): Promise<ServiceResult<{ receiptReference: string; categories: string[] }>>;
   getLinkedInVerification(): Promise<ServiceResult<LinkedInVerification>>;
   submitLinkedInVerification(payload: {

@@ -20,6 +20,7 @@ import { useContributorSession } from '../../hooks/useContributorSession';
 import {
   ContributorVerification,
   IdentityVerificationLifecycleState,
+  IdentityVerificationCase,
   LinkedInLifecycleState,
   LinkedInVerification,
 } from '../../types/contributorPlatform';
@@ -201,25 +202,35 @@ export function IdentityVerificationPage() {
   const { adapter } = useContributorSession();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [record, setRecord] = useState<ContributorVerification | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [recordCase, setRecordCase] = useState<IdentityVerificationCase | null>(null);
+  const [registry, setRegistry] = useState<{ countries: any[]; profiles: any[]; supportLevels: Record<string, string> } | null>(null);
   const [countryCode, setCountryCode] = useState('GB');
   const [docType, setDocType] = useState<'passport' | 'national_id' | 'drivers_license'>('passport');
+  const [givenNames, setGivenNames] = useState('');
+  const [surname, setSurname] = useState('');
+  const [documentNumber, setDocumentNumber] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteReceipt, setDeleteReceipt] = useState<string | null>(null);
+  const [deletionReceipts, setDeletionReceipts] = useState<any[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
-      const res = await adapter.verification.getIdentityVerification();
+      const [caseRes, regRes, delRes] = await Promise.all([
+        adapter.verification.getIdentityCase(),
+        adapter.verification.getIdentityRegistry(),
+        adapter.verification.listIdentityDeletions(),
+      ]);
       if (cancelled) return;
-      if (res.data) {
-        setRecord(res.data);
-        if (res.data.countryCode) setCountryCode(res.data.countryCode);
-        if (res.data.selectedDocumentType) setDocType(res.data.selectedDocumentType);
-      }
+      if (caseRes.data) setRecordCase(caseRes.data);
+      if (regRes.data) setRegistry(regRes.data);
+      if (delRes.data) setDeletionReceipts(delRes.data);
       setLoading(false);
     }
     load();
@@ -228,30 +239,60 @@ export function IdentityVerificationPage() {
     };
   }, [adapter]);
 
-  async function handleInitiate(e: React.FormEvent) {
-    e.preventDefault();
+  const profilesForSelection = (registry?.profiles || []).filter(
+    (p: any) => (p.country === 'ALL' || p.country === countryCode) && p.category === docType,
+  );
+  const supportLevel = profilesForSelection.length
+    ? Math.max(...profilesForSelection.map((p: any) => p.supportLevel))
+    : 0;
+  const selectedProfile = profilesForSelection[0] || null;
+
+  async function handleCreateCase() {
     setSubmitting(true);
-    setNotice(null);
     setError(null);
-    const res = await adapter.verification.initiateIdentitySession(countryCode, docType);
+    const res = await adapter.verification.createIdentityCase(countryCode, docType);
     setSubmitting(false);
-    if (!res.ok) {
-      setError(
-        res.error?.message ||
-          'Identity verification sessions are currently unavailable for your account.',
-      );
+    if (!res.ok || !res.data) {
+      setError(res.error?.message || 'Unable to create verification case.');
       return;
     }
-    if (res.data) {
-      setRecord(res.data);
-      setNotice(
-        res.data.reviewerMessage ||
-          'Selection saved in preview memory. Real government ID verification requires a live provider session.',
-      );
+    setRecordCase(res.data);
+    setNotice('Verification case created. Complete the information review below.');
+  }
+
+  async function handleSubmitExtracted(e: React.FormEvent) {
+    e.preventDefault();
+    if (!recordCase) {
+      setError('Create a verification case first.');
+      return;
     }
+    setSubmitting(true);
+    setError(null);
+    const extracted = {
+      givenNames,
+      surname,
+      documentNumber,
+      dateOfBirth,
+      expiryDate,
+      issuingCountry: countryCode,
+    };
+    const corrected = { ...extracted };
+    const res = await adapter.verification.submitIdentityExtracted(
+      recordCase.id,
+      extracted,
+      corrected,
+    );
+    setSubmitting(false);
+    if (!res.ok || !res.data) {
+      setError(res.error?.message || 'Unable to submit extracted information.');
+      return;
+    }
+    setRecordCase(res.data);
+    setNotice('Information submitted for review. You can correct and resubmit before a decision is made.');
   }
 
   async function handleDelete() {
+    if (!window.confirm('DELETE MY ID DATA NOW? This removes identity evidence and extracted identity fields. Your OppSift account remains.')) return;
     setDeleting(true);
     setError(null);
     const res = await adapter.verification.deleteIdentityData();
@@ -261,7 +302,13 @@ export function IdentityVerificationPage() {
       return;
     }
     setDeleteReceipt(res.data?.receiptReference || 'deleted');
-    setNotice('Identity data deleted. Minimal verification status may remain.');
+    setNotice('Identity data deleted. Minimal verification status and audit records may remain.');
+    const [caseRes, delRes] = await Promise.all([
+      adapter.verification.getIdentityCase(),
+      adapter.verification.listIdentityDeletions(),
+    ]);
+    if (caseRes.data) setRecordCase(caseRes.data);
+    if (delRes.data) setDeletionReceipts(delRes.data);
   }
 
   return (
@@ -274,155 +321,111 @@ export function IdentityVerificationPage() {
       ]}
     >
       {loading ? (
-        <LoadingState label="Loading identity verification status..." />
+        <LoadingState label="Loading identity verification..." />
       ) : (
         <div className="space-y-6 max-w-4xl">
-          <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#192448]">
-                  OppSift Global Identity Verification
-                </h2>
-                <p className="text-sm text-[#737B91] mt-1">
-                  Verification partner: {record?.providerName || 'Authorized partner session'}
-                </p>
+                <h2 className="font-display text-xl font-bold text-[#192448]">OppSift Global Identity Verification</h2>
+                <p className="text-sm text-[#737B91] mt-1">Status: {recordCase?.status || 'not_started'}</p>
               </div>
-              <StatusTag
-                label={(record?.status || 'not_started').replace(/_/g, ' ')}
-                tone={toneForIdentity(record?.status || 'not_started')}
-              />
+              {recordCase && <StatusTag label={recordCase.status.replace(/_/g, ' ')} tone="lavender" />}
             </div>
-
-            <div className="rounded-xl bg-[#F0EBFF]/60 border border-[#7143EC]/20 p-4 flex items-start gap-3 text-sm text-[#192448]">
-              <Info className="w-4.5 h-4.5 text-[#7143EC] shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <p className="font-semibold">Zero Browser Storage for Identity Documents</p>
-                <p className="text-xs text-[#4C5570] leading-relaxed">
-                  Government ID photographs and biometrics are never uploaded to or stored in browser storage (`localStorage` / `sessionStorage`). Production verification launches an external compliance partner session (such as Persona, Onfido, Stripe Identity, or Veriff) over an authorized backend token.
-                </p>
-              </div>
+            <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 text-xs text-[#4C5570] space-y-1">
+              <p><span className="font-semibold text-[#192448]">Privacy:</span> No raw ID images are stored in browser storage. Evidence upload is disabled until secure encryption is configured. OCR is not available; please enter details manually.</p>
+              <p><span className="font-semibold text-[#192448]">Consent:</span> You must consent before creating a case.</p>
             </div>
-
-            {record?.reviewerMessage && (
-              <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 text-xs text-[#4C5570]">
-                {record.reviewerMessage}
-              </div>
-            )}
+            <label className="flex items-start gap-2.5 cursor-pointer text-sm text-[#192448]">
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 rounded border-[#ECECF5] text-[#3B63F5]" />
+              <span>I consent to OppSift processing my identity information for verification, under the stated privacy and retention terms.</span>
+            </label>
           </div>
 
-          <form
-            onSubmit={handleInitiate}
-            className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-5"
-          >
-            <h3 className="font-display text-lg font-bold text-[#192448]">
-              Prepare Verification Parameters
-            </h3>
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-[#192448]">Country and Document Selection</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-[#192448]">
-                  Issuing Country / Region
-                </span>
-                <select
-                  value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value)}
-                  className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]"
-                >
-                  {INTERNATIONAL_COUNTRIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.name}
-                    </option>
+                <span className="text-xs font-semibold text-[#192448]">Issuing Country</span>
+                <select value={countryCode} onChange={(e) => setCountryCode(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]">
+                  {(registry?.countries || []).map((c: any) => (
+                    <option key={c.code} value={c.code}>{c.name}</option>
                   ))}
+                  {(!registry || !registry.countries?.length) && <option value="GB">United Kingdom</option>}
                 </select>
               </label>
-
               <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-[#192448]">
-                  Accepted Document Type
-                </span>
-                <select
-                  value={docType}
-                  onChange={(e) =>
-                    setDocType(
-                      e.target.value as 'passport' | 'national_id' | 'drivers_license',
-                    )
-                  }
-                  className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]"
-                >
+                <span className="text-xs font-semibold text-[#192448]">Document Type</span>
+                <select value={docType} onChange={(e) => setDocType(e.target.value as any)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]">
                   <option value="passport">Passport</option>
                   <option value="national_id">National Identity Card</option>
-                  <option value="drivers_license">Driver&apos;s License</option>
+                  <option value="drivers_license">Driver's License</option>
                 </select>
               </label>
             </div>
-
-            {error && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {notice && (
-              <div className="rounded-xl bg-[#F0EBFF] border border-[#7143EC]/20 p-3.5 text-xs text-[#192448]">
-                {notice}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" variant="primary" disabled={submitting}>
-                {submitting
-                  ? 'Checking Provider...'
-                  : 'Request Identity Verification Session'}
-              </Button>
-              <Link
-                to="/contributor/verification"
-                className="text-sm font-medium text-[#737B91] hover:text-[#192448]"
-              >
-                Back to Verification Overview
-              </Link>
+            <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3.5 text-xs text-[#4C5570] space-y-1">
+              <p><span className="font-semibold text-[#192448]">Support level:</span> {supportLevel} — {registry?.supportLevels?.[supportLevel] || 'Country selectable'}</p>
+              {selectedProfile && (
+                <>
+                  <p><span className="font-semibold text-[#192448]">Profile:</span> {selectedProfile.profileId}</p>
+                  <p><span className="font-semibold text-[#192448]">Supported:</span> {(selectedProfile.supportedChecks || []).join(', ') || 'none'}</p>
+                  <p><span className="font-semibold text-[#192448]">Unsupported:</span> {(selectedProfile.unsupportedChecks || []).join(', ') || 'none'}</p>
+                  <p><span className="font-semibold text-[#192448]">MRZ type:</span> {selectedProfile.mrzType}</p>
+                </>
+              )}
+              {!selectedProfile && <p>This document type is not yet profiled. It can still be submitted for manual review; it is not auto-rejected.</p>}
             </div>
+            <Button type="button" variant="primary" disabled={!consent || submitting} onClick={handleCreateCase}>
+              {submitting ? 'Creating...' : 'Create / Update Verification Case'}
+            </Button>
+          </div>
+
+          <form onSubmit={handleSubmitExtracted} className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-[#192448]">Extracted Information Review (Manual Entry)</h3>
+            <p className="text-xs text-[#737B91]">OCR is unavailable. Enter details manually. You can correct and resubmit.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block space-y-1.5"><span className="text-xs font-semibold text-[#192448]">Given Names</span><input value={givenNames} onChange={(e) => setGivenNames(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]" /></label>
+              <label className="block space-y-1.5"><span className="text-xs font-semibold text-[#192448]">Surname / Family Name</span><input value={surname} onChange={(e) => setSurname(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]" /></label>
+              <label className="block space-y-1.5"><span className="text-xs font-semibold text-[#192448]">Document Number</span><input value={documentNumber} onChange={(e) => setDocumentNumber(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]" /></label>
+              <label className="block space-y-1.5"><span className="text-xs font-semibold text-[#192448]">Date of Birth</span><input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]" /></label>
+              <label className="block space-y-1.5"><span className="text-xs font-semibold text-[#192448]">Expiry Date</span><input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] focus:outline-none focus:border-[#3B63F5]" /></label>
+            </div>
+            {error && <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 flex items-start gap-2"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /><span>{error}</span></div>}
+            {notice && <div className="rounded-xl bg-[#F0EBFF] border border-[#7143EC]/20 p-3.5 text-xs text-[#192448]">{notice}</div>}
+            <Button type="submit" variant="primary" disabled={submitting || !recordCase}>
+              {submitting ? 'Submitting...' : 'Submit Information for Review'}
+            </Button>
           </form>
 
           <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
-            <h3 className="font-display text-lg font-bold text-[#192448]">
-              Privacy Controls
-            </h3>
-            <p className="text-xs text-[#737B91] leading-relaxed">
-              Identity evidence is temporary and encrypted where configured. You can delete your identity data now. Minimal verification status and audit records may remain where lawful.
-            </p>
+            <h3 className="font-display text-lg font-bold text-[#192448]">Privacy and Identity Data Centre</h3>
+            <p className="text-xs text-[#737B91] leading-relaxed">Encrypted evidence exists only if configured and stored. You can delete your identity data now. Minimal receipt/audit data may remain.</p>
             <div className="flex flex-wrap items-center gap-3">
               <Button type="button" variant="secondary" disabled={deleting} onClick={handleDelete}>
                 {deleting ? 'Deleting...' : 'DELETE MY ID DATA NOW'}
               </Button>
-              {deleteReceipt && (
-                <span className="text-xs text-[#4C5570]">Receipt: {deleteReceipt}</span>
-              )}
+              {deleteReceipt && <span className="text-xs text-[#4C5570]">Receipt: {deleteReceipt}</span>}
             </div>
+            {deletionReceipts.length > 0 && (
+              <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3.5 text-xs text-[#4C5570] space-y-1">
+                <p className="font-semibold text-[#192448]">Deletion history</p>
+                {deletionReceipts.map((r: any) => (
+                  <p key={r.id || r.receipt_reference}>{r.receipt_reference} — {r.status} — {r.completed_at || r.requested_at}</p>
+                ))}
+              </div>
+            )}
           </section>
 
-          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
-            <h3 className="font-display text-lg font-bold text-[#192448]">
-              Verification Lifecycle States
-            </h3>
+          <section className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+            <h3 className="font-display text-lg font-bold text-[#192448]">Verification Lifecycle States</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {IDENTITY_LIFECYCLE.map((item) => {
-                const isCurrent = (record?.status || 'not_started') === item.state;
+                const isCurrent = (recordCase?.status || 'not_started') === item.state;
                 return (
-                  <div
-                    key={item.state}
-                    className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 ${
-                      isCurrent
-                        ? 'bg-[#F0EBFF]/50 border-[#7143EC]/30'
-                        : 'bg-[#F8F8FF] border-[#ECECF5]'
-                    }`}
-                  >
+                  <div key={item.state} className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 ${isCurrent ? 'bg-[#F0EBFF]/50 border-[#7143EC]/30' : 'bg-[#F8F8FF] border-[#ECECF5]'}`}>
                     <div>
-                      <div className="text-sm font-semibold text-[#192448]">
-                        {item.label}
-                      </div>
-                      <div className="text-xs text-[#737B91] mt-0.5">
-                        {item.description}
-                      </div>
+                      <div className="text-sm font-semibold text-[#192448]">{item.label}</div>
+                      <div className="text-xs text-[#737B91] mt-0.5">{item.description}</div>
                     </div>
                     {isCurrent && <StatusTag label="Current" tone={item.tone} />}
                   </div>
@@ -430,6 +433,82 @@ export function IdentityVerificationPage() {
               })}
             </div>
           </section>
+        </div>
+      )}
+    </ContributorShell>
+  );
+}
+
+export function IdentityPrivacyCentrePage() {
+  const { adapter } = useContributorSession();
+  const [loading, setLoading] = useState(true);
+  const [caseRecord, setCaseRecord] = useState<IdentityVerificationCase | null>(null);
+  const [receipts, setReceipts] = useState<any[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteReceipt, setDeleteReceipt] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      const [c, d] = await Promise.all([
+        adapter.verification.getIdentityCase(),
+        adapter.verification.listIdentityDeletions(),
+      ]);
+      if (cancelled) return;
+      if (c.data) setCaseRecord(c.data);
+      if (d.data) setReceipts(d.data);
+      setLoading(false);
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [adapter]);
+
+  async function handleDelete() {
+    if (!window.confirm('DELETE MY ID DATA NOW? This removes identity evidence and extracted identity fields. Your OppSift account remains.')) return;
+    setDeleting(true);
+    setError(null);
+    const res = await adapter.verification.deleteIdentityData();
+    setDeleting(false);
+    if (!res.ok) { setError(res.error?.message || 'Unable to delete identity data.'); return; }
+    setDeleteReceipt(res.data?.receiptReference || 'deleted');
+    setNotice('Identity data deleted. Minimal verification status and audit records may remain.');
+    const [c, d] = await Promise.all([adapter.verification.getIdentityCase(), adapter.verification.listIdentityDeletions()]);
+    if (c.data) setCaseRecord(c.data);
+    if (d.data) setReceipts(d.data);
+  }
+
+  return (
+    <ContributorShell title="Identity Data Centre" breadcrumbs={[{ label: 'Contributor', href: '/contributor/dashboard' }, { label: 'Privacy', href: '/contributor/settings/privacy' }, { label: 'Identity Data' }]}>
+      {loading ? <LoadingState label="Loading identity data controls..." /> : (
+        <div className="space-y-6 max-w-4xl">
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+            <h2 className="font-display text-xl font-bold text-[#192448]">Identity Data Controls</h2>
+            <p className="text-sm text-[#737B91]">Case status: {caseRecord?.status || 'none'}. Assurance: {caseRecord?.assuranceLevel || 'none'}.</p>
+            <p className="text-xs text-[#737B91]">Categories held: identity verification case, risk signals, extracted fields (cleared on deletion), evidence records (deleted on request). Encryption applies when configured.</p>
+            <p className="text-xs text-[#737B91]">Retention: temporary evidence up to 24 hours where configured. Automated cleanup is documented and may require scheduler activation.</p>
+          </div>
+          {error && <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800">{error}</div>}
+          {notice && <div className="rounded-xl bg-[#F0EBFF] border border-[#7143EC]/20 p-3.5 text-xs text-[#192448]">{notice}</div>}
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+            <h3 className="font-display text-lg font-bold text-[#192448]">Data Rights</h3>
+            <div className="flex flex-wrap gap-3">
+              <Button type="button" variant="secondary" disabled={deleting} onClick={handleDelete}>
+                {deleting ? 'Deleting...' : 'DELETE MY ID DATA NOW'}
+              </Button>
+              {deleteReceipt && <span className="text-xs text-[#4C5570]">Receipt: {deleteReceipt}</span>}
+            </div>
+          </div>
+          {receipts.length > 0 && (
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-2">
+              <h3 className="font-display text-lg font-bold text-[#192448]">Deletion History</h3>
+              {receipts.map((r: any) => (
+                <p key={r.id || r.receipt_reference} className="text-xs text-[#4C5570]">{r.receipt_reference} — {r.status} — {r.completed_at || r.requested_at}</p>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </ContributorShell>

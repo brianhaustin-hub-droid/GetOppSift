@@ -1,4 +1,4 @@
-import type { ContributorProfile } from '../types/contributorPlatform';
+import type { ContributorProfile, IdentityVerificationCase } from '../types/contributorPlatform';
 import type { ContributorPlatformAdapter, ServiceResult } from './contributorContracts';
 import { fetchPublishedOpportunities } from './opportunitiesService';
 
@@ -130,6 +130,42 @@ export function createProductionBoundaryAdapter(
           { method: 'POST', body: {} },
         );
         return res.ok && res.data ? ok(res.data) : fail(res.error?.message || 'Unable to delete identity data.');
+      },
+      getIdentityCase: async () => {
+        const res = await api<{ case: IdentityVerificationCase | null }>(token, '/api/v1/contributor/verification/identity/case');
+        return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Case unavailable.');
+      },
+      createIdentityCase: async (countryCode, documentType) => {
+        const res = await api<{ case: IdentityVerificationCase }>(token, '/api/v1/contributor/verification/identity/case', {
+          method: 'POST',
+          body: { countryCode, documentType },
+        });
+        return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to create case.');
+      },
+      submitIdentityExtracted: async (caseId, extracted, corrected, mrzValid, nameConsistent, imageQualitySufficient) => {
+        const res = await api<{ case: IdentityVerificationCase }>(token, `/api/v1/contributor/verification/identity/case/${caseId}/extracted`, {
+          method: 'POST',
+          body: { extracted, corrected, mrzValid, nameConsistent, imageQualitySufficient },
+        });
+        return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to submit extracted data.');
+      },
+      recordIdentityStructural: async (caseId, mrzValid) => {
+        const res = await api<{ case: IdentityVerificationCase }>(token, `/api/v1/contributor/verification/identity/case/${caseId}/structural`, {
+          method: 'POST',
+          body: { mrzValid },
+        });
+        return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to record structural validation.');
+      },
+      getIdentityRegistry: async () => {
+        const res = await api<{ registry: { countries: any[]; profiles: any[]; supportLevels: Record<string, string> } }>(
+          token,
+          '/api/v1/contributor/verification/identity/countries',
+        );
+        return res.ok && res.data ? ok(res.data.registry) : fail(res.error?.message || 'Registry unavailable.');
+      },
+      listIdentityDeletions: async () => {
+        const res = await api<{ receipts: any[] }>(token, '/api/v1/contributor/verification/identity/deletions');
+        return res.ok && res.data ? ok(res.data.receipts) : fail(res.error?.message || 'Deletions unavailable.');
       },
       getLinkedInVerification: async () => {
         const res = await api<{ verification: Parameters<typeof ok>[0] }>(
