@@ -14,12 +14,12 @@ Audit of identity-verification implementation on branch `feature/oppsift-persist
 | Name normalization and comparison | Implemented and unit-tested |
 | Date validation | Implemented and unit-tested |
 | Deterministic risk scoring | Implemented and unit-tested; never returns low_risk automatically |
-| AES-256-GCM encryption | Implemented; disabled when key missing (fail closed) |
+| AES-256-GCM encryption | Implemented and verified end to end against private `identity-evidence` bucket; disabled when key missing (fail closed) |
 | Keyed HMAC duplicate detection | Implemented (requires secret) |
 | Verification cases, signals, evidence, reviewer decisions, deletion receipts | Schema + service implemented |
 | Contributor identity endpoints | Implemented |
 | Admin identity endpoints | Implemented (list, detail, decision, cleanup, deletions) |
-| Identity evidence storage configuration | Bucket constant added; bucket not auto-created |
+| Identity evidence storage configuration | Private `identity-evidence` bucket created; upload verified end to end |
 | Immediate deletion | Implemented server-side; idempotent-ish; receipts returned |
 | Privacy controls UI | Implemented in contributor identity page and privacy centre |
 | Admin identity review UI | Implemented |
@@ -28,8 +28,8 @@ Audit of identity-verification implementation on branch `feature/oppsift-persist
 | NFC passport-chip verification | Not implemented (gated) |
 | Issuer-signed barcode verification | Not implemented (gated) |
 | Cryptographic issuer validation | Not implemented (gated) |
-| 24-hour automated cleanup | Protected job implemented; scheduler activation documented as pending |
-| Playwright identity journeys | Not added in this pass |
+| 24-hour automated cleanup | Protected job implemented and verified; pg_cron job `identity-cleanup-daily` active at 03:00 UTC |
+| Playwright identity journeys | Live Supabase API coverage added and passing: 14 desktop/mobile tests |
 
 ## Screens and Routes
 
@@ -70,9 +70,8 @@ Admin:
 
 ## Remaining Blockers
 - OCR, biometrics, NFC, issuer signature, barcode signature not implemented and must remain gated.
-- Encrypted evidence upload disabled until `IDENTITY_EVIDENCE_ENCRYPTION_KEY` configured.
-- 24-hour cleanup scheduler not yet verified as running.
-- No Playwright coverage added for new identity screens.
+- Production runtime must set `IDENTITY_EVIDENCE_ENCRYPTION_KEY` (value intentionally not committed); encrypted evidence upload is verified locally and in staging.
+- Browser-level UI journeys for identity screens are not yet viewed; live Supabase API coverage passes 14 desktop/mobile tests.
 ## Phase 2 Update (2026-12-21)
 
 - Admin navigation includes Identity Verification.

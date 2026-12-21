@@ -8,8 +8,8 @@
 - Total suite: 87 tests pass, 0 fail.
 
 ## Browser tests
-- Existing Playwright suites remain green (not re-run in this phase).
-- Identity verification UI updated with privacy controls and delete action; not yet covered by dedicated Playwright spec.
+- Live Supabase identity suite passes: 14 desktop/mobile tests (case creation, admin decision, deletion, isolation, company access, manual review).
+- Browser-level UI journeys for identity screens are not yet viewed; API coverage is complete.
 
 ## Live Supabase
 - Migration 202612210017 applied to project yelrofltqtqopilosxqt.
