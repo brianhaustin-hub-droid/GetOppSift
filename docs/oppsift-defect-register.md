@@ -57,3 +57,7 @@
 - Resolved: 24-hour cleanup scheduler was not activated; active pg_cron job now invokes deployed Edge Function.
 - Verified: manual Edge Function invocation removed expired evidence storage and database records.
 - Open: raw encrypted evidence upload remains inactive until encryption key and private bucket are configured.
+
+## Identity Evidence Encryption (2026-12-21)
+- Resolved: raw encrypted evidence upload was inactive; private bucket now exists and upload was verified.
+- Open: production runtime must set `IDENTITY_EVIDENCE_ENCRYPTION_KEY`; value is intentionally not committed.

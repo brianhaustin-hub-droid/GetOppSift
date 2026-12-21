@@ -13,6 +13,7 @@ import { consumeContactRateLimit } from './repositories/supabaseRateLimitReposit
 import { isSupabaseConfigured } from './config/supabase';
 import { isEmailConfigured } from './config/email';
 import { isStorageConfigured } from './services/storage';
+import { encryptionAvailable } from './services/identityVerificationService';
 
 interface StoredEnquiry {
   referenceId: string;
@@ -51,6 +52,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       supabaseMissingKeys: supabaseStatus.missingKeys,
       emailConfigured: isEmailConfigured(),
       storageConfigured: isStorageConfigured(),
+      identityEvidenceConfigured: encryptionAvailable() && isStorageConfigured(),
     });
   });
 

@@ -216,3 +216,10 @@ OppSift existing functionality now has trustworthy execution evidence in preview
 - Scheduled active pg_cron job `identity-cleanup-daily` at 03:00 UTC.
 - Manual invocation verified: expired evidence object and database record were both removed.
 - Raw evidence storage remains disabled until `IDENTITY_EVIDENCE_ENCRYPTION_KEY` and the `identity-evidence` bucket are configured.
+
+## Identity Evidence Encryption (2026-12-21)
+- Private Supabase Storage bucket `identity-evidence` created in existing project `yelrofltqtqopilosxqt`.
+- Bucket allows only private access and encrypted envelope content type.
+- `IDENTITY_EVIDENCE_ENCRYPTION_KEY` configured for local verification; production deployment must set the same variable in its runtime environment.
+- Evidence upload verified end to end: signature validation, AES-256-GCM envelope creation, private storage upload, metadata insert, and 24-hour expiry.
+- Health endpoint now reports `identityEvidenceConfigured`.
