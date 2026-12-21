@@ -147,13 +147,14 @@ Verified via Supabase Management API and application endpoints. No secret values
 
 - Identity verification provider (Persona) API key and template ID.
 - Payment/payout provider.
-- Email delivery provider.
+- Resend transactional email: server adapter and templates implemented; runtime configuration pending (`RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`). Supabase Auth SMTP still needs dashboard configuration after domain verification.
 
 ## Remaining functionality gaps
 
 - External provider integrations remain blocked on credentials/configuration: Google OAuth, email delivery, file storage, Persona KYC, payment/payouts.
 - Live Supabase contributor, company and admin API journeys are verified with separate synthetic identities (18 live cases passed). Opt-in live Supabase browser journeys also passed (12/12, desktop + mobile), including task lifecycle and cross-organization isolation. The main 280-test E2E browser suite remains preview-mode.
-- External-provider steps (Persona identity verification, payment/payout rail, email delivery, Google OAuth, storage upload/download) remain blocked on credentials/configuration and are preview/manual-review only.
+- External-provider steps (Persona identity verification, payment/payout rail, Google OAuth, storage upload/download) remain blocked on credentials/configuration and are preview/manual-review only.
+- Resend email delivery is implemented in code (adapter, templates, invitation integration, unit tests) but live delivery is blocked on domain verification and API key configuration.
 - Audit CSV export and cursor pagination are not implemented.
 - Membership changes do not have a separate append-only history table (they are recorded in `audit_logs`).
 - Cross-organization header selection is not exercisable in preview mode (one skipped E2E test).

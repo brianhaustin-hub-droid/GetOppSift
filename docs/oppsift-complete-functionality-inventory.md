@@ -60,7 +60,7 @@ Routes under /admin/*: dashboard, contributors, companies, organizations, roles,
 Verified against existing Supabase staging project `yelrofltqtqopilosxqt` with separate synthetic `.invalid` identities and post-run cleanup:
 
 - Contributor: PASS for profile, assessment scoring, task acceptance, draft, submission, revision request, resubmission, approval, result visibility, time and earnings. Identity provider and payout rail remain blocked/preview-only.
-- Company: PASS for onboarding, project creation, talent discovery, invitation, task assignment, QA review, support, settings, billing and team management. Email delivery is not configured.
+- Company: PASS for onboarding, project creation, talent discovery, invitation, task assignment, QA review, support, settings, billing and team management. Resend transactional email adapter and templates are implemented; live delivery pending domain verification and API key.
 - Admin: PASS for authorization, roles, account and organization management, grading/result publication, verification decisions, finance/dispute actions and audit-log evidence. Payout `paid` transition remains blocked by unconfigured payment provider.
 - Browser UI E2E against live Supabase is now covered by the opt-in live browser suite: 12 passed, 0 failed (desktop + mobile), including contributor task accept/draft/submit, company task listing and cross-organization isolation. The main 280-test Playwright suite remains preview-mode and is separate.
 - GitHub Actions live run `50770537977` on `b8f8dfe` completed success for `.github/workflows/playwright-live.yml`, including desktop and mobile live Supabase browser tests. GitHub Actions live run `50785734982` on `d78cac9` also completed success after the secret setup (12/12, desktop + mobile). Required workflow secrets `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN` were available; optional `CONTACT_RATE_LIMIT_HMAC_SECRET` and `OPPSIFT_TRUSTED_PLATFORM_OWNERS` are not required for the browser suite.
@@ -70,7 +70,7 @@ Verified against existing Supabase staging project `yelrofltqtqopilosxqt` with s
 - Supabase-backed: accounts, orgs, memberships, projects, tasks, assignments, submissions, reviews, assessment attempts/results, invitations, datasets, notifications, preferences, support, billing, audit events, status history.
 - Demo-only (in-memory preview): all of the above in preview mode.
 - Browser-only: none intended; some UI state may be local.
-- Blocked: external providers requiring credentials (identity verification, payments/payouts, email delivery, Google OAuth, file storage). Live Supabase API journey suites and the opt-in live browser suite have passed with synthetic staging identities.
+- Blocked: external providers requiring credentials (identity verification, payments/payouts, Google OAuth, file storage). Resend email is implemented in code but live delivery pending domain verification and API key. Live Supabase API journey suites and the opt-in live browser suite have passed with synthetic staging identities.
 
 ## Known Defects
 

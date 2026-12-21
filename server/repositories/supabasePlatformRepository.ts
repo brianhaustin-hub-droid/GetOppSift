@@ -2368,6 +2368,17 @@ export async function getProjectById(id: string): Promise<CompanyProject | null>
   return data ? mapProjectRow(data) : null;
 }
 
+export async function getUserEmail(uid: string): Promise<string | null> {
+  const { data, error } = await adminClient()
+    .from('app_users')
+    .select('email')
+    .eq('id', uid)
+    .maybeSingle<Row>();
+  if (error) return null;
+  const email = data?.email;
+  return typeof email === 'string' && email.trim() ? email.trim() : null;
+}
+
 export async function createCompanyProject(
   orgId: string,
   uid: string,

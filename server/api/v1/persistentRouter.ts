@@ -21,6 +21,9 @@ import {
   qaReviewDecisionSchema,
 } from '../../validators/schemas';
 import { buildCompanyContributorProfile } from '../../services/companyTalentService';
+import { sendEmail } from '../../services/email';
+import { companyInvitationEmail, teamInvitationEmail } from '../../services/email/templates';
+import { isEmailConfigured } from '../../config/email';
 import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
 import {
   acceptTask,
@@ -45,6 +48,8 @@ import {
   getCompanyContributorPortfolio,
   getCompanyUserPreferences,
   getCompanyWorkspace,
+  getProjectById,
+  getUserEmail,
   getDataset,
   getContributorProject,
   getContributorTask,
@@ -823,7 +828,27 @@ export function createPersistentSupabaseRouter() {
       if (!parsed.success) return validation(req, res, parsed.error.flatten());
       try {
         const invitation = await createTeamInvitation(req.auth!.organizationId!, req.auth!.uid, parsed.data.email, parsed.data.role);
-        res.status(201).json({ ok: true, requestId: req.requestId, invitation });
+        const bundle = await getOrganizationBundle(req.auth!.organizationId!);
+        let emailDelivery: { configured: boolean; status: string; id?: string; error?: string } = {
+          configured: isEmailConfigured(),
+          status: isEmailConfigured() ? 'not_attempted' : 'not_configured',
+        };
+        if (isEmailConfigured()) {
+          const content = teamInvitationEmail({
+            organizationName: bundle?.organization?.name || 'OppSift Company',
+            role: parsed.data.role,
+            acceptUrl: `${(process.env.APP_URL || '').replace(/\/$/, '')}/company/team`,
+          });
+          const result = await sendEmail({
+            to: parsed.data.email,
+            subject: content.subject,
+            html: content.html,
+            text: content.text,
+            idempotencyKey: `team-invitation:${invitation.id}`,
+          });
+          emailDelivery = { configured: true, status: result.status, id: result.id, error: result.ok ? undefined : result.message };
+        }
+        res.status(201).json({ ok: true, requestId: req.requestId, invitation, emailDeliveryConfigured: isEmailConfigured(), emailDelivery });
       } catch (error) {
         sendError(req, res, error);
       }
@@ -967,7 +992,36 @@ export function createPersistentSupabaseRouter() {
           parsed.data.contributorUid,
           parsed.data.message,
         );
-        res.status(201).json({ ok: true, requestId: req.requestId, invitation, emailDeliveryConfigured: false });
+        const project = await getProjectById(parsed.data.projectId);
+        const recipientEmail = await getUserEmail(parsed.data.contributorUid);
+        let emailDelivery: { configured: boolean; status: string; id?: string; error?: string } = {
+          configured: isEmailConfigured(),
+          status: isEmailConfigured() ? 'not_attempted' : 'not_configured',
+        };
+        if (isEmailConfigured() && recipientEmail) {
+          const content = companyInvitationEmail({
+            companyName: project?.organizationName || 'OppSift Company',
+            projectTitle: invitation.projectTitle,
+            message: invitation.message,
+            acceptUrl: `${(process.env.APP_URL || '').replace(/\/$/, '')}/contributor/projects`,
+          });
+          const result = await sendEmail({
+            to: recipientEmail,
+            subject: content.subject,
+            html: content.html,
+            text: content.text,
+            idempotencyKey: `company-invitation:${invitation.id}:${invitation.sentAt}`,
+          });
+          emailDelivery = {
+            configured: true,
+            status: result.status,
+            id: result.id,
+            error: result.ok ? undefined : result.message,
+          };
+        } else if (isEmailConfigured() && !recipientEmail) {
+          emailDelivery = { configured: true, status: 'invalid_recipient', error: 'Contributor email not found.' };
+        }
+        res.status(201).json({ ok: true, requestId: req.requestId, invitation, emailDeliveryConfigured: isEmailConfigured(), emailDelivery });
       } catch (error) {
         sendError(req, res, error);
       }
@@ -995,12 +1049,40 @@ export function createPersistentSupabaseRouter() {
     async (req: AuthenticatedRequest, res) => {
       try {
         const invitation = await resendCompanyInvitation(req.auth!.organizationId!, req.params.invitationId);
+        const project = await getProjectById(invitation.projectId);
+        const recipientEmail = await getUserEmail(invitation.contributorUid);
+        let emailDelivery: { configured: boolean; status: string; id?: string; error?: string } = {
+          configured: isEmailConfigured(),
+          status: isEmailConfigured() ? 'not_attempted' : 'not_configured',
+        };
+        if (isEmailConfigured() && recipientEmail) {
+          const content = companyInvitationEmail({
+            companyName: project?.organizationName || 'OppSift Company',
+            projectTitle: invitation.projectTitle,
+            message: invitation.message,
+            acceptUrl: `${(process.env.APP_URL || '').replace(/\/$/, '')}/contributor/projects`,
+          });
+          const result = await sendEmail({
+            to: recipientEmail,
+            subject: content.subject,
+            html: content.html,
+            text: content.text,
+            idempotencyKey: `company-invitation-resend:${invitation.id}:${invitation.sentAt}`,
+          });
+          emailDelivery = { configured: true, status: result.status, id: result.id, error: result.ok ? undefined : result.message };
+        } else if (isEmailConfigured() && !recipientEmail) {
+          emailDelivery = { configured: true, status: 'invalid_recipient', error: 'Contributor email not found.' };
+        }
+        const notice = isEmailConfigured()
+          ? undefined
+          : 'External email delivery is not configured. The invitation stays available in the contributor workspace.';
         res.json({
           ok: true,
           requestId: req.requestId,
           invitation,
-          emailDeliveryConfigured: false,
-          notice: 'External email delivery is not configured. The invitation stays available in the contributor workspace.',
+          emailDeliveryConfigured: isEmailConfigured(),
+          emailDelivery,
+          ...(notice ? { notice } : {}),
         });
       } catch (error) {
         sendError(req, res, error);
