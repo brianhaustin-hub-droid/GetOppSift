@@ -10,7 +10,7 @@ const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
 const RUN_ID = `identity-live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const PASSWORD = 'IdentityLive!Synthetic#2026';
 
-const state: { contributorId?: string; contributor2Id?: string; adminId?: string; contributorToken?: string; contributor2Token?: string; adminToken?: string } = {};
+const state: { contributorId?: string; contributor2Id?: string; companyId?: string; adminId?: string; contributorToken?: string; contributor2Token?: string; companyToken?: string; adminToken?: string } = {};
 
 function adminClient() {
   return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
@@ -51,6 +51,7 @@ test.describe('Identity verification live Supabase journeys', () => {
     for (const [key, email] of Object.entries({
       contributor: `${RUN_ID}-contributor@oppsift.invalid`,
       contributor2: `${RUN_ID}-contributor2@oppsift.invalid`,
+      company: `${RUN_ID}-company@oppsift.invalid`,
       admin: `${RUN_ID}-admin@oppsift.invalid`,
     })) {
       const { data, error } = await admin.auth.admin.createUser({
@@ -62,11 +63,14 @@ test.describe('Identity verification live Supabase journeys', () => {
       expect(error, error?.message).toBeNull();
       if (key === 'contributor') state.contributorId = data.user!.id;
       if (key === 'contributor2') state.contributor2Id = data.user!.id;
+      if (key === 'company') state.companyId = data.user!.id;
       if (key === 'admin') state.adminId = data.user!.id;
     }
     await admin.from('user_roles').insert({ user_id: state.adminId!, role: 'admin' });
     state.contributorToken = await signInToken(`${RUN_ID}-contributor@oppsift.invalid`);
     state.contributor2Token = await signInToken(`${RUN_ID}-contributor2@oppsift.invalid`);
+    state.companyToken = await signInToken(`${RUN_ID}-company@oppsift.invalid`);
+    await adminClient().from('app_users').update({ account_type: 'company' }).eq('id', state.companyId!);
     state.adminToken = await signInToken(`${RUN_ID}-admin@oppsift.invalid`);
     await api(state.contributorToken, '/api/v1/contributor/profile');
   });
@@ -74,8 +78,8 @@ test.describe('Identity verification live Supabase journeys', () => {
   test.afterAll(async () => {
     const admin = adminClient();
     const accessToken = process.env.SUPABASE_ACCESS_TOKEN;
-    if (accessToken && state.contributorId && state.contributor2Id && state.adminId) {
-      const literals = `'${state.contributorId}','${state.contributor2Id}','${state.adminId}'`;
+    if (accessToken && state.contributorId && state.contributor2Id && state.companyId && state.adminId) {
+      const literals = `'${state.contributorId}','${state.contributor2Id}','${state.companyId}','${state.adminId}'`;
       const sql = [
         `delete from public.identity_evidence_records where user_id in (${literals});`,
         `delete from public.identity_verification_signals where case_id in (select id from public.identity_verification_cases where user_id in (${literals}));`,
@@ -92,7 +96,7 @@ test.describe('Identity verification live Supabase journeys', () => {
         body: JSON.stringify({ query: `begin;\\n${sql.join('\\n')}\\ncommit;` }),
       }).catch(() => undefined);
     }
-    for (const id of [state.contributorId, state.contributor2Id, state.adminId]) {
+    for (const id of [state.contributorId, state.contributor2Id, state.companyId, state.adminId]) {
       if (id) await admin.auth.admin.deleteUser(id).catch(() => undefined);
     }
   });
@@ -181,5 +185,41 @@ test.describe('Identity verification live Supabase journeys', () => {
     const receipts = await api(state.contributorToken!, '/api/v1/contributor/verification/identity/deletions');
     expect(receipts.status).toBe(200);
     expect(receipts.json.receipts.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('company account cannot access admin identity review or another contributor case signals', async () => {
+    const adminQueue = await api(state.companyToken!, '/api/v1/admin/identity/cases');
+    expect(adminQueue.status).toBe(403);
+
+    const created = await api(state.contributorToken!, '/api/v1/contributor/verification/identity/case', {
+      method: 'POST',
+      body: { countryCode: 'GB', documentType: 'passport' },
+    });
+    const caseId = created.json.case.id;
+    await api(state.contributorToken!, `/api/v1/contributor/verification/identity/case/${caseId}/extracted`, {
+      method: 'POST',
+      body: { extracted: { givenNames: 'Synthetic' }, corrected: { givenNames: 'Synthetic' } },
+    });
+    const signals = await api(state.companyToken!, `/api/v1/contributor/verification/identity/case/${caseId}/signals`);
+    expect(signals.status).toBe(404);
+  });
+
+  test('manual review route is available instead of auto-reject', async () => {
+    const created = await api(state.contributorToken!, '/api/v1/contributor/verification/identity/case', {
+      method: 'POST',
+      body: { countryCode: 'GB', documentType: 'passport' },
+    });
+    expect(created.status).toBe(201);
+    const caseId = created.json.case.id;
+    const extracted = await api(state.contributorToken!, `/api/v1/contributor/verification/identity/case/${caseId}/extracted`, {
+      method: 'POST',
+      body: { extracted: { givenNames: 'Synthetic' }, corrected: { givenNames: 'Synthetic' } },
+    });
+    expect(extracted.status).toBe(200);
+    const decided = await api(state.adminToken!, `/api/v1/admin/identity/cases/${caseId}/decision`, {
+      method: 'POST',
+      body: { decision: 'request_info', reasonCode: 'unsupported_document', notes: 'Manual review required.' },
+    });
+    expect(decided.status).toBe(200);
   });
 });
