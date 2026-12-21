@@ -22,13 +22,15 @@ for (const project of report.config?.projects || []) {
 }
 
 const byProject = new Map();
+const failedTests = [];
 function bucket(projectName) {
   const name = projectName || 'unknown';
   if (!byProject.has(name)) byProject.set(name, { passed: 0, failed: 0, skipped: 0, flaky: 0, total: 0 });
   return byProject.get(name);
 }
 
-function visitSuite(suite) {
+function visitSuite(suite, titlePath = []) {
+  const nextPath = suite.title ? [...titlePath, suite.title] : titlePath;
   for (const spec of suite.specs || []) {
     for (const test of spec.tests || []) {
       const projectName =
@@ -39,14 +41,16 @@ function visitSuite(suite) {
       const entry = bucket(projectName);
       entry.total += 1;
       if (test.status === 'skipped') entry.skipped += 1;
-      else if (test.status === 'unexpected') entry.failed += 1;
-      else if (test.status === 'flaky') {
+      else if (test.status === 'unexpected') {
+        entry.failed += 1;
+        failedTests.push(`${projectName} › ${[...nextPath, spec.title].filter(Boolean).join(' › ')}`);
+      } else if (test.status === 'flaky') {
         entry.passed += 1;
         entry.flaky += 1;
       } else entry.passed += 1;
     }
   }
-  for (const child of suite.suites || []) visitSuite(child);
+  for (const child of suite.suites || []) visitSuite(child, nextPath);
 }
 
 for (const suite of report.suites || []) visitSuite(suite);
@@ -62,6 +66,10 @@ for (const [name, counts] of [...byProject.entries()].sort(([a], [b]) => a.local
   lines.push(`- ${name}: passed=${counts.passed}, failed=${counts.failed}, skipped=${counts.skipped}${counts.flaky ? `, flaky=${counts.flaky}` : ''} (total=${counts.total})`);
 }
 lines.push(`- TOTAL: passed=${totals.passed}, failed=${totals.failed}, skipped=${totals.skipped}${totals.flaky ? `, flaky=${totals.flaky}` : ''} (total=${totals.total})`);
+if (failedTests.length > 0) {
+  lines.push('', 'Failed tests:');
+  for (const name of failedTests) lines.push(`- ${name}`);
+}
 
 console.log('Playwright browser test results:');
 for (const line of lines) console.log(line);
