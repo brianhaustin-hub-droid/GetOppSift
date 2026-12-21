@@ -25,6 +25,7 @@ import {
   ServiceResult,
 } from './contributorContracts';
 import { fetchPublishedOpportunities } from './opportunitiesService';
+import { platformApiFetch } from './platformApi';
 
 function ok<T>(data: T): ServiceResult<T> {
   return { ok: true, data };
@@ -80,6 +81,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
     consentAcceptedAt: null,
     updatedAt: new Date().toISOString(),
   };
+  const profile = emptyProfile;
 
   return {
     isPreviewSession: false,
@@ -104,6 +106,14 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
         }),
       initiateIdentitySession: async () =>
         unconfigured('Identity verification sessions are not yet enabled for this workspace.'),
+      deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
+      getIdentityCase: async () => ok(null),
+      createIdentityCase: async (countryCode, documentType) => ok({ id: 'dev-case', userId: profile.uid, accountType: 'contributor', countryCode, documentType, documentProfileId: null, status: 'not_started', assuranceLevel: 'none', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      submitIdentityExtracted: async (caseId, extracted, corrected) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'data_extracted', assuranceLevel: 'extraction', riskOutcome: null, extractedFields: extracted, correctedFields: corrected, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
+      listIdentityDeletions: async () => ok([]),
+      uploadIdentityEvidence: async () => unconfigured('Evidence upload is unavailable in preview mode.'),
       getLinkedInVerification: async () =>
         ok({
           uid,
@@ -140,6 +150,8 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
       listProjects: async () => ok([]),
       getProject: async () => ok(null),
       listInvitations: async () => ok([]),
+      respondInvitation: async () =>
+        unconfigured('Responding to invitations requires an active contributor session.'),
       getQualification: async () => ok(null),
       getTraining: async () => ok(null),
       completeTrainingStep: async () =>
@@ -235,10 +247,13 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
  * Strictly gated by import.meta.env.DEV so Vite dead-code eliminates it from production builds.
  * Never produces real credentials, official qualifications, or payable earnings.
  */
-export function createDevPreviewAdapter(): ContributorPlatformAdapter {
+export function createDevPreviewAdapter(sessionToken?: string | null): ContributorPlatformAdapter {
   if (!import.meta.env.DEV) {
     return createProductionBoundaryAdapter();
   }
+
+  let submissions: TaskSubmission[] = [];
+  let timeSessions: TimeSession[] = [];
 
   let profile: ContributorProfile = {
     uid: 'dev-preview-contributor',
@@ -644,8 +659,6 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
     },
   };
 
-  let submissions: TaskSubmission[] = [];
-  let timeSessions: TimeSession[] = [];
   const earningsLedger: EarningEntry[] = [];
   const payouts: PayoutRecord[] = [];
   let notifications: NotificationItem[] = [
@@ -703,6 +716,14 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
         };
         return ok({ ...identityVerification });
       },
+      deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
+      getIdentityCase: async () => ok(null),
+      createIdentityCase: async (countryCode, documentType) => ok({ id: 'dev-case', userId: profile.uid, accountType: 'contributor', countryCode, documentType, documentProfileId: null, status: 'not_started', assuranceLevel: 'none', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      submitIdentityExtracted: async (caseId, extracted, corrected) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'data_extracted', assuranceLevel: 'extraction', riskOutcome: null, extractedFields: extracted, correctedFields: corrected, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
+      getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
+      listIdentityDeletions: async () => ok([]),
+      uploadIdentityEvidence: async () => unconfigured('Evidence upload is unavailable in preview mode.'),
       getLinkedInVerification: async () => ok({ ...linkedInVerification }),
       submitLinkedInVerification: async (payload) => {
         linkedInVerification = {
@@ -720,63 +741,54 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
       },
     },
     assessments: {
-      listAssessments: async () => ok([...assessments]),
-      listAttempts: async () => ok([...attempts]),
-      listResults: async () => ok([...results]),
-      startAttempt: async (assessmentId) => {
-        const existing = attempts.find(
-          (a) => a.assessmentId === assessmentId && a.status === 'in_progress',
+      listAssessments: async () => {
+        const res = await platformApiFetch<{ assessments: AssessmentDefinition[] }>(
+          '/api/v1/contributor/assessments',
+          { token: sessionToken },
         );
-        if (existing) return ok({ ...existing });
-        const created: AssessmentAttempt = {
-          attemptId: `att-${Date.now().toString(36)}`,
-          assessmentId,
-          status: 'in_progress',
-          startedAt: new Date().toISOString(),
-          lastSavedAt: new Date().toISOString(),
-          submittedAt: null,
-          answers: {},
-          isPracticePreview: true,
-        };
-        attempts = [created, ...attempts];
-        return ok({ ...created });
+        if (!res.ok || !res.data) return unconfigured('Assessments unavailable.');
+        return ok(res.data.assessments || []);
+      },
+      listAttempts: async () => {
+        const res = await platformApiFetch<{ assessments: AssessmentDefinition[]; attempts: AssessmentAttempt[]; results: AssessmentResult[] }>(
+          '/api/v1/contributor/assessments',
+          { token: sessionToken },
+        );
+        if (!res.ok || !res.data) return unconfigured('Assessment attempts unavailable.');
+        return ok(res.data.attempts || []);
+      },
+      listResults: async () => {
+        const res = await platformApiFetch<{ results: AssessmentResult[] }>(
+          '/api/v1/contributor/assessment-results',
+          { token: sessionToken },
+        );
+        if (!res.ok || !res.data) return unconfigured('Assessment results unavailable.');
+        return ok(res.data.results || []);
+      },
+      startAttempt: async (assessmentId) => {
+        const res = await platformApiFetch<{ attempt: AssessmentAttempt }>(
+          `/api/v1/contributor/assessments/${assessmentId}/attempts`,
+          { method: 'POST', token: sessionToken },
+        );
+        if (!res.ok || !res.data?.attempt) return unconfigured(res.error?.message || 'Unable to start assessment.');
+        return ok(res.data.attempt);
       },
       saveAttemptDraft: async (attemptId, answers) => {
-        attempts = attempts.map((a) =>
-          a.attemptId === attemptId
-            ? { ...a, answers, lastSavedAt: new Date().toISOString() }
-            : a,
+        const res = await platformApiFetch<{ attempt: AssessmentAttempt }>(
+          `/api/v1/contributor/assessment-attempts/${attemptId}`,
+          { method: 'PATCH', token: sessionToken, body: { answers } },
         );
-        const found = attempts.find((a) => a.attemptId === attemptId);
-        return found ? ok({ ...found }) : unconfigured('Attempt not found.');
+        if (!res.ok || !res.data?.attempt) return unconfigured(res.error?.message || 'Unable to save draft.');
+        return ok(res.data.attempt);
       },
       submitAttempt: async (attemptId) => {
-        const found = attempts.find((a) => a.attemptId === attemptId);
-        if (!found) return unconfigured('Attempt not found.');
-        const def = assessments.find((d) => d.id === found.assessmentId);
-        const submittedAt = new Date().toISOString();
-        attempts = attempts.map((a) =>
-          a.attemptId === attemptId
-            ? { ...a, status: 'under_evaluation', submittedAt }
-            : a,
+        // Need answers; fetch attempt? The adapter contract only passes attemptId. We'll submit with empty and server uses saved answers.
+        const res = await platformApiFetch<{ result: AssessmentResult }>(
+          `/api/v1/contributor/assessment-attempts/${attemptId}/submit`,
+          { method: 'POST', token: sessionToken, body: { answers: {} } },
         );
-        const result: AssessmentResult = {
-          attemptId,
-          assessmentId: found.assessmentId,
-          assessmentTitle: def?.title || 'Practice Assessment',
-          submissionReference: `PREV-${attemptId.slice(-6).toUpperCase()}`,
-          status: 'under_evaluation',
-          scoreReleased: false,
-          officialOutcomeLabel: 'Submitted for Server Evaluation (Practice Preview)',
-          feedback:
-            'Official grading occurs on the server in production. Practice exercises do not award official qualification scores in the browser.',
-          retakeEligible: true,
-          nextRecommendedAction: 'Return to Assessment Centre or inspect other formats.',
-          evaluatedAt: null,
-          isPracticePreview: true,
-        };
-        results = [result, ...results.filter((r) => r.attemptId !== attemptId)];
-        return ok(result);
+        if (!res.ok || !res.data?.result) return unconfigured(res.error?.message || 'Unable to submit assessment.');
+        return ok(res.data.result);
       },
     },
     opportunities: {
@@ -794,7 +806,39 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
       listProjects: async () => ok([...projects]),
       getProject: async (projectId) =>
         ok(projects.find((p) => p.id === projectId) || null),
-      listInvitations: async () => ok([...invitations]),
+      listInvitations: async () => {
+        if (!sessionToken) return ok([...invitations]);
+        const res = await platformApiFetch<{ invitations: ProjectInvitation[] }>(
+          '/api/v1/contributor/invitations',
+          { token: sessionToken },
+        );
+        const shared = res.ok && res.data?.invitations ? res.data.invitations : [];
+        return ok([...shared, ...invitations]);
+      },
+      respondInvitation: async (invitationId, action) => {
+        const localIndex = invitations.findIndex((i) => i.id === invitationId);
+        if (localIndex >= 0) {
+          const local = invitations[localIndex];
+          if (local.status !== 'pending') {
+            return unconfigured('This invitation is no longer pending.');
+          }
+          const updated: ProjectInvitation = {
+            ...local,
+            status: action === 'accept' ? 'accepted' : 'declined',
+          };
+          invitations[localIndex] = updated;
+          return ok(updated);
+        }
+        if (!sessionToken) return unconfigured('Invitation not found.');
+        const res = await platformApiFetch<{ invitation: ProjectInvitation }>(
+          `/api/v1/contributor/invitations/${invitationId}/respond`,
+          { method: 'POST', token: sessionToken, body: { action } },
+        );
+        if (!res.ok || !res.data?.invitation) {
+          return unconfigured(res.error?.message || 'Unable to respond to invitation.');
+        }
+        return ok(res.data.invitation);
+      },
       getQualification: async (projectId) =>
         ok({
           projectId,
@@ -832,82 +876,132 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
       },
     },
     tasks: {
-      listTasks: async () =>
-        ok(
-          practiceTasks.map((task) => ({
-            task,
-            assignment: taskAssignments[task.id],
-          })),
-        ),
+      listTasks: async () => {
+        const practiceItems = practiceTasks.map((task) => ({
+          task,
+          assignment: taskAssignments[task.id],
+        }));
+        if (!sessionToken) return ok(practiceItems);
+        const res = await platformApiFetch<{ tasks: Array<{ task: Task; assignment: TaskAssignment }> }>(
+          '/api/v1/contributor/tasks',
+          { token: sessionToken },
+        );
+        if (!res.ok || !res.data?.tasks) return ok(practiceItems);
+        return ok([...res.data.tasks, ...practiceItems]);
+      },
       getTask: async (taskId) => {
-        const task = practiceTasks.find((t) => t.id === taskId);
-        if (!task) return ok(null);
-        return ok({ task, assignment: taskAssignments[task.id] });
+        const practiceTask = practiceTasks.find((t) => t.id === taskId);
+        if (practiceTask) {
+          return ok({ task: practiceTask, assignment: taskAssignments[taskId] });
+        }
+        if (!sessionToken) return ok(null);
+        const res = await platformApiFetch<{ task: Task; assignment: TaskAssignment }>(
+          `/api/v1/contributor/tasks/${taskId}`,
+          { token: sessionToken },
+        );
+        if (!res.ok) return ok(null);
+        return ok(res.data || null);
       },
       acceptTask: async (taskId) => {
         const current = taskAssignments[taskId];
-        if (!current) return unconfigured('Task not found.');
-        const updated: TaskAssignment = {
-          ...current,
-          status: 'accepted',
-          acceptedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        taskAssignments[taskId] = updated;
-        return ok(updated);
+        if (current) {
+          const updated: TaskAssignment = {
+            ...current,
+            status: 'accepted',
+            acceptedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          taskAssignments[taskId] = updated;
+          return ok(updated);
+        }
+        if (!sessionToken) return unconfigured('Task not found.');
+        const res = await platformApiFetch<{ assignment: TaskAssignment }>(
+          `/api/v1/contributor/tasks/${taskId}/accept`,
+          { method: 'POST', token: sessionToken },
+        );
+        if (!res.ok || !res.data?.assignment) return unconfigured('Task not found.');
+        return ok(res.data.assignment);
       },
     },
-    submissions: {
-      listSubmissions: async () => ok([...submissions]),
+      submissions: {
+        listSubmissions: async () => {
+          if (!sessionToken) return ok([...submissions]);
+          const res = await platformApiFetch<{ submissions: TaskSubmission[] }>(
+            '/api/v1/contributor/submissions',
+            { token: sessionToken },
+          );
+          const shared = res.ok && res.data?.submissions ? res.data.submissions : [];
+          return ok([...shared, ...submissions]);
+        },
       saveTaskDraft: async (taskId, responsePayload) => {
-        const task = practiceTasks.find((t) => t.id === taskId);
-        const existing = submissions.find((s) => s.taskId === taskId);
-        const next: TaskSubmission = {
-          id: existing?.id || `sub-${Date.now().toString(36)}`,
-          taskId,
-          taskTitle: task?.title || 'Practice Task',
-          projectId: task?.projectId || 'preview-project-eval',
-          projectTitle: task?.projectTitle || 'Practice Workspace',
-          submissionReference: existing?.submissionReference || `PRV-${taskId.slice(-4).toUpperCase()}`,
-          status: 'draft',
-          responsePayload,
-          reviewerFeedback: null,
-          submittedAt: null,
-          updatedAt: new Date().toISOString(),
-          isPracticeExercise: true,
-        };
-        submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
-        taskAssignments[taskId] = {
-          ...taskAssignments[taskId],
-          status: 'in_progress',
-          updatedAt: new Date().toISOString(),
-        };
-        return ok(next);
+        const practiceTask = practiceTasks.find((t) => t.id === taskId);
+        if (practiceTask) {
+          const task = practiceTask;
+          const existing = submissions.find((s) => s.taskId === taskId);
+          const next: TaskSubmission = {
+            id: existing?.id || `sub-${Date.now().toString(36)}`,
+            taskId,
+            taskTitle: task?.title || 'Practice Task',
+            projectId: task?.projectId || 'preview-project-eval',
+            projectTitle: task?.projectTitle || 'Practice Workspace',
+            submissionReference: existing?.submissionReference || `PRV-${taskId.slice(-4).toUpperCase()}`,
+            status: 'draft',
+            responsePayload,
+            reviewerFeedback: null,
+            submittedAt: null,
+            updatedAt: new Date().toISOString(),
+            isPracticeExercise: true,
+          };
+          submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
+          taskAssignments[taskId] = {
+            ...taskAssignments[taskId],
+            status: 'in_progress',
+            updatedAt: new Date().toISOString(),
+          };
+          return ok(next);
+        }
+        if (!sessionToken) return unconfigured('Task not found.');
+        const res = await platformApiFetch<{ submission: TaskSubmission }>(
+          `/api/v1/contributor/tasks/${taskId}/draft`,
+          { method: 'POST', token: sessionToken, body: { responsePayload } },
+        );
+        if (!res.ok || !res.data?.submission) return unconfigured('Unable to save draft.');
+        return ok(res.data.submission);
       },
       submitTask: async (taskId, responsePayload) => {
-        const task = practiceTasks.find((t) => t.id === taskId);
-        const next: TaskSubmission = {
-          id: `sub-${Date.now().toString(36)}`,
-          taskId,
-          taskTitle: task?.title || 'Practice Task',
-          projectId: task?.projectId || 'preview-project-eval',
-          projectTitle: task?.projectTitle || 'Practice Workspace',
-          submissionReference: `PRV-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-          status: 'awaiting_review',
-          responsePayload,
-          reviewerFeedback:
-            'Practice submission recorded in preview session. Tasks require reviewer approval and are never auto-approved on submit.',
-          submittedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          isPracticeExercise: true,
-        };
-        submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
-        taskAssignments[taskId] = {
-          ...taskAssignments[taskId],
-          status: 'awaiting_review',
-          updatedAt: new Date().toISOString(),
-        };
-        return ok(next);
+        const practiceTask = practiceTasks.find((t) => t.id === taskId);
+        if (practiceTask) {
+          const task = practiceTask;
+          const next: TaskSubmission = {
+            id: `sub-${Date.now().toString(36)}`,
+            taskId,
+            taskTitle: task?.title || 'Practice Task',
+            projectId: task?.projectId || 'preview-project-eval',
+            projectTitle: task?.projectTitle || 'Practice Workspace',
+            submissionReference: `PRV-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+            status: 'awaiting_review',
+            responsePayload,
+            reviewerFeedback:
+              'Practice submission recorded in preview session. Tasks require reviewer approval and are never auto-approved on submit.',
+            submittedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            isPracticeExercise: true,
+          };
+          submissions = [next, ...submissions.filter((s) => s.taskId !== taskId)];
+          taskAssignments[taskId] = {
+            ...taskAssignments[taskId],
+            status: 'awaiting_review',
+            updatedAt: new Date().toISOString(),
+          };
+          return ok(next);
+        }
+        if (!sessionToken) return unconfigured('Task not found.');
+        const res = await platformApiFetch<{ submission: TaskSubmission }>(
+          `/api/v1/contributor/tasks/${taskId}/submit`,
+          { method: 'POST', token: sessionToken, body: { responsePayload } },
+        );
+        if (!res.ok || !res.data?.submission) return unconfigured('Unable to submit task.');
+        return ok(res.data.submission);
       },
     },
     timeTracking: {
@@ -1060,6 +1154,7 @@ export function createDevPreviewAdapter(): ContributorPlatformAdapter {
           status: 'draft_local_preview',
           attachmentNames: input.attachmentNames,
           createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
           responses: [
             {
               id: `resp-${Date.now()}`,

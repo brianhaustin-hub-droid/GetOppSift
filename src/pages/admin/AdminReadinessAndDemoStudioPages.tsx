@@ -43,7 +43,7 @@ export function AdminEnterpriseReadinessPage({
     | 'questionnaires'
     | 'risks';
 }) {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState<Part5CommercialWorkspace | null>(null);
@@ -54,7 +54,7 @@ export function AdminEnterpriseReadinessPage({
       setLoading(true);
       const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
         '/api/v1/admin/part5/workspace',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled && res.ok && res.data?.workspace) setWs(res.data.workspace);
       if (!cancelled) setLoading(false);
@@ -63,12 +63,12 @@ export function AdminEnterpriseReadinessPage({
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const updateItemStatus = async (id: string, status: ReadinessStatus) => {
     const res = await platformApiFetch<{ item: EnterpriseReadinessItem }>(
       `/api/v1/admin/part5/enterprise-readiness/${id}`,
-      { method: 'PATCH', token: previewToken, body: { status } },
+      { method: 'PATCH', token: sessionToken, body: { status } },
     );
     if (res.ok && res.data?.item) {
       setWs((prev) =>
@@ -198,7 +198,7 @@ export function AdminTechnicalReadinessPage({
     | 'integrations'
     | 'deployment';
 }) {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState<Part5CommercialWorkspace | null>(null);
 
@@ -208,7 +208,7 @@ export function AdminTechnicalReadinessPage({
       setLoading(true);
       const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
         '/api/v1/admin/part5/workspace',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled && res.ok && res.data?.workspace) setWs(res.data.workspace);
       if (!cancelled) setLoading(false);
@@ -217,7 +217,7 @@ export function AdminTechnicalReadinessPage({
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   return (
     <AdminShell
@@ -383,7 +383,7 @@ const DEMO_MODES = [
 ];
 
 export function AdminDemoStudioPage() {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [safePresentationOnly, setSafePresentationOnly] = useState(true);
   const [activeModeId, setActiveModeId] = useState('mode_a');
@@ -396,7 +396,7 @@ export function AdminDemoStudioPage() {
   const handleResetDemo = async () => {
     const res = await platformApiFetch('/api/v1/admin/part5/reset-demo', {
       method: 'POST',
-      token: previewToken,
+      token: sessionToken,
     });
     if (res.ok) {
       pushToast({ tone: 'success', title: 'Synthetic demo pilot & deliverables reset cleanly' });

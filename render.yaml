@@ -1,0 +1,58 @@
+services:
+  - type: web
+    name: oppsift
+    runtime: node
+    plan: starter
+    region: oregon
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: CONTACT_RATE_LIMIT_HMAC_SECRET
+        sync: false
+      - key: OPPSIFT_TRUSTED_PLATFORM_OWNERS
+        sync: false
+      - key: SESSION_SIGNING_SECRET
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: IDENTITY_VERIFICATION_PROVIDER
+        value: persona
+      - key: IDENTITY_VERIFICATION_API_KEY
+        sync: false
+      - key: IDENTITY_VERIFICATION_TEMPLATE_ID
+        sync: false
+      - key: IDENTITY_EVIDENCE_ENCRYPTION_KEY
+        sync: false
+      - key: IDENTITY_DUPLICATE_HMAC_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_PROVIDER_API_KEY
+        sync: false
+      - key: EMAIL_FROM_ADDRESS
+        sync: false
+      - key: EMAIL_REPLY_TO
+        sync: false
+      - key: DATASET_BUCKET_NAME
+        sync: false
+      - key: STORAGE_CREDENTIALS
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: PAYOUT_WEBHOOK_SECRET
+        sync: false
+      # VITE_ values are baked into the build; set before build if a separate
+      # public Supabase origin is required. Leave empty to reuse SUPABASE_URL.
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
+        sync: false

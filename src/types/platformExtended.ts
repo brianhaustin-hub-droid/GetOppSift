@@ -13,6 +13,7 @@ export interface PreviewSessionAccount {
   email: string;
   displayName: string;
   role: PlatformAccountRole;
+  accountStatus?: 'active' | 'suspended';
   countryCode: string;
   organizationId?: string;
   organizationName?: string;
@@ -207,6 +208,8 @@ export interface CompanyOrganization {
   billingContactEmail: string;
   primaryRepresentative: string;
   verificationStatus: 'unverified' | 'pending_review' | 'verified' | 'action_required';
+  organizationStatus?: 'active' | 'suspended';
+  status?: 'active' | 'suspended';
   onboardingCompleted: boolean;
   onboardingStep: number;
   projectGoals: string[];
@@ -214,6 +217,8 @@ export interface CompanyOrganization {
   preferredWorkforceSize: string;
   securityNotes: string;
   confidentialityAccepted: boolean;
+  settings?: Record<string, unknown>;
+  billingSettings?: Record<string, unknown>;
   isPreviewRecord?: boolean;
   updatedAt: string;
 }
@@ -311,12 +316,81 @@ export interface ContributorMatchCandidate {
   country: string;
   languages: string[];
   skills: string[];
+  availabilityStatus?: 'available_now' | 'limited_availability' | 'unavailable';
+  domains?: string[];
   verifiedCredentialCount: number;
   assessmentsPassedCount: number;
   matchReasons: string[];
   missingCriteria: string[];
   shortlisted: boolean;
   invitedToProjectIds: string[];
+  isPreviewRecord?: boolean;
+}
+
+export interface CompanyContributorProfile {
+  uid: string;
+  portfolioSlug: string;
+  visibility: 'public' | 'unlisted';
+  fullName: string;
+  headline: string;
+  country: string;
+  timezone: string;
+  languagesSummary: string;
+  availabilityStatus: 'available_now' | 'limited_availability' | 'unavailable';
+  executiveBio: string;
+  valueProposition: string;
+  focusAreas: string[];
+  domainTags: string[];
+  aiWorkflowExperience: string[];
+  toolsAndTechnologies: string[];
+  verifiedBadges: Array<{
+    label: string;
+    category: string;
+    status: 'verified' | 'unverified';
+  }>;
+  skills: Array<{
+    skillName: string;
+    category: string;
+    source: string;
+    proficiencyLevel: string;
+    evidenceLabel: string;
+    verifiedAt: string | null;
+  }>;
+  languages: Array<{
+    language: string;
+    reading: string;
+    writing: string;
+    speaking: string;
+    domainFluency: string;
+  }>;
+  experienceTimeline: Array<{
+    id: string;
+    role: string;
+    organization: string;
+    period: string;
+    impactSummary: string;
+  }>;
+  caseStudies: Array<{
+    id: string;
+    title: string;
+    domain: string;
+    rolePlayed: string;
+    deliverableSummary: string;
+    measurableOutcome: string;
+    skillsApplied: string[];
+  }>;
+  workSamples: Array<{
+    id: string;
+    title: string;
+    sampleType: string;
+    summary: string;
+    skills: string[];
+  }>;
+  education: Array<{ id: string; institution: string; degree: string; field: string; years: string }>;
+  certifications: Array<{ id: string; title: string; issuer: string; year: string }>;
+  preferredEngagementModels: string[];
+  weeklyCapacity: string;
+  updatedAt: string;
   isPreviewRecord?: boolean;
 }
 
@@ -345,6 +419,7 @@ export interface CompanyDataset {
   piiRedactionPolicy: string;
   status: 'registered_metadata' | 'schema_validated' | 'archived';
   createdAt: string;
+  updatedAt?: string;
   isPreviewRecord?: boolean;
 }
 
@@ -390,14 +465,64 @@ export interface CompanyInvoice {
   isPreviewRecord?: boolean;
 }
 
+export type CompanyNotificationCategory = 'project' | 'quality' | 'talent' | 'billing' | 'system';
+
 export interface CompanyNotificationItem {
   id: string;
-  category: 'project' | 'quality' | 'talent' | 'billing' | 'system';
+  category: CompanyNotificationCategory;
   title: string;
   body: string;
   href: string;
   read: boolean;
   createdAt: string;
+  eventKey?: string;
+}
+
+export interface CompanyUserPreferences {
+  inAppNotifications: boolean;
+  emailNotifications: boolean;
+  notificationCategories: Record<CompanyNotificationCategory, boolean>;
+  timezone: string;
+  dateFormat: 'locale' | 'iso';
+  updatedAt: string;
+}
+
+export interface CompanyAnalyticsMetrics {
+  projectsTotal: number;
+  projectsActive: number;
+  projectsCompleted: number;
+  projectsByStatus: Array<{ status: string; count: number }>;
+  tasksCreated: number;
+  tasksInProgress: number;
+  tasksCompleted: number;
+  contributorAssignments: number;
+  submissionsTotal: number;
+  submittedDeliverables: number;
+  approvedDeliverables: number;
+  pendingReviews: number;
+  revisionRequests: number;
+  rejectedReviews: number;
+  datasetsTotal: number;
+  datasetsArchived: number;
+  billableActivity: null;
+}
+
+export interface CompanyAnalyticsSummary {
+  period: { from: string | null; to: string | null; label: string };
+  filters: {
+    projectId: string;
+    status: string;
+    domain: string;
+  };
+  hasData: boolean;
+  metrics: CompanyAnalyticsMetrics;
+  reviewDistribution: Array<{ status: string; label: string; count: number }>;
+  filterOptions: {
+    projects: Array<{ id: string; title: string; status: string }>;
+    statuses: string[];
+    domains: string[];
+  };
+  financialNotice: string;
 }
 
 export interface AdminAuditEvent {
@@ -410,6 +535,7 @@ export interface AdminAuditEvent {
   targetId: string;
   summary: string;
   requestId: string;
+  metadata?: Record<string, unknown>;
   createdAt: string;
 }
 
@@ -461,6 +587,7 @@ export interface AdminDisputeRecord {
   partiesSummary: string;
   status: 'open' | 'investigating' | 'resolved' | 'closed';
   summary: string;
+  resolutionNotes?: string;
   updatedAt: string;
 }
 

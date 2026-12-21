@@ -18,7 +18,7 @@ export function AdminDemonstrationsPage({
 }: {
   section?: 'hub' | 'projects' | 'deliverables';
 }) {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [workspace, setWorkspace] = useState<Part5CommercialWorkspace | null>(null);
@@ -29,7 +29,7 @@ export function AdminDemonstrationsPage({
     setLoading(true);
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/workspace',
-      { token: previewToken },
+      { token: sessionToken },
     );
     if (res.ok && res.data?.workspace) {
       setWorkspace(res.data.workspace);
@@ -43,12 +43,12 @@ export function AdminDemonstrationsPage({
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const handleResetDemo = async () => {
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/reset-demo',
-      { method: 'POST', token: previewToken },
+      { method: 'POST', token: sessionToken },
     );
     if (res.ok && res.data?.workspace) {
       setWorkspace(res.data.workspace);

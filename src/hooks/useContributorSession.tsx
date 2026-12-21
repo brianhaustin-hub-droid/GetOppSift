@@ -36,6 +36,7 @@ export function ContributorSessionProvider({ children }: { children: React.React
     canUseDevPreview,
     previewAccount,
     isPreviewActive: platformPreviewActive,
+    sessionToken,
     enterPreviewAs,
     exitPreviewSession,
   } = usePlatformSession();
@@ -54,7 +55,7 @@ export function ContributorSessionProvider({ children }: { children: React.React
     if (import.meta.env.DEV && isPreviewActive && !devAdapter) {
       import('../services/devContributorAdapter').then((mod) => {
         if (active) {
-          setDevAdapter(mod.createDevPreviewAdapter());
+          setDevAdapter(mod.createDevPreviewAdapter(sessionToken));
         }
       });
     } else if (!isPreviewActive && devAdapter) {
@@ -63,14 +64,14 @@ export function ContributorSessionProvider({ children }: { children: React.React
     return () => {
       active = false;
     };
-  }, [isPreviewActive, devAdapter]);
+  }, [isPreviewActive, devAdapter, sessionToken]);
 
   const adapter = useMemo<ContributorPlatformAdapter>(() => {
     if (import.meta.env.DEV && isPreviewActive && devAdapter) {
       return devAdapter;
     }
-    return createProductionBoundaryAdapter(user?.uid || '', user?.email || '');
-  }, [isPreviewActive, devAdapter, user?.uid, user?.email]);
+    return createProductionBoundaryAdapter(user?.uid || '', user?.email || '', sessionToken);
+  }, [isPreviewActive, devAdapter, user?.uid, user?.email, sessionToken]);
 
   const enterDevPreview = useCallback(() => {
     if (!import.meta.env.DEV) return;
@@ -228,7 +229,9 @@ export function ContributorRouteGuard({ children }: { children: React.ReactNode 
     return <Navigate to="/verify-email" replace />;
   }
 
-  if (profile && profile.role === 'company') {
+  // Trusted role comes from /api/v1/auth/me. Accounts without a trusted
+  // contributor or administrator profile cannot open the contributor workspace.
+  if (!profile || profile.role === 'company') {
     return <Navigate to="/platform" replace />;
   }
 

@@ -117,6 +117,22 @@ export type IdentityVerificationLifecycleState =
   | 'failed'
   | 'manual_review_required';
 
+export interface IdentityVerificationCase {
+  id: string;
+  userId: string;
+  accountType: 'contributor' | 'company';
+  countryCode: string;
+  documentType: string;
+  documentProfileId: string | null;
+  status: string;
+  assuranceLevel: string;
+  riskOutcome: string | null;
+  extractedFields: Record<string, unknown>;
+  correctedFields: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ContributorVerification {
   uid: string;
   providerName: string;
@@ -302,6 +318,10 @@ export interface ProjectInvitation {
   invitedAt: string;
   expiresAt: string | null;
   status: 'pending' | 'accepted' | 'declined' | 'expired';
+  projectTitle?: string;
+  organizationName?: string;
+  message?: string;
+  emailDeliveryConfigured?: boolean;
 }
 
 export interface ProjectQualification {
@@ -552,11 +572,13 @@ export interface SupportTicket {
   status: 'draft_local_preview' | 'submitted' | 'in_review' | 'resolved';
   attachmentNames: string[];
   createdAt: string;
+  updatedAt: string;
   responses: Array<{
     id: string;
     author: string;
     body: string;
     createdAt: string;
+    authorRole?: string;
   }>;
 }
 

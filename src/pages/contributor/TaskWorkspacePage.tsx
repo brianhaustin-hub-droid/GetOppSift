@@ -14,7 +14,7 @@ import { TaskFormatWorkspace } from '../../components/contributor/TaskFormatWork
 import { LoadingState } from '../../components/feedback/FeedbackStates';
 import { TASK_FORMAT_LABELS } from '../../data/contributorConstants';
 import { useContributorSession } from '../../hooks/useContributorSession';
-import { Task, TaskAssignment } from '../../types/contributorPlatform';
+import { Task, TaskAssignment, TaskSubmission } from '../../types/contributorPlatform';
 
 export function TaskWorkspacePage() {
   const { taskId = '' } = useParams();
@@ -24,6 +24,7 @@ export function TaskWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [task, setTask] = useState<Task | null>(null);
   const [assignment, setAssignment] = useState<TaskAssignment | null>(null);
+  const [submission, setSubmission] = useState<TaskSubmission | null>(null);
   const [responsePayload, setResponsePayload] = useState<Record<string, unknown>>({});
   const [mobilePanel, setMobilePanel] = useState<'work' | 'instructions' | 'summary'>('work');
   const [saveLabel, setSaveLabel] = useState('');
@@ -43,7 +44,8 @@ export function TaskWorkspacePage() {
         if (cancelled) return;
         setTask(tRes.data?.task || null);
         setAssignment(tRes.data?.assignment || null);
-        const existingSub = (subRes.data || []).find((s) => s.taskId === taskId);
+        const existingSub = (subRes.data || []).find((s) => s.taskId === taskId) || null;
+        setSubmission(existingSub);
         if (existingSub?.responsePayload) {
           setResponsePayload(existingSub.responsePayload);
         }
@@ -63,11 +65,15 @@ export function TaskWorkspacePage() {
 
   const handleSaveDraft = useCallback(async () => {
     if (!task) return;
+    setError(null);
     const res = await adapter.submissions.saveTaskDraft(task.id, responsePayload);
-    if (res.ok) {
+    if (res.ok && res.data) {
+      setSubmission(res.data);
       setSaveLabel(
         `Draft saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
       );
+    } else {
+      setError(res.error?.message || 'Unable to save draft.');
     }
   }, [adapter, task, responsePayload]);
 
@@ -138,7 +144,7 @@ export function TaskWorkspacePage() {
 
           <div className="flex items-center gap-2.5">
             {saveLabel && (
-              <span className="hidden md:inline text-xs text-[#737B91]">{saveLabel}</span>
+              <span className="inline text-xs text-[#737B91]">{saveLabel}</span>
             )}
             <Button variant="secondary" size="sm" onClick={handleSaveDraft}>
               <Save className="w-3.5 h-3.5" />
@@ -178,6 +184,20 @@ export function TaskWorkspacePage() {
 
       {/* 3-Panel Desktop Workspace */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {submission?.reviewerFeedback && (
+          <div className={`lg:col-span-12 rounded-2xl border p-4 text-sm ${
+            submission.status === 'revision_required'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : submission.status === 'approved'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-[#F8F8FF] border-[#ECECF5] text-[#192448]'
+          }`}>
+            <div className="font-semibold mb-1">
+              Review feedback · {submission.status.replace(/_/g, ' ')}
+            </div>
+            <p>{submission.reviewerFeedback}</p>
+          </div>
+        )}
         {/* Left Instructions & Criteria Panel */}
         <aside
           className={`lg:col-span-3 space-y-4 ${
@@ -252,6 +272,13 @@ export function TaskWorkspacePage() {
                 <StatusTag
                   label={(assignment?.status || 'available').replace(/_/g, ' ')}
                   tone="info"
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#737B91]">Submission Status</span>
+                <StatusTag
+                  label={submission ? submission.status.replace(/_/g, ' ') : 'not started'}
+                  tone={submission?.status === 'approved' ? 'success' : submission?.status === 'revision_required' ? 'danger' : 'lavender'}
                 />
               </div>
               <div className="flex items-center justify-between">

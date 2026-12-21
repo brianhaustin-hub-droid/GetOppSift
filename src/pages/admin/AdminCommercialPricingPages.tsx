@@ -23,7 +23,7 @@ export function AdminCommercialPages({
   tab?: 'overview' | 'services' | 'quotations' | 'quotation_detail';
 }) {
   const { quotationId = '' } = useParams();
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState<Part5CommercialWorkspace | null>(null);
@@ -54,7 +54,7 @@ export function AdminCommercialPages({
       setLoading(true);
       const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
         '/api/v1/admin/part5/workspace',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled && res.ok && res.data?.workspace) {
         setWs(res.data.workspace);
@@ -65,7 +65,7 @@ export function AdminCommercialPages({
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const livePreviewCalc = useMemo(
     () =>
@@ -91,7 +91,7 @@ export function AdminCommercialPages({
     e.preventDefault();
     const res = await platformApiFetch<{ quotation: CommercialQuotation }>(
       '/api/v1/admin/part5/commercial/quotations',
-      { method: 'POST', token: previewToken, body: form },
+      { method: 'POST', token: sessionToken, body: form },
     );
     if (res.ok && res.data?.quotation) {
       setWs((prev) =>
@@ -116,7 +116,7 @@ export function AdminCommercialPages({
       `/api/v1/admin/part5/commercial/quotations/${quote.id}`,
       {
         method: 'PATCH',
-        token: previewToken,
+        token: sessionToken,
         body: { legalChecklist: nextChecklist },
       },
     );

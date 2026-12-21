@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { IS_PROD, getPublicAppUrl, isPreviewAuthEnabled } from '../env';
 
-export const IS_PROD = process.env.NODE_ENV === 'production';
+export { IS_PROD };
 
 export interface RequestWithContext extends Request {
   requestId?: string;
@@ -48,11 +49,22 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
   const allowedOrigins = new Set<string>();
 
-  if (process.env.APP_URL) {
+  for (const candidate of [getPublicAppUrl(), process.env.RENDER_EXTERNAL_URL]) {
+    if (!candidate) continue;
     try {
-      allowedOrigins.add(new URL(process.env.APP_URL).origin);
+      allowedOrigins.add(new URL(candidate).origin);
     } catch {
-      // Ignore malformed APP_URL
+      // Ignore malformed URL values
+    }
+  }
+  // Always allow same-host requests, including the current Render URL.
+  if (origin) {
+    try {
+      if (new URL(origin).host === req.get('host')) {
+        allowedOrigins.add(origin);
+      }
+    } catch {
+      // Ignore malformed Origin headers
     }
   }
   if (!IS_PROD) {
@@ -67,7 +79,7 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Request-Id, Idempotency-Key',
+      'Content-Type, Authorization, X-Request-Id, Idempotency-Key, X-OppSift-Organization-Id',
     );
   }
 
@@ -124,13 +136,13 @@ export function requireNonProductionPreview(
   res: Response,
   next: NextFunction,
 ) {
-  if (IS_PROD) {
+  if (!isPreviewAuthEnabled()) {
     res.status(404).json({
       ok: false,
       requestId: req.requestId,
       error: {
         code: 'not_found',
-        message: 'Preview endpoints are disabled in production builds.',
+        message: 'Preview endpoints are disabled in this environment.',
       },
     });
     return;

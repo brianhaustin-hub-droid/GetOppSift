@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Opportunity } from '../../src/types/opportunity';
+import type { AssessmentAttempt, AssessmentResult } from '../../src/types/contributorPlatform';
 import {
   AdminAssessmentDefinition,
   AdminAuditEvent,
@@ -9,6 +10,7 @@ import {
   AdminVerificationQueueItem,
   CompanyDataset,
   CompanyInvitationRecord,
+  CompanyNotificationCategory,
   CompanyInvoice,
   CompanyNotificationItem,
   CompanyOrganization,
@@ -16,29 +18,40 @@ import {
   CompanyQAReviewItem,
   CompanyTaskBatch,
   CompanyTeamInvitation,
+  CompanyUserPreferences,
   ContributorPortfolio,
   OrganizationMember,
   PlatformAccountRole,
   PreviewSessionAccount,
 } from '../../src/types/platformExtended';
 import { IS_PROD } from '../middleware/security';
+import type { SupportTicket } from '../../src/types/contributorPlatform';
+import { sanitizeAuditMetadata } from '../services/auditLogQuery';
 
 export interface PlatformStoreState {
   accounts: Map<string, PreviewSessionAccount>;
   portfoliosByUid: Map<string, ContributorPortfolio>;
   organizationsById: Map<string, CompanyOrganization>;
   membersByOrgId: Map<string, OrganizationMember[]>;
+  organizationStatusEvents: Map<string, Array<Record<string, unknown>>>;
   teamInvitesByOrgId: Map<string, CompanyTeamInvitation[]>;
   projectsById: Map<string, CompanyProject>;
   shortlistedByOrgId: Map<string, Set<string>>;
   projectInvitations: CompanyInvitationRecord[];
   datasetsById: Map<string, CompanyDataset>;
   taskBatchesById: Map<string, CompanyTaskBatch>;
+  tasksById: Map<string, Record<string, unknown>>;
+  companyTaskAssignments: Map<string, Record<string, unknown>>;
+  companyTaskSubmissions: Map<string, Record<string, unknown>>;
   qaReviewsById: Map<string, CompanyQAReviewItem>;
   invoicesByOrgId: Map<string, CompanyInvoice[]>;
   notificationsByOrgId: Map<string, CompanyNotificationItem[]>;
+  companyUserPreferencesByUid: Map<string, CompanyUserPreferences>;
+  supportTicketsByOrgId: Map<string, SupportTicket[]>;
   questionBank: AdminQuestionBankItem[];
   assessments: AdminAssessmentDefinition[];
+  assessmentAttempts: AssessmentAttempt[];
+  assessmentResults: AssessmentResult[];
   verificationQueue: AdminVerificationQueueItem[];
   disputes: AdminDisputeRecord[];
   auditLogs: AdminAuditEvent[];
@@ -63,17 +76,25 @@ function createEmptyStore(initialOpportunities: Opportunity[]): PlatformStoreSta
     portfoliosByUid: new Map(),
     organizationsById: new Map(),
     membersByOrgId: new Map(),
+  organizationStatusEvents: new Map(),
     teamInvitesByOrgId: new Map(),
     projectsById: new Map(),
     shortlistedByOrgId: new Map(),
     projectInvitations: [],
     datasetsById: new Map(),
     taskBatchesById: new Map(),
+    tasksById: new Map(),
+    companyTaskAssignments: new Map(),
+    companyTaskSubmissions: new Map(),
     qaReviewsById: new Map(),
     invoicesByOrgId: new Map(),
     notificationsByOrgId: new Map(),
+    companyUserPreferencesByUid: new Map(),
+    supportTicketsByOrgId: new Map(),
     questionBank: [],
     assessments: [],
+    assessmentAttempts: [],
+    assessmentResults: [],
     verificationQueue: [],
     disputes: [],
     auditLogs: [],
@@ -94,6 +115,7 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
     email: 'contributor.preview@oppsift.local',
     displayName: 'Alex Morgan (Preview)',
     role: 'contributor',
+    accountStatus: 'active',
     countryCode: 'GB',
     isPreviewAccount: true,
     createdAt: now,
@@ -104,6 +126,7 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
     email: 'company.preview@oppsift.local',
     displayName: 'Claire Bennett (Preview)',
     role: 'company',
+    accountStatus: 'active',
     countryCode: 'US',
     organizationId: orgId,
     organizationName: 'Horizon AI Research (Preview)',
@@ -117,6 +140,7 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
     email: 'ops.admin@oppsift.local',
     displayName: 'OppSift Operations Admin (Preview)',
     role: 'admin',
+    accountStatus: 'active',
     countryCode: 'US',
     isPreviewAccount: true,
     createdAt: now,
@@ -335,6 +359,8 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
     billingContactEmail: 'billing.preview@oppsift.local',
     primaryRepresentative: 'Claire Bennett (Preview)',
     verificationStatus: 'pending_review',
+    organizationStatus: 'active',
+    status: 'active',
     onboardingCompleted: true,
     onboardingStep: 10,
     projectGoals: ['Model response evaluation', 'Code correctness benchmarking'],
@@ -480,6 +506,7 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
   });
 
   store.invoicesByOrgId.set(orgId, []);
+  store.supportTicketsByOrgId.set(orgId, []);
   store.notificationsByOrgId.set(orgId, [
     {
       id: 'cnotif-1',
@@ -489,6 +516,7 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
       href: '/company/projects/new',
       read: false,
       createdAt: now,
+      eventKey: 'seed:preview-workspace-active',
     },
   ]);
 
@@ -530,6 +558,32 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
     updatedAt: now,
   });
 
+  store.assessmentAttempts.push({
+    attemptId: 'att-prev-1',
+    assessmentId: 'adm-assm-prev-1',
+    status: 'under_evaluation',
+    startedAt: now,
+    lastSavedAt: now,
+    submittedAt: now,
+    answers: {
+      'qb-prev-1': { questionId: 'qb-prev-1', textResponse: 'Preview answer for grading queue.', updatedAt: now },
+      'qb-prev-2': { questionId: 'qb-prev-2', textResponse: 'Preview code review answer.', updatedAt: now },
+    },
+  });
+  store.assessmentResults.push({
+    attemptId: 'att-prev-1',
+    assessmentId: 'adm-assm-prev-1',
+    assessmentTitle: 'Practice Calibration: General Reasoning & AI Output Evaluation',
+    submissionReference: 'PREV-ATT1',
+    status: 'under_evaluation',
+    scoreReleased: false,
+    officialOutcomeLabel: 'Awaiting evaluation',
+    feedback: 'Your written responses are awaiting review.',
+    retakeEligible: true,
+    nextRecommendedAction: 'Wait for reviewer feedback.',
+    evaluatedAt: null,
+  });
+
   store.verificationQueue.push(
     {
       id: 'vq-prev-1',
@@ -567,12 +621,77 @@ function seedDevelopmentStore(store: PlatformStoreState): PlatformStoreState {
 }
 
 let singletonStore: PlatformStoreState | null = null;
+let singletonInitialOpportunities: Opportunity[] = [];
 
 export function getPlatformStore(initialOpportunities: Opportunity[] = []): PlatformStoreState {
   if (!singletonStore) {
+    singletonInitialOpportunities = initialOpportunities;
     singletonStore = seedDevelopmentStore(createEmptyStore(initialOpportunities));
   }
   return singletonStore;
+}
+
+/** Preview/test helper: restore the seeded in-memory store in place. */
+export function resetPlatformStore(): PlatformStoreState {
+  if (!singletonStore) return getPlatformStore();
+  const fresh = seedDevelopmentStore(createEmptyStore(singletonInitialOpportunities));
+  Object.assign(singletonStore, fresh);
+  return singletonStore;
+}
+
+export function defaultCompanyUserPreferences(): CompanyUserPreferences {
+  return {
+    inAppNotifications: true,
+    emailNotifications: true,
+    notificationCategories: {
+      project: true,
+      quality: true,
+      talent: true,
+      billing: true,
+      system: true,
+    },
+    timezone: 'UTC',
+    dateFormat: 'locale',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function getCompanyUserPreferences(
+  store: PlatformStoreState,
+  uid: string,
+): CompanyUserPreferences {
+  const existing = store.companyUserPreferencesByUid.get(uid);
+  if (existing) return existing;
+  return defaultCompanyUserPreferences();
+}
+
+export function pushCompanyNotification(
+  store: PlatformStoreState,
+  orgId: string,
+  input: {
+    category: CompanyNotificationCategory;
+    title: string;
+    body: string;
+    href: string;
+    eventKey?: string;
+  },
+): CompanyNotificationItem | null {
+  const list = store.notificationsByOrgId.get(orgId) || [];
+  if (input.eventKey && list.some((item) => item.eventKey === input.eventKey)) {
+    return null;
+  }
+  const item: CompanyNotificationItem = {
+    id: `cnotif-${crypto.randomBytes(4).toString('hex')}`,
+    category: input.category,
+    title: input.title,
+    body: input.body,
+    href: input.href,
+    read: false,
+    createdAt: new Date().toISOString(),
+    ...(input.eventKey ? { eventKey: input.eventKey } : {}),
+  };
+  store.notificationsByOrgId.set(orgId, [item, ...list]);
+  return item;
 }
 
 export function recordAuditEvent(
@@ -586,6 +705,7 @@ export function recordAuditEvent(
     targetId: string;
     summary: string;
     requestId?: string;
+    metadata?: Record<string, unknown>;
   },
 ) {
   const entry: AdminAuditEvent = {
@@ -598,6 +718,7 @@ export function recordAuditEvent(
     targetId: event.targetId,
     summary: event.summary,
     requestId: event.requestId || 'unknown',
+    metadata: sanitizeAuditMetadata(event.metadata),
     createdAt: new Date().toISOString(),
   };
   store.auditLogs.unshift(entry);

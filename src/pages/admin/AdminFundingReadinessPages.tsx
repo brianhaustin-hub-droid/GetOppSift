@@ -87,7 +87,7 @@ export function AdminFundingReadinessPage({
 }: {
   tab?: FundingReadinessTab;
 }) {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState<Part5CommercialWorkspace | null>(null);
@@ -119,7 +119,7 @@ export function AdminFundingReadinessPage({
       setLoading(true);
       const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
         '/api/v1/admin/part5/workspace',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled && res.ok && res.data?.workspace) {
         setWs(res.data.workspace);
@@ -130,7 +130,7 @@ export function AdminFundingReadinessPage({
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const activeScenario = useMemo(
     () =>
@@ -158,7 +158,7 @@ export function AdminFundingReadinessPage({
     );
     await platformApiFetch<{ scenario: FinancialScenario }>(
       `/api/v1/admin/part5/financial-scenarios/${updated.id}`,
-      { method: 'PUT', token: previewToken, body: updated },
+      { method: 'PUT', token: sessionToken, body: updated },
     );
   };
 
@@ -166,7 +166,7 @@ export function AdminFundingReadinessPage({
     e.preventDefault();
     const res = await platformApiFetch<{ claim: InvestorEvidenceClaim }>(
       '/api/v1/admin/part5/evidence-claims',
-      { method: 'POST', token: previewToken, body: newClaim },
+      { method: 'POST', token: sessionToken, body: newClaim },
     );
     if (res.ok && res.data?.claim) {
       setWs((prev) =>
@@ -187,7 +187,7 @@ export function AdminFundingReadinessPage({
   const handleSaveDeckSection = async (slide: PitchDeckSection) => {
     const res = await platformApiFetch<{ slide: PitchDeckSection }>(
       `/api/v1/admin/part5/pitch-deck/${slide.id}`,
-      { method: 'PATCH', token: previewToken, body: slide },
+      { method: 'PATCH', token: sessionToken, body: slide },
     );
     if (res.ok) pushToast({ tone: 'success', title: `Saved ${slide.title}` });
   };
@@ -198,7 +198,7 @@ export function AdminFundingReadinessPage({
   ) => {
     const res = await platformApiFetch<{ document: GovernanceDocumentItem }>(
       `/api/v1/admin/part5/data-room/${doc.id}`,
-      { method: 'PATCH', token: previewToken, body: { supplyStatus } },
+      { method: 'PATCH', token: sessionToken, body: { supplyStatus } },
     );
     if (res.ok && res.data?.document) {
       setWs((prev) =>
@@ -218,7 +218,7 @@ export function AdminFundingReadinessPage({
     e.preventDefault();
     const res = await platformApiFetch<{ investor: InvestorPipelineRecord }>(
       '/api/v1/admin/part5/investors',
-      { method: 'POST', token: previewToken, body: newInv },
+      { method: 'POST', token: sessionToken, body: newInv },
     );
     if (res.ok && res.data?.investor) {
       setWs((prev) =>

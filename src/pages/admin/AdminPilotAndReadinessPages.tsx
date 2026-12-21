@@ -20,15 +20,32 @@ import {
   MANAGED_PILOT_STAGES,
   ManagedPilotRecord,
   Part5CommercialWorkspace,
+  PilotContributor,
+  PilotFeedback,
+  PilotLifecycle,
+  PilotMilestone,
+  PilotReview,
+  PilotRisk,
 } from '../../types/part5Commercial';
 
 export function AdminManagedPilotsPage() {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [pilots, setPilots] = useState<ManagedPilotRecord[]>([]);
   const [selectedPilotId, setSelectedPilotId] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [lifecycle, setLifecycle] = useState<PilotLifecycle | null>(null);
+  const [lifecycleLoading, setLifecycleLoading] = useState(false);
+  const [opTab, setOpTab] = useState<'milestones' | 'contributors' | 'risks' | 'feedback' | 'reviews'>('milestones');
+  const [milestoneForm, setMilestoneForm] = useState({ title: '', description: '', dueDate: '', sortOrder: 0 });
+  const [contributorForm, setContributorForm] = useState({ contributorId: '', roleLabel: '' });
+  const [eligibleContributors, setEligibleContributors] = useState<Array<{ id: string; displayName: string; email: string }>>([]);
+  const [contributorSearch, setContributorSearch] = useState('');
+  const [riskForm, setRiskForm] = useState({ title: '', description: '', severity: 'moderate' as PilotRisk['severity'], isBlocker: false, owner: '' });
+  const [feedbackForm, setFeedbackForm] = useState({ rating: 4, feedback: '', submittedByLabel: '', sourceLabel: '' });
+  const [reviewForm, setReviewForm] = useState({ action: 'submitted' as PilotReview['action'], notes: '' });
+  const [opSaving, setOpSaving] = useState(false);
 
   const [newForm, setNewForm] = useState({
     title: '',
@@ -50,7 +67,7 @@ export function AdminManagedPilotsPage() {
     setLoading(true);
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/workspace',
-      { token: previewToken },
+      { token: sessionToken },
     );
     if (res.ok && res.data?.workspace) {
       const list = res.data.workspace.managedPilots;
@@ -62,10 +79,36 @@ export function AdminManagedPilotsPage() {
     setLoading(false);
   };
 
+  const loadLifecycle = async (pilotId: string) => {
+    if (!pilotId) { setLifecycle(null); return; }
+    setLifecycleLoading(true);
+    const res = await platformApiFetch<{ lifecycle: PilotLifecycle }>(
+      `/api/v1/admin/part5/managed-pilots/${pilotId}`,
+      { token: sessionToken },
+    );
+    if (res.ok && res.data?.lifecycle) setLifecycle(res.data.lifecycle);
+    else pushToast({ tone: 'error', title: 'Failed to load pilot lifecycle', description: res.error?.message });
+    setLifecycleLoading(false);
+  };
+
+  const loadEligibleContributors = async () => {
+    const res = await platformApiFetch<{ contributors: Array<{ id: string; displayName: string; email: string }> }>(
+      `/api/v1/admin/part5/contributors`,
+      { token: sessionToken },
+    );
+    if (res.ok && res.data?.contributors) setEligibleContributors(res.data.contributors);
+  };
+
   useEffect(() => {
     void loadWorkspace();
+    void loadEligibleContributors();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewToken]);
+  }, [sessionToken]);
+
+  useEffect(() => {
+    if (selectedPilotId) void loadLifecycle(selectedPilotId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPilotId, sessionToken]);
 
   const selectedPilot = pilots.find((p) => p.id === selectedPilotId) || pilots[0] || null;
 
@@ -76,7 +119,7 @@ export function AdminManagedPilotsPage() {
       '/api/v1/admin/part5/managed-pilots',
       {
         method: 'POST',
-        token: previewToken,
+        token: sessionToken,
         body: {
           ...newForm,
           domainExpertise: [newForm.useCaseCategory],
@@ -100,7 +143,7 @@ export function AdminManagedPilotsPage() {
       `/api/v1/admin/part5/managed-pilots/${pilotId}`,
       {
         method: 'PATCH',
-        token: previewToken,
+        token: sessionToken,
         body: { stageIndex: nextStageIndex },
       },
     );
@@ -112,10 +155,122 @@ export function AdminManagedPilotsPage() {
     }
   };
 
+  const refreshLifecycle = () => { if (selectedPilotId) void loadLifecycle(selectedPilotId); };
+
+  const handleAddMilestone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPilotId) return;
+    setOpSaving(true);
+    const res = await platformApiFetch<{ milestone: PilotMilestone }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/milestones`,
+      { method: 'POST', token: sessionToken, body: milestoneForm },
+    );
+    setOpSaving(false);
+    if (res.ok) {
+      setMilestoneForm({ title: '', description: '', dueDate: '', sortOrder: 0 });
+      pushToast({ tone: 'success', title: 'Milestone added' });
+      refreshLifecycle();
+    } else pushToast({ tone: 'error', title: 'Unable to add milestone', description: res.error?.message });
+  };
+
+  const handleUpdateMilestone = async (m: PilotMilestone, patch: Partial<PilotMilestone>) => {
+    if (!selectedPilotId) return;
+    const res = await platformApiFetch<{ milestone: PilotMilestone }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/milestones/${m.id}`,
+      { method: 'PATCH', token: sessionToken, body: patch },
+    );
+    if (res.ok) { pushToast({ tone: 'success', title: 'Milestone updated' }); refreshLifecycle(); }
+    else pushToast({ tone: 'error', title: 'Milestone update failed', description: res.error?.message });
+  };
+
+  const handleAssignContributor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPilotId) return;
+    setOpSaving(true);
+    const res = await platformApiFetch<{ contributor: PilotContributor }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/contributors`,
+      { method: 'POST', token: sessionToken, body: { contributorId: contributorForm.contributorId, roleLabel: contributorForm.roleLabel } },
+    );
+    setOpSaving(false);
+    if (res.ok) {
+      setContributorForm({ contributorId: '', roleLabel: '' });
+      pushToast({ tone: 'success', title: 'Contributor assigned' });
+      refreshLifecycle();
+    } else pushToast({ tone: 'error', title: 'Unable to assign contributor', description: res.error?.message });
+  };
+
+  const handleRemoveContributor = async (contributorId: string) => {
+    if (!selectedPilotId) return;
+    const res = await platformApiFetch<{ contributor: PilotContributor }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/contributors/${contributorId}`,
+      { method: 'DELETE', token: sessionToken },
+    );
+    if (res.ok) { pushToast({ tone: 'success', title: 'Contributor removed' }); refreshLifecycle(); }
+    else pushToast({ tone: 'error', title: 'Remove failed', description: res.error?.message });
+  };
+
+  const handleAddRisk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPilotId) return;
+    setOpSaving(true);
+    const res = await platformApiFetch<{ risk: PilotRisk }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/risks`,
+      { method: 'POST', token: sessionToken, body: riskForm },
+    );
+    setOpSaving(false);
+    if (res.ok) {
+      setRiskForm({ title: '', description: '', severity: 'moderate', isBlocker: false, owner: '' });
+      pushToast({ tone: 'success', title: 'Risk recorded' });
+      refreshLifecycle();
+    } else pushToast({ tone: 'error', title: 'Unable to record risk', description: res.error?.message });
+  };
+
+  const handleUpdateRisk = async (r: PilotRisk, patch: Partial<PilotRisk>) => {
+    if (!selectedPilotId) return;
+    const res = await platformApiFetch<{ risk: PilotRisk }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/risks/${r.id}`,
+      { method: 'PATCH', token: sessionToken, body: patch },
+    );
+    if (res.ok) { pushToast({ tone: 'success', title: 'Risk updated' }); refreshLifecycle(); }
+    else pushToast({ tone: 'error', title: 'Risk update failed', description: res.error?.message });
+  };
+
+  const handleAddFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPilotId) return;
+    setOpSaving(true);
+    const res = await platformApiFetch<{ feedback: PilotFeedback }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/feedback`,
+      { method: 'POST', token: sessionToken, body: feedbackForm },
+    );
+    setOpSaving(false);
+    if (res.ok) {
+      setFeedbackForm({ rating: 4, feedback: '', submittedByLabel: '', sourceLabel: '' });
+      pushToast({ tone: 'success', title: 'Feedback recorded' });
+      refreshLifecycle();
+    } else pushToast({ tone: 'error', title: 'Unable to record feedback', description: res.error?.message });
+  };
+
+  const handleReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPilotId) return;
+    setOpSaving(true);
+    const res = await platformApiFetch<{ review: PilotReview }>(
+      `/api/v1/admin/part5/managed-pilots/${selectedPilotId}/reviews`,
+      { method: 'POST', token: sessionToken, body: reviewForm },
+    );
+    setOpSaving(false);
+    if (res.ok) {
+      setReviewForm({ action: 'submitted', notes: '' });
+      pushToast({ tone: 'success', title: 'Review recorded' });
+      refreshLifecycle();
+    } else pushToast({ tone: 'error', title: 'Review failed', description: res.error?.message });
+  };
+
   const handleResetDemo = async () => {
     const res = await platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
       '/api/v1/admin/part5/reset-demo',
-      { method: 'POST', token: previewToken },
+      { method: 'POST', token: sessionToken },
     );
     if (res.ok && res.data?.workspace) {
       setPilots(res.data.workspace.managedPilots);
@@ -365,6 +520,198 @@ export function AdminManagedPilotsPage() {
                       </div>
                     </div>
 
+                    {/* Pilot operations */}
+                    <div className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-4">
+                      <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#F8F8FF] border border-[#ECECF5]">
+                        {(['milestones', 'contributors', 'risks', 'feedback', 'reviews'] as const).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setOpTab(t)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium ${opTab === t ? 'bg-white text-[#192448] shadow-sm' : 'text-[#737B91]'}`}
+                          >
+                            {t.charAt(0).toUpperCase() + t.slice(1)}
+                          </button>
+                        ))}
+                        <button type="button" onClick={refreshLifecycle} className="ml-auto px-3 py-1.5 rounded-lg text-xs font-medium text-[#737B91] hover:text-[#192448]">
+                          Refresh
+                        </button>
+                      </div>
+
+                      {lifecycleLoading ? (
+                        <LoadingState label="Loading pilot lifecycle..." />
+                      ) : !lifecycle ? (
+                        <div className="text-xs text-[#737B91]">No lifecycle data.</div>
+                      ) : (
+                        <>
+                          {opTab === 'milestones' && (
+                            <div className="space-y-4">
+                              <form onSubmit={handleAddMilestone} className="space-y-2">
+                                <input required minLength={2} placeholder="Milestone title" value={milestoneForm.title} onChange={(e) => setMilestoneForm((f) => ({ ...f, title: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                <textarea placeholder="Description" value={milestoneForm.description} onChange={(e) => setMilestoneForm((f) => ({ ...f, description: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs min-h-[60px]" />
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input placeholder="Due date (YYYY-MM-DD)" value={milestoneForm.dueDate} onChange={(e) => setMilestoneForm((f) => ({ ...f, dueDate: e.target.value }))} className="px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                  <input type="number" min={0} placeholder="Sort order" value={milestoneForm.sortOrder} onChange={(e) => setMilestoneForm((f) => ({ ...f, sortOrder: Number(e.target.value) || 0 }))} className="px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                </div>
+                                <Button type="submit" variant="primary" size="sm" loading={opSaving} className="w-full">Add Milestone</Button>
+                              </form>
+                              <div className="space-y-2">
+                                {lifecycle.milestones.length === 0 ? (
+                                  <div className="text-xs text-[#737B91]">No milestones yet.</div>
+                                ) : lifecycle.milestones.map((m) => (
+                                  <div key={m.id} className="rounded-xl border border-[#ECECF5] p-3 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-bold text-[#192448]">{m.title}</span>
+                                      <select value={m.status} onChange={(e) => handleUpdateMilestone(m, { status: e.target.value as PilotMilestone['status'] })} className="px-2 py-1 rounded-lg border border-[#ECECF5] text-xs bg-white">
+                                        <option value="pending">pending</option>
+                                        <option value="in_progress">in_progress</option>
+                                        <option value="completed">completed</option>
+                                        <option value="blocked">blocked</option>
+                                      </select>
+                                    </div>
+                                    {m.description && <p className="text-xs text-[#475577]">{m.description}</p>}
+                                    {m.dueDate && <div className="text-[11px] text-[#737B91]">Due: {m.dueDate}</div>}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {opTab === 'contributors' && (
+                            <div className="space-y-4">
+                              <form onSubmit={handleAssignContributor} className="space-y-2">
+                                <input placeholder="Search contributors" value={contributorSearch} onChange={(e) => setContributorSearch(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                <select required value={contributorForm.contributorId} onChange={(e) => setContributorForm((f) => ({ ...f, contributorId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white">
+                                  <option value="">Select eligible contributor</option>
+                                  {eligibleContributors
+                                    .filter((c) => {
+                                      const q = contributorSearch.trim().toLowerCase();
+                                      if (!q) return true;
+                                      return (c.displayName + ' ' + c.email).toLowerCase().includes(q);
+                                    })
+                                    .map((c) => (
+                                      <option key={c.id} value={c.id}>{c.displayName || c.email} ({c.email})</option>
+                                    ))}
+                                </select>
+                                <input placeholder="Role label" value={contributorForm.roleLabel} onChange={(e) => setContributorForm((f) => ({ ...f, roleLabel: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                <Button type="submit" variant="primary" size="sm" loading={opSaving} className="w-full">Assign Contributor</Button>
+                              </form>
+                              <div className="space-y-2">
+                                {lifecycle.contributors.length === 0 ? (
+                                  <div className="text-xs text-[#737B91]">No contributors assigned.</div>
+                                ) : lifecycle.contributors.map((c) => (
+                                  <div key={c.id} className="rounded-xl border border-[#ECECF5] p-3 flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="text-xs font-bold text-[#192448]">{c.displayName || c.contributorId}</div>
+                                      <div className="text-[11px] text-[#737B91]">{c.roleLabel} · {c.status}</div>
+                                    </div>
+                                    {c.status !== 'removed' && (
+                                      <Button size="sm" variant="secondary" onClick={() => handleRemoveContributor(c.contributorId)}>Remove</Button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {opTab === 'risks' && (
+                            <div className="space-y-4">
+                              <form onSubmit={handleAddRisk} className="space-y-2">
+                                <input required minLength={3} placeholder="Risk title" value={riskForm.title} onChange={(e) => setRiskForm((f) => ({ ...f, title: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                <textarea placeholder="Description" value={riskForm.description} onChange={(e) => setRiskForm((f) => ({ ...f, description: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs min-h-[60px]" />
+                                <div className="grid grid-cols-3 gap-2">
+                                  <select value={riskForm.severity} onChange={(e) => setRiskForm((f) => ({ ...f, severity: e.target.value as PilotRisk['severity'] }))} className="px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white">
+                                    <option value="low">low</option>
+                                    <option value="moderate">moderate</option>
+                                    <option value="high">high</option>
+                                    <option value="critical">critical</option>
+                                  </select>
+                                  <input placeholder="Owner" value={riskForm.owner} onChange={(e) => setRiskForm((f) => ({ ...f, owner: e.target.value }))} className="px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={riskForm.isBlocker} onChange={(e) => setRiskForm((f) => ({ ...f, isBlocker: e.target.checked }))} />Blocker</label>
+                                </div>
+                                <Button type="submit" variant="primary" size="sm" loading={opSaving} className="w-full">Record Risk</Button>
+                              </form>
+                              <div className="space-y-2">
+                                {lifecycle.risks.length === 0 ? (
+                                  <div className="text-xs text-[#737B91]">No risks recorded.</div>
+                                ) : lifecycle.risks.map((r) => (
+                                  <div key={r.id} className="rounded-xl border border-[#ECECF5] p-3 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-bold text-[#192448]">{r.title}</span>
+                                      <select value={r.status} onChange={(e) => handleUpdateRisk(r, { status: e.target.value as PilotRisk['status'] })} className="px-2 py-1 rounded-lg border border-[#ECECF5] text-xs bg-white">
+                                        <option value="open">open</option>
+                                        <option value="mitigated">mitigated</option>
+                                        <option value="closed">closed</option>
+                                      </select>
+                                    </div>
+                                    <div className="text-[11px] text-[#737B91]">{r.severity}{r.isBlocker ? ' · BLOCKER' : ''}{r.owner ? ` · ${r.owner}` : ''}</div>
+                                    {r.description && <p className="text-xs text-[#475577]">{r.description}</p>}
+                                    <select value={r.severity} onChange={(e) => handleUpdateRisk(r, { severity: e.target.value as PilotRisk['severity'] })} className="px-2 py-1 rounded-lg border border-[#ECECF5] text-xs bg-white">
+                                      <option value="low">low</option>
+                                      <option value="moderate">moderate</option>
+                                      <option value="high">high</option>
+                                      <option value="critical">critical</option>
+                                    </select>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {opTab === 'feedback' && (
+                            <div className="space-y-4">
+                              <form onSubmit={handleAddFeedback} className="space-y-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input type="number" min={1} max={5} value={feedbackForm.rating} onChange={(e) => setFeedbackForm((f) => ({ ...f, rating: Math.max(1, Math.min(5, Number(e.target.value) || 1)) }))} className="px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                  <input placeholder="Submitted by label" value={feedbackForm.submittedByLabel} onChange={(e) => setFeedbackForm((f) => ({ ...f, submittedByLabel: e.target.value }))} className="px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                </div>
+                                <textarea required placeholder="Feedback" value={feedbackForm.feedback} onChange={(e) => setFeedbackForm((f) => ({ ...f, feedback: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs min-h-[60px]" />
+                                <input placeholder="Source label" value={feedbackForm.sourceLabel} onChange={(e) => setFeedbackForm((f) => ({ ...f, sourceLabel: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs" />
+                                <Button type="submit" variant="primary" size="sm" loading={opSaving} className="w-full">Record Feedback</Button>
+                              </form>
+                              <div className="space-y-2">
+                                {lifecycle.feedback.length === 0 ? (
+                                  <div className="text-xs text-[#737B91]">No feedback recorded.</div>
+                                ) : lifecycle.feedback.map((f) => (
+                                  <div key={f.id} className="rounded-xl border border-[#ECECF5] p-3 space-y-1">
+                                    <div className="text-xs font-bold text-[#192448]">Rating: {f.rating}/5</div>
+                                    {f.feedback && <p className="text-xs text-[#475577]">{f.feedback}</p>}
+                                    <div className="text-[11px] text-[#737B91]">{f.submittedByLabel} · {f.sourceLabel} · {new Date(f.createdAt).toLocaleString()}</div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {opTab === 'reviews' && (
+                            <div className="space-y-4">
+                              <form onSubmit={handleReview} className="space-y-2">
+                                <select value={reviewForm.action} onChange={(e) => setReviewForm((f) => ({ ...f, action: e.target.value as PilotReview['action'] }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs bg-white">
+                                  <option value="submitted">submitted</option>
+                                  <option value="approved">approved</option>
+                                  <option value="changes_requested">changes_requested</option>
+                                  <option value="closed">closed</option>
+                                </select>
+                                <textarea placeholder="Notes" value={reviewForm.notes} onChange={(e) => setReviewForm((f) => ({ ...f, notes: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-[#ECECF5] text-xs min-h-[60px]" />
+                                <Button type="submit" variant="primary" size="sm" loading={opSaving} className="w-full">Record Review</Button>
+                              </form>
+                              <div className="space-y-2">
+                                {lifecycle.reviews.length === 0 ? (
+                                  <div className="text-xs text-[#737B91]">No reviews recorded.</div>
+                                ) : lifecycle.reviews.map((r) => (
+                                  <div key={r.id} className="rounded-xl border border-[#ECECF5] p-3 space-y-1">
+                                    <div className="text-xs font-bold text-[#192448]">{r.action}</div>
+                                    {r.notes && <p className="text-xs text-[#475577]">{r.notes}</p>}
+                                    <div className="text-[11px] text-[#737B91]">{r.actorId} · {new Date(r.createdAt).toLocaleString()}</div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
                     {selectedPilot.linkedDeliverableSlugs.length > 0 && (
                       <div className="pt-3 border-t border-[#ECECF5] flex flex-wrap items-center justify-between gap-3">
                         <span className="text-xs text-[#737B91]">
@@ -402,7 +749,7 @@ interface ModuleCheck {
 }
 
 export function AdminPlatformReadinessPage() {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [apiCheck, setApiCheck] = useState<{
     checkedAt: string;
     healthOk: boolean;
@@ -424,7 +771,7 @@ export function AdminPlatformReadinessPage() {
         fetch('/api/demonstrations'),
         platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
           '/api/v1/admin/part5/workspace',
-          { token: previewToken },
+          { token: sessionToken },
         ),
       ]);
       const hJson = await hRes.json().catch(() => ({}));
@@ -446,7 +793,7 @@ export function AdminPlatformReadinessPage() {
   useEffect(() => {
     void runLiveChecks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const checks: ModuleCheck[] = [
     {

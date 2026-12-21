@@ -85,7 +85,7 @@ const STUDIO_STEPS = [
 
 export function ProjectCreationStudioPage() {
   const navigate = useNavigate();
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
 
   const [step, setStep] = useState(1);
@@ -156,6 +156,15 @@ export function ProjectCreationStudioPage() {
       setStep(1);
       return;
     }
+    if (!startDate || !endDate || Date.parse(endDate) < Date.parse(startDate)) {
+      pushToast({
+        tone: 'error',
+        title: 'Check project schedule dates',
+        description: 'Enter a valid start date and an end date on or after the start date.',
+      });
+      setStep(7);
+      return;
+    }
     if (action === 'submit' && (!confidentialityAgreed || !ipTermsAgreed)) {
       pushToast({
         tone: 'error',
@@ -169,7 +178,7 @@ export function ProjectCreationStudioPage() {
     setSubmitting(true);
     const res = await platformApiFetch<{ project: { id: string } }>('/api/v1/companies/projects', {
       method: 'POST',
-      token: previewToken,
+      token: sessionToken,
       body: {
         title: title.trim(),
         shortDescription: shortDescription.trim(),

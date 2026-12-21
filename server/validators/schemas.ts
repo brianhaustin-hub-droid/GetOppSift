@@ -126,7 +126,14 @@ export const companyOnboardingSchema = z.object({
   name: z.string().trim().min(2).max(160),
   legalEntityName: z.string().trim().max(180).optional(),
   industry: z.string().trim().min(2).max(100),
-  website: z.string().trim().max(240).optional(),
+  website: z
+    .string()
+    .trim()
+    .max(240)
+    .refine((v) => v === '' || /^https?:\/\/[^\s]+\.[^\s]+$/i.test(v), {
+      message: 'Website must be a valid http:// or https:// URL.',
+    })
+    .optional(),
   country: z.string().trim().min(2).max(80),
   timezone: z.string().trim().min(2).max(80),
   billingCurrency: z.string().trim().min(3).max(8),
@@ -139,6 +146,30 @@ export const companyOnboardingSchema = z.object({
   preferredWorkforceSize: z.string().trim().max(80).optional(),
   securityNotes: z.string().trim().max(1200).optional(),
   confidentialityAccepted: z.boolean().optional(),
+});
+
+export function onboardingCompletionErrors(
+  data: z.infer<typeof companyOnboardingSchema>,
+): string[] {
+  const missing: string[] = [];
+  if (!data.name || data.name.trim().length < 2) missing.push('Organization name');
+  if (!data.industry || data.industry.trim().length < 2) missing.push('Industry');
+  if (!data.website || !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(data.website)) {
+    missing.push('Company website');
+  }
+  if (!data.country || data.country.trim().length < 2) missing.push('Country');
+  if (!data.timezone || data.timezone.trim().length < 2) missing.push('Operating timezone');
+  if (!data.primaryRepresentative || data.primaryRepresentative.trim().length < 2) {
+    missing.push('Primary authorized representative');
+  }
+  if (!data.billingContactEmail) missing.push('Billing contact email');
+  if (!data.confidentialityAccepted) missing.push('Security & confidentiality acknowledgement');
+  if (data.onboardingStep !== 10) missing.push('Final review step');
+  return missing;
+}
+
+export const projectInvitationRespondSchema = z.object({
+  action: z.enum(['accept', 'decline']),
 });
 
 export const companyTeamInviteSchema = z.object({
@@ -163,7 +194,11 @@ export const companyProjectCreateSchema = z.object({
   targetContributorCount: z.number().int().min(1).max(5000),
   visibility: z.enum(['public', 'invite_only', 'qualified_pool']),
   startDate: z.string().trim().max(40),
-  endDate: z.string().trim().max(40),
+  endDate: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => !Number.isNaN(Date.parse(v)), { message: 'End date must be a valid date.' }),
   expectedWeeklyHours: z.number().min(1).max(80),
   milestones: z
     .array(
@@ -210,12 +245,66 @@ export const qaReviewDecisionSchema = z.object({
 export const datasetCreateSchema = z.object({
   name: z.string().trim().min(2).max(140),
   projectId: z.string().trim().max(80).nullable(),
-  dataTypes: z.array(z.string().trim().max(60)).min(1).max(10),
+  dataTypes: z.array(z.string().trim().min(1).max(60)).min(1).max(10),
   schemaSummary: z.string().trim().min(5).max(800),
   itemCount: z.number().int().min(0).max(10000000),
   retentionDays: z.number().int().min(1).max(3650),
   piiRedactionPolicy: z.string().trim().min(3).max(300),
 });
+
+export const datasetUpdateSchema = z
+  .object({
+    name: z.string().trim().min(2).max(140).optional(),
+    projectId: z.string().trim().max(80).nullable().optional(),
+    dataTypes: z.array(z.string().trim().min(1).max(60)).min(1).max(10).optional(),
+    schemaSummary: z.string().trim().min(5).max(800).optional(),
+    itemCount: z.number().int().min(0).max(10000000).optional(),
+    retentionDays: z.number().int().min(1).max(3650).optional(),
+    piiRedactionPolicy: z.string().trim().min(3).max(300).optional(),
+    status: z.enum(['schema_validated', 'archived']).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'At least one dataset field is required.',
+  });
+
+export const companyNotificationCategorySchema = z.enum([
+  'project',
+  'quality',
+  'talent',
+  'billing',
+  'system',
+]);
+
+export const companyPreferencesUpdateSchema = z
+  .object({
+    inAppNotifications: z.boolean().optional(),
+    emailNotifications: z.boolean().optional(),
+    notificationCategories: z
+      .object({
+        project: z.boolean().optional(),
+        quality: z.boolean().optional(),
+        talent: z.boolean().optional(),
+        billing: z.boolean().optional(),
+        system: z.boolean().optional(),
+      })
+      .optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    dateFormat: z.enum(['locale', 'iso']).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'At least one preference field is required.',
+  });
+
+export function isValidTimezone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const adminCsvImportSchema = z.object({
   csvText: z.string().trim().min(10).max(500000),

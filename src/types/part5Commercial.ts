@@ -32,6 +32,67 @@ export const MANAGED_PILOT_STAGES: Array<{
   { key: '12_closeout_expansion', label: '12. Closeout & Expansion', owner: 'Customer Success', gateRequirement: 'Post-pilot retrospective and Model B transition assessment.' },
 ];
 
+export interface PilotMilestone {
+  id: string;
+  pilotId: string;
+  title: string;
+  description: string;
+  dueDate: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'blocked';
+  sortOrder: number;
+  updatedAt: string;
+}
+
+export interface PilotContributor {
+  id: string;
+  pilotId: string;
+  contributorId: string;
+  displayName: string;
+  roleLabel: string;
+  status: string;
+  updatedAt: string;
+}
+
+export interface PilotRisk {
+  id: string;
+  pilotId: string;
+  title: string;
+  description: string;
+  severity: 'low' | 'moderate' | 'high' | 'critical';
+  status: 'open' | 'mitigated' | 'closed';
+  isBlocker: boolean;
+  owner: string;
+  updatedAt: string;
+}
+
+export interface PilotFeedback {
+  id: string;
+  pilotId: string;
+  rating: number;
+  feedback: string;
+  submittedByLabel: string;
+  sourceLabel: string;
+  createdAt: string;
+}
+
+export interface PilotReview {
+  id: string;
+  pilotId: string;
+  action: 'submitted' | 'approved' | 'changes_requested' | 'closed';
+  notes: string;
+  actorId: string | null;
+  createdAt: string;
+}
+
+export interface PilotLifecycle {
+  pilot: ManagedPilotRecord & { objectives?: string; scopeSummary?: string };
+  milestones: PilotMilestone[];
+  contributors: PilotContributor[];
+  risks: PilotRisk[];
+  feedback: PilotFeedback[];
+  reviews: PilotReview[];
+}
+
 export interface ManagedPilotRecord {
   id: string;
   isSyntheticDemo: boolean;
@@ -185,6 +246,16 @@ export interface CrmOpportunity {
   nextAction: string;
   owner: string;
   updatedAt: string;
+}
+
+export interface CrmNote {
+  id: string;
+  organizationId: string | null;
+  opportunityId: string | null;
+  noteType: 'internal_note' | 'finding' | 'relationship_history';
+  noteText: string;
+  createdBy: string | null;
+  createdAt: string;
 }
 
 export interface CrmFollowUp {

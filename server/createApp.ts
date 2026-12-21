@@ -1,9 +1,19 @@
-import crypto from 'node:crypto';
 import express from 'express';
 import { createApiV1Router } from './api/v1/router';
-import { IS_PROD, apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
+import { apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
 import { getPart5CommercialStore } from './repositories/part5CommercialStore';
+import { getSupabaseConfigStatus } from './config/supabase';
+import { getPublicAppUrl, isPreviewAuthEnabled } from './env';
 import { Opportunity } from '../src/types/opportunity';
+import { getSupabaseAdminClient } from './config/supabase';
+import { mapOpportunityRow } from './repositories/supabasePlatformRepository';
+import { getPublicDemonstrations } from './repositories/supabasePart5Repository';
+import { createContactSubmission } from './repositories/supabaseContactRepository';
+import { consumeContactRateLimit } from './repositories/supabaseRateLimitRepository';
+import { isSupabaseConfigured } from './config/supabase';
+import { isEmailConfigured } from './config/email';
+import { isStorageConfigured } from './services/storage';
+import { encryptionAvailable } from './services/identityVerificationService';
 
 interface StoredEnquiry {
   referenceId: string;
@@ -22,52 +32,99 @@ const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
   const app = express();
-  const enquiryRecords: StoredEnquiry[] = [];
+  app.set('trust proxy', 1);
 
   app.use(requestContextMiddleware);
   app.use(corsPolicyMiddleware);
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   app.use('/api/v1', createApiV1Router(sharedCatalog));
 
   app.get('/api/health', (_req, res) => {
+    const supabaseStatus = getSupabaseConfigStatus();
     res.json({
       status: 'ok',
       operatingEntity: 'Orvantis Group LLC',
       apiVersion: 'v1',
-      previewEnabled: !IS_PROD,
+      previewEnabled: isPreviewAuthEnabled(),
       identityProviderConfigured: Boolean(process.env.IDENTITY_VERIFICATION_API_KEY),
+      supabaseConfigured: supabaseStatus.configured,
+      supabaseRequiredKeys: supabaseStatus.requiredKeys,
+      supabaseMissingKeys: supabaseStatus.missingKeys,
+      emailConfigured: isEmailConfigured(),
+      storageConfigured: isStorageConfigured(),
+      identityEvidenceConfigured: encryptionAvailable() && isStorageConfigured(),
     });
   });
 
   // Public synthetic demonstrations (strictly excludes any private admin/CRM/financial data)
-  app.get('/api/demonstrations', (_req, res) => {
-    const part5 = getPart5CommercialStore();
-    const syntheticPilot = part5.managedPilots.find((p) => p.isSyntheticDemo) || null;
+  app.get('/api/demonstrations', async (_req, res) => {
+    let syntheticPilot: Record<string, unknown> | null = null;
+    let deliverables: unknown[] | null = null;
+    try {
+      const persistent = getSupabaseAdminClient() ? await getPublicDemonstrations() : null;
+      if (persistent) {
+        const p = persistent.syntheticPilot;
+        syntheticPilot = {
+          id: p.id,
+          bannerLabel: p.bannerLabel,
+          title: p.title,
+          useCaseCategory: p.useCaseCategory,
+          modality: p.modality,
+          targetTaskCount: p.targetTaskCount,
+          completedTaskCount: p.completedTaskCount,
+          qaMode: p.qaMode,
+          reviewerAgreementPct: p.reviewerAgreementPct,
+          revisionCount: p.revisionCount,
+          deliverableFormat: p.deliverableFormat,
+          closeoutSummary: p.closeoutSummary,
+        };
+        deliverables = persistent.deliverables;
+      }
+    } catch {
+      // Fall back to the built-in synthetic demonstration catalogue.
+    }
+    if (!syntheticPilot || !deliverables) {
+      const part5 = getPart5CommercialStore();
+      const fallbackPilot = part5.managedPilots.find((p) => p.isSyntheticDemo) || null;
+      syntheticPilot = fallbackPilot
+        ? {
+            id: fallbackPilot.id,
+            bannerLabel: fallbackPilot.bannerLabel,
+            title: fallbackPilot.title,
+            useCaseCategory: fallbackPilot.useCaseCategory,
+            modality: fallbackPilot.modality,
+            targetTaskCount: fallbackPilot.targetTaskCount,
+            completedTaskCount: fallbackPilot.completedTaskCount,
+            qaMode: fallbackPilot.qaMode,
+            reviewerAgreementPct: fallbackPilot.reviewerAgreementPct,
+            revisionCount: fallbackPilot.revisionCount,
+            deliverableFormat: fallbackPilot.deliverableFormat,
+            closeoutSummary: fallbackPilot.closeoutSummary,
+          }
+        : null;
+      deliverables = part5.sampleDeliverables;
+    }
     res.json({
       ok: true,
       banner: 'OPPSIFT DEMONSTRATION MATERIAL — SYNTHETIC DATA',
-      syntheticPilot: syntheticPilot
-        ? {
-            id: syntheticPilot.id,
-            bannerLabel: syntheticPilot.bannerLabel,
-            title: syntheticPilot.title,
-            useCaseCategory: syntheticPilot.useCaseCategory,
-            modality: syntheticPilot.modality,
-            targetTaskCount: syntheticPilot.targetTaskCount,
-            completedTaskCount: syntheticPilot.completedTaskCount,
-            qaMode: syntheticPilot.qaMode,
-            reviewerAgreementPct: syntheticPilot.reviewerAgreementPct,
-            revisionCount: syntheticPilot.revisionCount,
-            deliverableFormat: syntheticPilot.deliverableFormat,
-            closeoutSummary: syntheticPilot.closeoutSummary,
-          }
-        : null,
-      deliverables: part5.sampleDeliverables,
+      syntheticPilot,
+      deliverables,
     });
   });
 
-  app.get('/api/opportunities', (req, res) => {
+  app.get('/api/opportunities', async (req, res) => {
+    let persistentOpportunities: Opportunity[] = [];
+    const admin = getSupabaseAdminClient();
+    if (admin) {
+      const { data, error } = await admin
+        .from('opportunities')
+        .select('*')
+        .eq('publication_status', 'published');
+      if (!error && data && data.length > 0) {
+        persistentOpportunities = data.map((row) => mapOpportunityRow(row as Record<string, unknown>));
+      }
+    }
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const expertise = typeof req.query.expertise === 'string' ? req.query.expertise.trim().toLowerCase() : '';
@@ -83,7 +140,8 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     const page = Math.max(1, Number(req.query.page || 1) || 1);
     const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize || 12) || 12));
 
-    const publishedOnly = sharedCatalog.filter((item) => item.publicationStatus === 'published');
+    const sourceCatalog = persistentOpportunities.length > 0 ? persistentOpportunities : sharedCatalog;
+    const publishedOnly = sourceCatalog.filter((item) => item.publicationStatus === 'published');
 
     const filtered = publishedOnly.filter((item) => {
       if (q) {
@@ -144,14 +202,27 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     });
   });
 
-  app.get('/api/opportunities/:slug', (req, res) => {
+  app.get('/api/opportunities/:slug', async (req, res) => {
     const slug = (req.params.slug || '').trim().toLowerCase();
     if (!SLUG_REGEX.test(slug) || slug.length > 160) {
       res.status(400).json({ error: 'Invalid opportunity slug.' });
       return;
     }
 
-    const match = sharedCatalog.find((item) => item.slug === slug && item.publicationStatus === 'published');
+    let match: Opportunity | undefined;
+    const admin = getSupabaseAdminClient();
+    if (admin) {
+      const { data, error } = await admin
+        .from('opportunities')
+        .select('*')
+        .eq('slug', slug)
+        .eq('publication_status', 'published')
+        .maybeSingle();
+      if (!error && data) match = mapOpportunityRow(data as Record<string, unknown>);
+    }
+    if (!match) {
+      match = sharedCatalog.find((item) => item.slug === slug && item.publicationStatus === 'published');
+    }
     if (!match) {
       res.status(404).json({ error: 'Opportunity not found.' });
       return;
@@ -159,7 +230,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     res.json(match);
   });
 
-  app.post('/api/contact', (req, res) => {
+  app.post('/api/contact', async (req, res) => {
     const body = req.body as Record<string, unknown>;
     const fullName = typeof body?.fullName === 'string' ? body.fullName.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim() : '';
@@ -195,26 +266,43 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     ]);
     const safeTopic = allowedTopics.has(topic) ? topic : 'general';
 
-    const referenceId = `OPP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const receivedAt = new Date().toISOString();
+    if (!isSupabaseConfigured()) {
+      res.status(503).json({ error: 'Contact submission storage is not configured.' });
+      return;
+    }
 
-    if (enquiryRecords.length >= 500) enquiryRecords.shift();
-    enquiryRecords.push({
-      referenceId,
-      fullName,
-      email,
-      organizationName: organizationName.slice(0, 160),
-      topic: safeTopic,
-      country,
-      message,
-      receivedAt,
-    });
+    // Shared atomic per-IP rate limiting (database-backed).
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    let rateResult: { allowed: boolean; count: number };
+    try {
+      rateResult = await consumeContactRateLimit(ip);
+    } catch {
+      res.status(503).json({ error: 'Contact submission storage is not available.' });
+      return;
+    }
+    if (!rateResult.allowed) {
+      res.status(429).json({ error: 'Too many enquiries from this address. Please try again later.' });
+      return;
+    }
 
-    res.status(201).json({
-      referenceId,
-      receivedAt,
-      message: 'Your enquiry has been recorded. An OppSift representative will follow up using the email address provided.',
-    });
+    try {
+      const { referenceId, receivedAt } = await createContactSubmission({
+        fullName,
+        email,
+        organizationName: organizationName.slice(0, 160),
+        topic: safeTopic,
+        country,
+        message,
+      });
+      res.status(201).json({
+        referenceId,
+        receivedAt,
+        message:
+          'Your enquiry has been recorded. An OppSift representative will follow up using the email address provided. (No automated email has been sent.)',
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to record your enquiry right now. Please try again later.' });
+    }
   });
 
   app.get('/api/verification/architecture', (_req, res) => {
@@ -274,7 +362,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
 
   app.get('/sitemap.xml', (req, res) => {
     const baseUrl =
-      process.env.APP_URL || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+      getPublicAppUrl() || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
     const staticPaths = [
       '/',
       '/platform',

@@ -24,7 +24,7 @@ import {
 } from '../../types/platformExtended';
 
 export function AdminDashboardPage() {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [metrics, setMetrics] = useState<Record<string, number> | null>(null);
 
@@ -33,7 +33,7 @@ export function AdminDashboardPage() {
     async function load() {
       const res = await platformApiFetch<{ metrics: Record<string, number> }>(
         '/api/v1/admin/overview',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled) {
         setMetrics(res.data?.metrics || null);
@@ -44,7 +44,7 @@ export function AdminDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   return (
     <AdminShell
@@ -97,7 +97,7 @@ export function AdminDashboardPage() {
 
 export function AdminContributorsPage() {
   const { contributorId } = useParams();
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<ContributorPortfolio[]>([]);
 
@@ -106,7 +106,7 @@ export function AdminContributorsPage() {
     async function load() {
       const res = await platformApiFetch<{ contributors: ContributorPortfolio[] }>(
         '/api/v1/admin/contributors',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled) {
         setItems(res.data?.contributors || []);
@@ -117,7 +117,7 @@ export function AdminContributorsPage() {
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   const focused = contributorId ? items.find((c) => c.uid === contributorId) : null;
 
@@ -172,7 +172,7 @@ export function AdminContributorsPage() {
 
 export function AdminCompaniesPage() {
   const { companyId } = useParams();
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOrganization[]>([]);
@@ -181,7 +181,7 @@ export function AdminCompaniesPage() {
     setLoading(true);
     const res = await platformApiFetch<{ companies: CompanyOrganization[] }>(
       '/api/v1/admin/companies',
-      { token: previewToken },
+      { token: sessionToken },
     );
     setCompanies(res.data?.companies || []);
     setLoading(false);
@@ -189,12 +189,12 @@ export function AdminCompaniesPage() {
 
   useEffect(() => {
     void load();
-  }, [previewToken]);
+  }, [sessionToken]);
 
   async function updateStatus(orgId: string, verificationStatus: CompanyOrganization['verificationStatus']) {
     const res = await platformApiFetch<{ company: CompanyOrganization }>(
       `/api/v1/admin/companies/${orgId}/status`,
-      { method: 'PATCH', token: previewToken, body: { verificationStatus } },
+      { method: 'PATCH', token: sessionToken, body: { verificationStatus } },
     );
     if (res.ok && res.data) {
       setCompanies((prev) => prev.map((c) => (c.id === orgId ? res.data!.company : c)));
@@ -270,7 +270,7 @@ export function AdminCompaniesPage() {
 
 export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'projects' | 'reviews' }) {
   const { projectId } = useParams();
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<CompanyProject[]>([]);
@@ -280,7 +280,7 @@ export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'pro
     async function load() {
       const res = await platformApiFetch<{ projects: CompanyProject[] }>(
         '/api/v1/admin/projects',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled) {
         setProjects(res.data?.projects || []);
@@ -291,12 +291,12 @@ export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'pro
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   async function changeProjectStatus(id: string, status: CompanyProject['status']) {
     const res = await platformApiFetch<{ project: CompanyProject }>(
       `/api/v1/admin/projects/${id}/status`,
-      { method: 'PATCH', token: previewToken, body: { status } },
+      { method: 'PATCH', token: sessionToken, body: { status } },
     );
     if (res.ok && res.data) {
       setProjects((prev) => prev.map((p) => (p.id === id ? res.data!.project : p)));
@@ -367,7 +367,7 @@ export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'pro
 }
 
 export function AdminVerificationsPage() {
-  const { previewToken } = usePlatformSession();
+  const { sessionToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [queue, setQueue] = useState<AdminVerificationQueueItem[]>([]);
@@ -377,7 +377,7 @@ export function AdminVerificationsPage() {
     async function load() {
       const res = await platformApiFetch<{ verifications: AdminVerificationQueueItem[] }>(
         '/api/v1/admin/verifications',
-        { token: previewToken },
+        { token: sessionToken },
       );
       if (!cancelled) {
         setQueue(res.data?.verifications || []);
@@ -388,14 +388,14 @@ export function AdminVerificationsPage() {
     return () => {
       cancelled = true;
     };
-  }, [previewToken]);
+  }, [sessionToken]);
 
   async function decide(id: string, status: 'verified' | 'rejected' | 'action_required') {
     const res = await platformApiFetch<{ verification: AdminVerificationQueueItem }>(
       `/api/v1/admin/verifications/${id}/decision`,
       {
         method: 'POST',
-        token: previewToken,
+        token: sessionToken,
         body: { status, reviewerNotes: `Reviewed via Admin Console (${status})` },
       },
     );

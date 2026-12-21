@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Response } from 'express';
 import type { CompanyTeamRole, PlatformAccountRole } from '../../src/types/platformExtended';
-import { IS_PROD, RequestWithContext } from './security';
+import { getPreviewSigningSecret, isPreviewAuthEnabled } from '../env';
+import type { RequestWithContext } from './security';
+
+export interface OrganizationMembershipClaim {
+  organizationId: string;
+  organizationName?: string;
+  teamRole: CompanyTeamRole;
+}
 
 export interface VerifiedSessionClaims {
   uid: string;
@@ -12,17 +19,22 @@ export interface VerifiedSessionClaims {
   organizationId?: string;
   organizationName?: string;
   teamRole?: CompanyTeamRole;
+  organizationMemberships?: OrganizationMembershipClaim[];
   isPreviewAccount: boolean;
   exp: number;
+  authSource?: 'preview' | 'supabase';
+}
+
+export interface AuthFailure {
+  status: number;
+  code: string;
+  message: string;
 }
 
 export interface AuthenticatedRequest extends RequestWithContext {
   auth?: VerifiedSessionClaims;
+  authFailure?: AuthFailure;
 }
-
-// Ephemeral per-boot signing key for development preview sessions or process-configured secret
-const SIGNING_SECRET =
-  process.env.SESSION_SIGNING_SECRET || crypto.randomBytes(32).toString('hex');
 
 function base64UrlEncode(input: Buffer | string): string {
   return Buffer.from(input)
@@ -42,8 +54,12 @@ export function issueSessionToken(
   claims: Omit<VerifiedSessionClaims, 'exp'>,
   ttlSeconds = 60 * 60 * 8,
 ): string {
-  if (IS_PROD && claims.isPreviewAccount) {
-    throw new Error('Preview tokens cannot be issued in production.');
+  const signingSecret = getPreviewSigningSecret();
+  if (!isPreviewAuthEnabled() || !signingSecret) {
+    throw new Error('Preview authentication is disabled in this environment.');
+  }
+  if (!claims.isPreviewAccount) {
+    throw new Error('Only development preview accounts can receive preview tokens.');
   }
   const payload: VerifiedSessionClaims = {
     ...claims,
@@ -52,13 +68,16 @@ export function issueSessionToken(
   const encodedHeader = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'OSPT' }));
   const encodedPayload = base64UrlEncode(JSON.stringify(payload));
   const signature = crypto
-    .createHmac('sha256', SIGNING_SECRET)
+    .createHmac('sha256', signingSecret)
     .update(`${encodedHeader}.${encodedPayload}`)
     .digest();
   return `${encodedHeader}.${encodedPayload}.${base64UrlEncode(signature)}`;
 }
 
 export function verifySessionToken(token: string): VerifiedSessionClaims | null {
+  const signingSecret = getPreviewSigningSecret();
+  if (!isPreviewAuthEnabled() || !signingSecret) return null;
+
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [headerPart, payloadPart, sigPart] = parts;
@@ -66,7 +85,7 @@ export function verifySessionToken(token: string): VerifiedSessionClaims | null 
 
   try {
     const expectedSig = crypto
-      .createHmac('sha256', SIGNING_SECRET)
+      .createHmac('sha256', signingSecret)
       .update(`${headerPart}.${payloadPart}`)
       .digest();
     const actualSig = base64UrlDecode(sigPart);
@@ -84,7 +103,7 @@ export function verifySessionToken(token: string): VerifiedSessionClaims | null 
 
     if (!parsed || typeof parsed.exp !== 'number') return null;
     if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
-    if (IS_PROD && parsed.isPreviewAccount) return null;
+    if (!parsed.isPreviewAccount) return null;
 
     return parsed;
   } catch {
@@ -113,6 +132,14 @@ export function requireAuth(
   res: Response,
   next: NextFunction,
 ) {
+  if (req.authFailure) {
+    res.status(req.authFailure.status).json({
+      ok: false,
+      requestId: req.requestId,
+      error: { code: req.authFailure.code, message: req.authFailure.message },
+    });
+    return;
+  }
   if (!req.auth) {
     res.status(401).json({
       ok: false,
@@ -169,12 +196,19 @@ export function requireCompanyPermission(
       return;
     }
     if (req.auth.role !== 'company' || !req.auth.organizationId) {
+      const needsOrganizationSelection =
+        req.auth.role === 'company' &&
+        (req.auth.organizationMemberships?.length || 0) > 1;
       res.status(403).json({
         ok: false,
         requestId: req.requestId,
         error: {
-          code: 'forbidden_tenant',
-          message: 'Organization membership required.',
+          code: needsOrganizationSelection
+            ? 'organization_context_required'
+            : 'forbidden_tenant',
+          message: needsOrganizationSelection
+            ? 'Select one of your authorized organizations for this request.'
+            : 'Organization membership required.',
         },
       });
       return;

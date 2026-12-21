@@ -39,6 +39,7 @@ import { AssessmentResultsPage } from './pages/contributor/AssessmentResultsPage
 import { AssessmentsCenterPage } from './pages/contributor/AssessmentsCenterPage';
 import { AssessmentWorkspacePage } from './pages/contributor/AssessmentWorkspacePage';
 import { ContributorDashboardPage } from './pages/contributor/ContributorDashboardPage';
+import { ContributorInvitationsPage } from './pages/contributor/ContributorInvitationsPage';
 import { ContributorOnboardingPage } from './pages/contributor/ContributorOnboardingPage';
 import { ContributorOpportunitiesPage } from './pages/contributor/ContributorOpportunitiesPage';
 import {
@@ -63,18 +64,23 @@ import { TaskWorkspacePage } from './pages/contributor/TaskWorkspacePage';
 import { TimeTrackingPage } from './pages/contributor/TimeTrackingPage';
 import {
   IdentityVerificationPage,
+  IdentityPrivacyCentrePage,
   LinkedInVerificationPage,
   VerificationOverviewPage,
 } from './pages/contributor/VerificationPages';
 import { CompanyDashboardPage } from './pages/company/CompanyDashboardPage';
 import { CompanyOnboardingPage } from './pages/company/CompanyOnboardingPage';
 import {
-  CompanyAnalyticsPage,
   CompanyBillingPages,
-  CompanyDataPages,
   CompanyOrgPages,
   CompanyQualityPages,
 } from './pages/company/CompanyOperationsPages';
+import {
+  CompanyAnalyticsPage,
+  CompanyDataPages,
+} from './pages/company/CompanyDataAnalyticsPages';
+import { CompanyNotificationsPage } from './pages/company/CompanyNotificationsPage';
+import { CompanyPreferencesPage } from './pages/company/CompanyPreferencesPage';
 import {
   CompanyProjectDetailPage,
   CompanyProjectsListPage,
@@ -110,12 +116,14 @@ import {
   AdminCustomerDiscoveryPage,
 } from './pages/admin/AdminDiscoveryAndCrmPages';
 import { AdminCommercialPages } from './pages/admin/AdminCommercialPricingPages';
+import { AdminContactSubmissionsPage } from './pages/admin/AdminContactSubmissionsPage';
 import {
   AdminDemoStudioPage,
   AdminEnterpriseReadinessPage,
   AdminTechnicalReadinessPage,
 } from './pages/admin/AdminReadinessAndDemoStudioPages';
 import { AdminSupabasePage } from './pages/admin/AdminSupabasePage';
+import { AdminIdentityVerificationPage } from './pages/admin/AdminIdentityPages';
 
 
 function NotFoundPage() {
@@ -405,6 +413,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/contributor/privacy/identity"
+                  element={
+                    <ContributorRouteGuard>
+                      <IdentityPrivacyCentrePage />
+                    </ContributorRouteGuard>
+                  }
+                />
+                <Route
                   path="/contributor/verification/linkedin"
                   element={
                     <ContributorRouteGuard>
@@ -501,6 +517,14 @@ export default function App() {
                   element={
                     <ContributorRouteGuard>
                       <ContributorSubmissionsPage />
+                    </ContributorRouteGuard>
+                  }
+                />
+                <Route
+                  path="/contributor/invitations"
+                  element={
+                    <ContributorRouteGuard>
+                      <ContributorInvitationsPage />
                     </ContributorRouteGuard>
                   }
                 />
@@ -628,7 +652,15 @@ export default function App() {
                   path="/company/notifications"
                   element={
                     <CompanyRouteGuard>
-                      <CompanyOrgPages section="notifications" />
+                      <CompanyNotificationsPage />
+                    </CompanyRouteGuard>
+                  }
+                />
+                <Route
+                  path="/company/preferences"
+                  element={
+                    <CompanyRouteGuard>
+                      <CompanyPreferencesPage />
                     </CompanyRouteGuard>
                   }
                 />
@@ -983,6 +1015,22 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/admin/identity"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminIdentityVerificationPage />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/identity/:caseId"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminIdentityVerificationPage />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
                   path="/admin/finance"
                   element={
                     <AdminRouteGuard>
@@ -1166,6 +1214,22 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/admin/crm/contacts"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="contacts" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/crm/notes"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="notes" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
                   path="/admin/crm/opportunities"
                   element={
                     <AdminRouteGuard>
@@ -1211,6 +1275,15 @@ export default function App() {
                   element={
                     <AdminRouteGuard>
                       <AdminCommercialPages tab="quotation_detail" />
+                    </AdminRouteGuard>
+                  }
+                />
+
+                <Route
+                  path="/admin/contact-submissions"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminContactSubmissionsPage />
                     </AdminRouteGuard>
                   }
                 />
@@ -1422,6 +1495,22 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/admin/crm/contacts"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="contacts" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/crm/notes"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminCrmPage tab="notes" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
                   path="/admin/crm/opportunities"
                   element={
                     <AdminRouteGuard>
@@ -1615,6 +1704,14 @@ export default function App() {
                   element={
                     <AdminRouteGuard>
                       <AdminGovernancePages view="roles" />
+                    </AdminRouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/accounts"
+                  element={
+                    <AdminRouteGuard>
+                      <AdminGovernancePages view="accounts" />
                     </AdminRouteGuard>
                   }
                 />

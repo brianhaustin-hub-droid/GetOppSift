@@ -1,32 +1,14 @@
 import React, { useState } from 'react';
-import { Database, Shield, CheckCircle2, AlertCircle, RefreshCw, Key, Copy, Check, ExternalLink } from 'lucide-react';
+import { Database, CheckCircle2, AlertCircle, RefreshCw, Copy, Check } from 'lucide-react';
 import { AdminShell } from '../../components/admin/AdminShell';
-import { readSupabaseEnvConfig, saveSupabaseConfig, clearSupabaseConfig, isSupabaseConfigured, getSupabaseClient } from '../../lib/supabaseClient';
+import { getSupabaseClient, getSupabaseEnvStatus, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { useToast } from '../../hooks/useToast';
 
 export function AdminSupabasePage() {
-  const [config, setConfig] = useState(readSupabaseEnvConfig());
-  const [urlInput, setUrlInput] = useState(config.supabaseUrl);
-  const [keyInput, setKeyInput] = useState(config.supabaseAnonKey);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [copiedSql, setCopiedSql] = useState(false);
   const { pushToast } = useToast();
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveSupabaseConfig(urlInput, keyInput);
-    setConfig(readSupabaseEnvConfig());
-    pushToast({ tone: 'success', title: 'Supabase configuration saved successfully' });
-  };
-
-  const handleDisconnect = () => {
-    clearSupabaseConfig();
-    setUrlInput('');
-    setKeyInput('');
-    setConfig(readSupabaseEnvConfig());
-    pushToast({ tone: 'info', title: 'Supabase configuration cleared. Fell back to local memory mode.' });
-  };
 
   const handleTestConnection = async () => {
     setTesting(true);
@@ -34,10 +16,10 @@ export function AdminSupabasePage() {
     try {
       const client = getSupabaseClient();
       if (!client) {
-        throw new Error('Supabase URL and Anon Key are required.');
+        throw new Error('Supabase URL and publishable key are required.');
       }
       const { error } = await client.from('_health_check').select('*').limit(1);
-      if (error && error.code !== 'PGRST116' && error.code !== '42P01') {
+      if (error && error.code !== 'PGRST116' && error.code !== '42P01' && error.code !== 'PGRST205') {
         throw error;
       }
       setTestResult({ success: true, message: 'Successfully connected to Supabase PostgreSQL database!' });
@@ -100,11 +82,12 @@ alter table public.quotations enable row level security;
   };
 
   const configured = isSupabaseConfigured();
+  const envStatus = getSupabaseEnvStatus();
 
   return (
     <AdminShell
       title="Supabase Backend & Database Integration"
-      subtitle="Connect your Supabase project for persistent PostgreSQL storage and authentication."
+      subtitle="Supabase project status for PostgreSQL storage and authentication."
     >
       <div className="space-y-6 max-w-4xl">
         <div className="bg-white rounded-2xl border border-[#ECECF5] p-6 shadow-xs space-y-6">
@@ -120,7 +103,7 @@ alter table public.quotations enable row level security;
             </div>
             <span className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center space-x-1.5 ${configured ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
               <span className={`w-2 h-2 rounded-full ${configured ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`}></span>
-              <span>{configured ? 'Connected & Active' : 'Local Memory Fallback Mode'}</span>
+              <span>{configured ? 'Configured' : 'Local Memory Fallback Mode'}</span>
             </span>
           </div>
 
@@ -131,72 +114,42 @@ alter table public.quotations enable row level security;
             </div>
           )}
 
-          <form onSubmit={handleSave} className="space-y-5">
-            <div>
-              <label className="block text-xs font-semibold text-[#192448] uppercase tracking-wider mb-1.5">
-                Supabase Project URL
-              </label>
-              <div className="relative">
-                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#737B91]">
-                  <Database className="w-4 h-4" />
-                </span>
-                <input
-                  type="url"
-                  value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="https://your-project.supabase.co"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#ECECF5] bg-[#F8F8FF] text-sm focus:outline-none focus:ring-2 focus:ring-[#7143EC]"
-                />
+          <div className="space-y-3">
+            <p className="text-sm text-[#4C5570]">
+              Supabase connection values are supplied by environment configuration.
+              Credentials can no longer be entered or stored in the browser. Use the
+              browser-safe variables <code>VITE_SUPABASE_URL</code> and{' '}
+              <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>.
+            </p>
+            {envStatus.missingKeys.length > 0 && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 space-y-1">
+                {envStatus.missingKeys.map((key) => (
+                  <p key={key}>
+                    Missing: <code>{key}</code>
+                  </p>
+                ))}
               </div>
-            </div>
+            )}
+            {envStatus.invalidKeys.length > 0 && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 space-y-1">
+                {envStatus.invalidKeys.map((problem) => (
+                  <p key={problem.key}>{problem.message}</p>
+                ))}
+              </div>
+            )}
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#192448] uppercase tracking-wider mb-1.5">
-                Supabase Anon / Public API Key
-              </label>
-              <div className="relative">
-                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#737B91]">
-                  <Key className="w-4 h-4" />
-                </span>
-                <input
-                  type="password"
-                  value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#ECECF5] bg-[#F8F8FF] text-xs font-mono text-[#192448] focus:outline-none focus:ring-2 focus:ring-[#7143EC]"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between pt-2 gap-3">
-              <div className="flex items-center space-x-3">
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-[#7143EC] hover:bg-[#5e34cd] text-white rounded-xl text-sm font-semibold shadow-xs transition-colors"
-                >
-                  Save Supabase Settings
-                </button>
-                <button
-                  type="button"
-                  onClick={handleTestConnection}
-                  disabled={testing || !urlInput || !keyInput}
-                  className="px-4 py-2.5 bg-[#F8F8FF] hover:bg-[#ECECF5] text-[#192448] rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 flex items-center space-x-2 border border-[#ECECF5]"
-                >
-                  <RefreshCw className={`w-4 h-4 ${testing ? 'animate-spin' : ''}`} />
-                  <span>{testing ? 'Testing...' : 'Test Connection'}</span>
-                </button>
-              </div>
-              {configured && (
-                <button
-                  type="button"
-                  onClick={handleDisconnect}
-                  className="text-xs text-rose-600 hover:text-rose-700 font-semibold underline"
-                >
-                  Disconnect & Reset
-                </button>
-              )}
-            </div>
-          </form>
+          <div className="flex flex-wrap items-center justify-between pt-2 gap-3">
+            <button
+              type="button"
+              onClick={handleTestConnection}
+              disabled={testing || !configured}
+              className="px-4 py-2.5 bg-[#F8F8FF] hover:bg-[#ECECF5] text-[#192448] rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 flex items-center space-x-2 border border-[#ECECF5]"
+            >
+              <RefreshCw className={`w-4 h-4 ${testing ? 'animate-spin' : ''}`} />
+              <span>{testing ? 'Testing...' : 'Test Connection'}</span>
+            </button>
+          </div>
         </div>
 
         {/* SQL Schema Section */}

@@ -1,9 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { User } from 'firebase/auth';
-import { getMissingFirebaseEnvKeys, isFirebaseConfigured } from '../lib/firebase';
+import {
+  getMissingSupabaseEnvKeys,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from '../lib/supabaseClient';
 import {
   loginWithEmail,
   logoutAccount,
+  mapSupabaseUser,
   refreshEmailVerificationStatus,
   registerWithEmail,
   resendVerificationEmail,
@@ -11,14 +15,15 @@ import {
   signInWithGoogle,
   subscribeAuthState,
 } from '../services/authService';
-import { AccountType, RegisterPayload, UserProfile } from '../types/auth';
+import { AccountType, AuthUser, RegisterPayload, UserProfile } from '../types/auth';
 
 interface AuthContextValue {
-  user: User | null;
+  user: AuthUser | null;
   profile: UserProfile | null;
+  accessToken: string | null;
   authReady: boolean;
-  firebaseConfigured: boolean;
-  missingFirebaseKeys: string[];
+  supabaseConfigured: boolean;
+  missingSupabaseKeys: string[];
   signInGoogle: (accountType?: AccountType, organizationName?: string) => Promise<UserProfile>;
   signInEmail: (email: string, password: string, rememberMe: boolean) => Promise<UserProfile>;
   registerEmail: (payload: RegisterPayload) => Promise<UserProfile>;
@@ -31,17 +36,19 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  const firebaseConfigured = isFirebaseConfigured();
-  const missingFirebaseKeys = getMissingFirebaseEnvKeys();
+  const supabaseConfigured = isSupabaseConfigured();
+  const missingSupabaseKeys = getMissingSupabaseEnvKeys();
 
   useEffect(() => {
-    const unsubscribe = subscribeAuthState((fbUser, userProfile) => {
-      setUser(fbUser);
-      setProfile(userProfile);
+    const unsubscribe = subscribeAuthState((nextUser, nextProfile, nextAccessToken) => {
+      setUser(nextUser);
+      setProfile(nextProfile);
+      setAccessToken(nextAccessToken);
       setAuthReady(true);
     });
     return unsubscribe;
@@ -59,6 +66,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInEmail = useCallback(
     async (email: string, password: string, rememberMe: boolean) => {
       const nextProfile = await loginWithEmail(email, password, rememberMe);
+      // Hydrate auth state before the caller navigates so route guards do not
+      // bounce the just-signed-in user back to /login.
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const { data } = await supabase.auth.getSession();
+        if (data.session?.user) {
+          setUser(mapSupabaseUser(data.session.user));
+          setAccessToken(data.session.access_token);
+          setAuthReady(true);
+        }
+      }
       setProfile(nextProfile);
       return nextProfile;
     },
@@ -78,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshVerification = useCallback(async () => {
     const verified = await refreshEmailVerificationStatus();
     if (verified) {
+      setUser((prev) => (prev ? { ...prev, emailVerified: true } : prev));
       setProfile((prev) => (prev ? { ...prev, emailVerified: true } : prev));
     }
     return verified;
@@ -91,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await logoutAccount();
     setUser(null);
     setProfile(null);
+    setAccessToken(null);
   }, []);
 
   return (
@@ -98,9 +118,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         profile,
+        accessToken,
         authReady,
-        firebaseConfigured,
-        missingFirebaseKeys,
+        supabaseConfigured,
+        missingSupabaseKeys,
         signInGoogle,
         signInEmail,
         registerEmail,
