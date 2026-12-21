@@ -3,7 +3,7 @@ import { createApiV1Router } from './api/v1/router';
 import { apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
 import { getPart5CommercialStore } from './repositories/part5CommercialStore';
 import { getSupabaseConfigStatus } from './config/supabase';
-import { isPreviewAuthEnabled } from './env';
+import { getPublicAppUrl, isPreviewAuthEnabled } from './env';
 import { Opportunity } from '../src/types/opportunity';
 import { getSupabaseAdminClient } from './config/supabase';
 import { mapOpportunityRow } from './repositories/supabasePlatformRepository';
@@ -32,6 +32,7 @@ const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(requestContextMiddleware);
   app.use(corsPolicyMiddleware);
@@ -361,7 +362,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
 
   app.get('/sitemap.xml', (req, res) => {
     const baseUrl =
-      process.env.APP_URL || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+      getPublicAppUrl() || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
     const staticPaths = [
       '/',
       '/platform',

@@ -76,6 +76,12 @@ export function getTrustedPlatformOwners(): string[] {
     .filter(Boolean);
 }
 
+export function getPublicAppUrl(): string {
+  return (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '')
+    .trim()
+    .replace(/\/$/, '');
+}
+
 export function logPreviewConfigurationStatus(): void {
   if (previewConfigWarning) {
     console.warn(previewConfigWarning);

@@ -1,3 +1,5 @@
+import { getPublicAppUrl } from '../../env';
+
 export interface EmailContent {
   subject: string;
   html: string;
@@ -61,7 +63,7 @@ function layout(title: string, bodyHtml: string, button?: { label: string; url: 
 }
 
 function buttonUrlOrFallback(url: string | undefined, fallbackPath: string): string {
-  const base = (process.env.APP_URL || '').trim().replace(/\/$/, '');
+  const base = getPublicAppUrl();
   if (url && /^https?:\/\//i.test(url)) return url;
   if (base) return `${base}${fallbackPath}`;
   return fallbackPath;

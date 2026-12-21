@@ -2,6 +2,7 @@ import express, { NextFunction, Response } from 'express';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 import { requireAuth, requireCompanyPermission, requireRole } from '../../middleware/auth';
+import { getPublicAppUrl } from '../../env';
 import {
   adminAssessmentCreateSchema,
   adminCsvImportSchema,
@@ -854,7 +855,7 @@ export function createPersistentSupabaseRouter() {
           const content = teamInvitationEmail({
             organizationName: bundle?.organization?.name || 'OppSift Company',
             role: parsed.data.role,
-            acceptUrl: `${(process.env.APP_URL || '').replace(/\/$/, '')}/company/team`,
+            acceptUrl: `${getPublicAppUrl()}/company/team`,
           });
           const result = await sendEmail({
             to: parsed.data.email,
@@ -1020,7 +1021,7 @@ export function createPersistentSupabaseRouter() {
             companyName: project?.organizationName || 'OppSift Company',
             projectTitle: invitation.projectTitle,
             message: invitation.message,
-            acceptUrl: `${(process.env.APP_URL || '').replace(/\/$/, '')}/contributor/projects`,
+            acceptUrl: `${getPublicAppUrl()}/contributor/projects`,
           });
           const result = await sendEmail({
             to: recipientEmail,
@@ -1077,7 +1078,7 @@ export function createPersistentSupabaseRouter() {
             companyName: project?.organizationName || 'OppSift Company',
             projectTitle: invitation.projectTitle,
             message: invitation.message,
-            acceptUrl: `${(process.env.APP_URL || '').replace(/\/$/, '')}/contributor/projects`,
+            acceptUrl: `${getPublicAppUrl()}/contributor/projects`,
           });
           const result = await sendEmail({
             to: recipientEmail,
