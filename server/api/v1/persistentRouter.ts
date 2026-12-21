@@ -1415,15 +1415,10 @@ export function createPersistentSupabaseRouter() {
       return;
     }
     try {
-      const company = await updateOrganization(req.params.orgId, { verificationStatus: status });
-      await writeAudit({
+      const company = await updateOrganization(req.params.orgId, { verificationStatus: status }, {
         actorId: req.auth!.uid,
         actorEmail: req.auth!.email,
         actorRole: 'admin',
-        action: 'admin_company_status_updated',
-        targetType: 'organization',
-        targetId: company.id,
-        summary: `Set organization "${company.name}" verificationStatus to ${status}`,
         requestId: req.requestId,
       });
       res.json({ ok: true, requestId: req.requestId, company });
@@ -1806,15 +1801,10 @@ export function createPersistentSupabaseRouter() {
     const parsed = adminVerificationDecisionSchema.safeParse(req.body);
     if (!parsed.success) return validation(req, res, parsed.error.flatten());
     try {
-      const verification = await decideVerification(req.params.id, parsed.data);
-      await writeAudit({
+      const verification = await decideVerification(req.params.id, parsed.data, {
         actorId: req.auth!.uid,
         actorEmail: req.auth!.email,
         actorRole: 'admin',
-        action: 'admin_verification_decision',
-        targetType: verification.subjectType,
-        targetId: verification.subjectId,
-        summary: `Verification review for ${verification.subjectName} marked ${parsed.data.status}`,
         requestId: req.requestId,
       });
       res.json({ ok: true, requestId: req.requestId, verification });
@@ -1870,7 +1860,20 @@ export function createPersistentSupabaseRouter() {
 
   router.get('/admin/audit-logs', async (req: AuthenticatedRequest, res) => {
     try {
-      res.json({ ok: true, requestId: req.requestId, logs: await listAuditLogs() });
+      const qs = (key: string) => (typeof req.query[key] === 'string' ? (req.query[key] as string) : undefined);
+      const page = await listAuditLogs({
+        q: qs('q'),
+        action: qs('action'),
+        actor: qs('actor'),
+        target: qs('target'),
+        targetType: qs('targetType'),
+        organizationId: qs('organizationId'),
+        from: qs('from'),
+        to: qs('to'),
+        page: qs('page') ? Number(qs('page')) : undefined,
+        pageSize: qs('pageSize') ? Number(qs('pageSize')) : undefined,
+      });
+      res.json({ ok: true, requestId: req.requestId, ...page });
     } catch (error) {
       sendError(req, res, error);
     }

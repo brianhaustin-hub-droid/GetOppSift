@@ -42,6 +42,7 @@ import {
 } from '../../repositories/devMemoryStore';
 import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
 import { buildMatchCandidateFromPortfolio } from '../../services/matchingService';
+import { filterAuditLogsInMemory } from '../../services/auditLogQuery';
 import { buildCompanyContributorProfile } from '../../services/companyTalentService';
 import {
   adminAssessmentCreateSchema,
@@ -3813,11 +3814,20 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
   });
 
   router.get('/admin/audit-logs', (req: AuthenticatedRequest, res) => {
-    res.json({
-      ok: true,
-      requestId: req.requestId,
-      logs: store.auditLogs,
+    const qs = (key: string) => (typeof req.query[key] === 'string' ? (req.query[key] as string) : undefined);
+    const page = filterAuditLogsInMemory(store.auditLogs, {
+      q: qs('q'),
+      action: qs('action'),
+      actor: qs('actor'),
+      target: qs('target'),
+      targetType: qs('targetType'),
+      organizationId: qs('organizationId'),
+      from: qs('from'),
+      to: qs('to'),
+      page: qs('page') ? Number(qs('page')) : undefined,
+      pageSize: qs('pageSize') ? Number(qs('pageSize')) : undefined,
     });
+    res.json({ ok: true, requestId: req.requestId, ...page });
   });
 
   router.get('/admin/settings', (req: AuthenticatedRequest, res) => {

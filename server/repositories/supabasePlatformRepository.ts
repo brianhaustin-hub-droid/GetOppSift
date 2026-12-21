@@ -48,6 +48,8 @@ import type {
 } from '../../src/types/platformExtended';
 import type { Opportunity } from '../../src/types/opportunity';
 import { getSupabaseAdminClient } from '../config/supabase';
+import { applyAuditedMutation } from './auditedMutation';
+import { normalizeAuditFilters, sanitizeAuditMetadata, type AuditLogFilters, type AuditLogPage } from '../services/auditLogQuery';
 
 export class PersistenceUnavailableError extends Error {
   constructor() {
@@ -2217,6 +2219,7 @@ export async function getOrganizationBundle(orgId: string) {
 export async function updateOrganization(
   orgId: string,
   patch: Record<string, unknown>,
+  audit?: { actorId: string; actorEmail: string; actorRole: string; requestId?: string },
 ): Promise<CompanyOrganization> {
   const admin = adminClient();
   const { data: existing, error } = await admin.from('organizations').select('*').eq('id', orgId).maybeSingle<Row>();
@@ -2247,6 +2250,28 @@ export async function updateOrganization(
   }
   if (update.onboarding_completed === true && existing.verification_status === 'unverified') {
     update.verification_status = 'pending_review';
+  }
+  if (audit) {
+    const idPatch = Object.fromEntries(Object.entries(update).filter(([key]) => key !== 'updated_at'));
+    if (Object.keys(idPatch).length === 0) throw Object.assign(new Error('No auditable organization changes supplied.'), { status: 400 });
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'update', table: 'organizations', id: orgId, patch: idPatch, where: { verification_status: String(existing.verification_status || 'unverified') } }],
+      {
+        actor_id: audit.actorId,
+        actor_email: audit.actorEmail,
+        actor_role: audit.actorRole,
+        action: 'admin_company_status_updated',
+        target_type: 'organization',
+        target_id: orgId,
+        summary: `Set organization "${String(update.name ?? existing.name)}" verificationStatus to ${String(update.verification_status ?? existing.verification_status)}`,
+        request_id: audit.requestId,
+        metadata: { organizationId: orgId, verificationStatus: String(update.verification_status ?? existing.verification_status) },
+      },
+    );
+    const { data, error: re } = await admin.from('organizations').select('*').eq('id', orgId).single<Row>();
+    if (re) throw re;
+    return mapOrganization(data);
   }
   const { data, error: ue } = await admin
     .from('organizations')
@@ -3637,29 +3662,70 @@ export async function listVerificationQueue(): Promise<AdminVerificationQueueIte
 export async function decideVerification(
   id: string,
   input: { status: 'verified' | 'rejected' | 'action_required'; reviewerNotes: string },
+  audit?: { actorId: string; actorEmail: string; actorRole: string; requestId?: string },
 ): Promise<AdminVerificationQueueItem> {
   const admin = adminClient();
   const queue = await listVerificationQueue();
   const item = queue.find((v) => v.id === id);
   if (!item) throw Object.assign(new Error('Verification record missing.'), { status: 404 });
+  const now = new Date().toISOString();
   if (item.subjectType === 'contributor_linkedin') {
     const status = input.status === 'verified' ? 'verified' : input.status === 'rejected' ? 'rejected' : 'action_required';
-    const { error } = await admin
-      .from('contributor_linkedin_verifications')
-      .update({ status, reviewer_feedback: input.reviewerNotes, reviewed_at: new Date().toISOString() })
-      .eq('id', id);
-    if (error) throw error;
+    if (audit) {
+      await applyAuditedMutation(
+        admin,
+        [{ op: 'update', table: 'contributor_linkedin_verifications', id, patch: { status, reviewer_feedback: input.reviewerNotes, reviewed_at: now, updated_at: now } }],
+        {
+          actor_id: audit.actorId, actor_email: audit.actorEmail, actor_role: audit.actorRole,
+          action: 'admin_verification_decision', target_type: item.subjectType, target_id: item.subjectId,
+          summary: `Verification review for ${item.subjectName} marked ${input.status}`, request_id: audit.requestId,
+          metadata: { subjectType: item.subjectType, subjectId: item.subjectId, decision: input.status },
+        },
+      );
+    } else {
+      const { error } = await admin
+        .from('contributor_linkedin_verifications')
+        .update({ status, reviewer_feedback: input.reviewerNotes, reviewed_at: now })
+        .eq('id', id);
+      if (error) throw error;
+    }
   } else if (item.subjectType === 'contributor_identity') {
     const status = input.status === 'verified' ? 'verified' : input.status === 'rejected' ? 'failed' : 'manual_review_required';
-    const { error } = await admin
-      .from('contributor_identity_verifications')
-      .update({ status, reviewer_message: input.reviewerNotes, last_updated_at: new Date().toISOString() })
-      .eq('user_id', item.subjectId);
-    if (error) throw error;
+    if (audit) {
+      await applyAuditedMutation(
+        admin,
+        [{ op: 'update', table: 'contributor_identity_verifications', id: item.subjectId, patch: { status, reviewer_message: input.reviewerNotes, last_updated_at: now, updated_at: now } }],
+        {
+          actor_id: audit.actorId, actor_email: audit.actorEmail, actor_role: audit.actorRole,
+          action: 'admin_verification_decision', target_type: item.subjectType, target_id: item.subjectId,
+          summary: `Verification review for ${item.subjectName} marked ${input.status}`, request_id: audit.requestId,
+          metadata: { subjectType: item.subjectType, subjectId: item.subjectId, decision: input.status },
+        },
+      );
+    } else {
+      const { error } = await admin
+        .from('contributor_identity_verifications')
+        .update({ status, reviewer_message: input.reviewerNotes, last_updated_at: now })
+        .eq('user_id', item.subjectId);
+      if (error) throw error;
+    }
   } else if (item.subjectType === 'company_organization') {
     const status = input.status === 'verified' ? 'verified' : input.status === 'rejected' ? 'action_required' : 'action_required';
-    const { error } = await admin.from('organizations').update({ verification_status: status }).eq('id', item.subjectId);
-    if (error) throw error;
+    if (audit) {
+      await applyAuditedMutation(
+        admin,
+        [{ op: 'update', table: 'organizations', id: item.subjectId, patch: { verification_status: status, updated_at: now } }],
+        {
+          actor_id: audit.actorId, actor_email: audit.actorEmail, actor_role: audit.actorRole,
+          action: 'admin_verification_decision', target_type: item.subjectType, target_id: item.subjectId,
+          summary: `Verification review for ${item.subjectName} marked ${input.status}`, request_id: audit.requestId,
+          metadata: { organizationId: item.subjectId, subjectType: item.subjectType, subjectId: item.subjectId, decision: input.status },
+        },
+      );
+    } else {
+      const { error } = await admin.from('organizations').update({ verification_status: status }).eq('id', item.subjectId);
+      if (error) throw error;
+    }
   }
   return { ...item, status: input.status, reviewerNotes: input.reviewerNotes };
 }
@@ -3698,21 +3764,50 @@ export async function listAdminAssessments(): Promise<AdminAssessmentDefinition[
   }));
 }
 
-export async function listAuditLogs(): Promise<AdminAuditEvent[]> {
-  const { data, error } = await adminClient().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(500);
+export async function listAuditLogs(rawFilters: AuditLogFilters = {}): Promise<AuditLogPage> {
+  const filters = normalizeAuditFilters(rawFilters);
+  const parseDate = (value?: string): string | null => {
+    if (!value) return null;
+    const time = Date.parse(value);
+    return Number.isFinite(time) ? new Date(time).toISOString() : null;
+  };
+  const offset = (filters.page - 1) * filters.pageSize;
+  const { data, error } = await adminClient().rpc('search_audit_logs', {
+    p_q: filters.q ?? null,
+    p_action: filters.action ?? null,
+    p_actor: filters.actor ?? null,
+    p_target: filters.target ?? null,
+    p_target_type: filters.targetType ?? null,
+    p_organization_id: filters.organizationId ?? null,
+    p_from: parseDate(filters.from),
+    p_to: parseDate(filters.to),
+    p_limit: filters.pageSize,
+    p_offset: offset,
+  });
   if (error) throw error;
-  return ((data || []) as Row[]).map((r) => ({
-    id: String(r.id),
-    actorUid: r.actor_id ? String(r.actor_id) : '',
-    actorEmail: String(r.actor_email || ''),
-    actorRole: String(r.actor_role || '') as AdminAuditEvent['actorRole'],
-    action: String(r.action),
-    targetType: String(r.target_type || ''),
-    targetId: String(r.target_id || ''),
-    summary: String(r.summary || ''),
-    requestId: String(r.request_id || ''),
-    createdAt: iso(r.created_at),
-  }));
+  const rows = (data || []) as Row[];
+  const total = rows.length > 0 ? Number(rows[0].total_count ?? rows.length) : 0;
+  const totalPages = Math.max(1, Math.ceil(total / filters.pageSize));
+  const page = Math.min(filters.page, totalPages);
+  return {
+    logs: rows.map((r) => ({
+      id: String(r.id),
+      actorUid: r.actor_id ? String(r.actor_id) : '',
+      actorEmail: String(r.actor_email || ''),
+      actorRole: String(r.actor_role || '') as AdminAuditEvent['actorRole'],
+      action: String(r.action),
+      targetType: String(r.target_type || ''),
+      targetId: String(r.target_id || ''),
+      summary: String(r.summary || ''),
+      requestId: String(r.request_id || ''),
+      metadata: sanitizeAuditMetadata(r.metadata),
+      createdAt: iso(r.created_at),
+    })),
+    total,
+    page,
+    pageSize: filters.pageSize,
+    totalPages,
+  };
 }
 
 export async function listDisputes(): Promise<AdminDisputeRecord[]> {

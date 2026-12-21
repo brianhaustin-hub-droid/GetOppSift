@@ -1,16 +1,18 @@
 # OppSift Defect Register
 
-| ID | Severity | Affected | Root cause | Fix | Test | Remaining |
+| ID | Severity | Affected | Root cause | Fix | Test | Status |
 |---|---|---|---|---|---|---|
-| D-01 | Medium | Contact rate limit test flakiness | Rate limit rows persisted across runs (cleanup only ran in skipped live suite) | Reset contact_rate_limits in local before hook | tests/chunk6-contact.test.ts | Fixed |
-| D-02 | High | Browser E2E | Missing shared libs in local sandbox (CI already installs deps) | Installed libs locally via extracted .deb packages; CI uses playwright install --with-deps | Playwright chromium/mobile | CI confirmed deps step passes |
-| D-03 | High | Live Supabase migrations | 5 pending migrations including stray text in 013 | Stripped stray text; deployed 009-013 via supabase db push --remote | supabase migration list | All 13 migrations matched |
-| D-07 | High | Preview store shared state | admin-company-membership removal deleted seeded member used by later specs | Added preview reset endpoint + reset after removal; reset at start of org-settings spec | e2e chromium+mobile | Fixed |
+| D-01 | Medium | Contact rate-limit test flakiness and isolation | Earlier fix deleted all rows in `contact_rate_limits` from the local test | Local before/after now delete only the loopback test IP hashes (127.0.0.1 / ::ffff:127.0.0.1 / ::1) and require `NODE_ENV=test`; synthetic local submission is cleaned by its test email. No production rate-limit rows are touched and limits are not weakened. | `tests/chunk6-contact.test.ts`; live rate-limit test retained | Fixed |
+| D-02 | High | Browser E2E | Missing shared libs in local sandbox (CI installs via Playwright --with-deps) | CI workflow uses `bunx playwright install --with-deps chromium`; local sandbox uses private extracted libs plus fontconfig; CI run on GitHub-hosted runner executes desktop + mobile and uploads HTML report and traces/screenshots. | Playwright chromium/mobile; `.github/workflows/playwright.yml` | Fixed and verified in CI |
+| D-03 | High | Live Supabase migrations | Pending migrations and stray artifact text in 013 | Stripped stray text; deployed 009-013; added migration 014 and deployed it through Supabase Management API transaction with history record. All 14 migrations match remote. | `docs/supabase-migration-inventory.md`; live `transactional-audit` tests | Fixed |
+| D-04 | High | Audit writes | `writeAudit` was fire-and-forget for security-sensitive operations | Added `audited_mutation` RPC and routed sensitive persistent operations through it. Business mutation + mandatory audit event commit in one transaction; audit failure rolls back. Concurrency guard via expected previous values. Low-risk informational/rejected events remain fire-and-forget and documented. | `tests/transactional-audit.test.ts` static + live rollback/duplicate/authorization tests | Fixed |
+| D-05 | Medium | Audit UI and API | No search, filtering, pagination or detail view | Added server-side `search_audit_logs` RPC and preview in-memory equivalent; `/admin/audit-logs` accepts q/action/actor/target/targetType/organizationId/from/to/page/pageSize; admin UI has filters, pagination and detail panel; metadata sanitized server-side. | `e2e/admin-audit-integrity.spec.ts` API + browser desktop/mobile | Fixed |
+| D-06 | Low | Tracking ref | `origin/feature` tracking ref was stale locally | Confirmed with `git ls-remote` that remote branch matches local; fetch/prune only as needed | n/a | Cosmetic |
+| D-07 | High | Preview store shared state | Admin membership removal deleted seeded member used by later specs | Added preview-only reset endpoint + reset after removal; reset at start of org-settings spec | e2e chromium+mobile | Fixed |
 | D-08 | Medium | Admin account browser test | Strict-mode selector matched sidebar and heading | Use heading role | e2e/admin-account-lifecycle.spec.ts | Fixed |
-| D-09 | High | Cross-project E2E state leak | Ownership transfer test changed company owner; later mobile spec failed | Reset preview store after transfer test | Full combined Playwright run | Fixed |
-| D-04 | Medium | Audit writes | writeAudit fire-and-forget; not transactional | Requires router/repository changes; documented | n/a | Not fixed this sprint |
-| D-05 | Medium | Audit UI | No search/filter/pagination | Requires backend + UI changes | n/a | Not implemented |
-| D-06 | Low | Tracking ref | origin/feature tracking stale | git fetch --prune | n/a | Cosmetic |
+| D-09 | High | Cross-project E2E state leak | Ownership transfer changed company owner; later mobile spec failed | Reset preview store after transfer test | Full combined Playwright run | Fixed |
+| D-10 | Medium | CI test reporting | Workflow did not print per-project passed/failed/skipped counts explicitly | Added JSON reporter and `scripts/playwright-summary.mjs`; workflow writes counts to job summary and uploads report/traces | `.github/workflows/playwright.yml`; CI run on final commit | Fixed |
+| D-11 | Low | Local Playwright fonts | Chromium fontconfig fatal error without a usable font dir | Private fontconfig file points at extracted fonts; CI runner already has fonts/deps | Local focused and full Playwright runs | Fixed (sandbox only) |
 
 ## Security Status
 
@@ -18,4 +20,7 @@
 - Suspended organizations block writes via middleware.
 - Tenant isolation enforced in repository queries (org-scoped).
 - Append-only audit triggers in place.
+- Critical audit writes are transactional through service_role-only RPC.
+- Client roles cannot execute `audited_mutation` or `search_audit_logs`, and cannot insert audit logs.
+- Audit metadata is sanitized before reaching clients.
 - Last-owner protection and separation of duties enforced for governance endpoints.

@@ -216,6 +216,19 @@ export function AdminGovernancePages({
   const [loading, setLoading] = useState(true);
   const [disputes, setDisputes] = useState<AdminDisputeRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditEvent[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditQuery, setAuditQuery] = useState('');
+  const [auditAction, setAuditAction] = useState('');
+  const [auditActor, setAuditActor] = useState('');
+  const [auditTarget, setAuditTarget] = useState('');
+  const [auditOrganization, setAuditOrganization] = useState('');
+  const [auditFrom, setAuditFrom] = useState('');
+  const [auditTo, setAuditTo] = useState('');
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPageSize, setAuditPageSize] = useState(25);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditTotalPages, setAuditTotalPages] = useState(1);
+  const [selectedAudit, setSelectedAudit] = useState<AdminAuditEvent | null>(null);
   const [settings, setSettings] = useState<AdminPlatformSettings | null>(null);
   const [healthInfo, setHealthInfo] = useState<Record<string, unknown> | null>(null);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
@@ -232,11 +245,8 @@ export function AdminGovernancePages({
     let cancelled = false;
     async function load() {
       setLoading(true);
-      const [dispRes, logRes, setRes, hRes] = await Promise.all([
+      const [dispRes, setRes, hRes] = await Promise.all([
         platformApiFetch<{ disputes: AdminDisputeRecord[] }>('/api/v1/admin/disputes', {
-          token: sessionToken,
-        }),
-        platformApiFetch<{ logs: AdminAuditEvent[] }>('/api/v1/admin/audit-logs', {
           token: sessionToken,
         }),
         platformApiFetch<{ settings: AdminPlatformSettings }>('/api/v1/admin/settings', {
@@ -246,7 +256,6 @@ export function AdminGovernancePages({
       ]);
       if (!cancelled) {
         setDisputes(dispRes.data?.disputes || []);
-        setAuditLogs(logRes.data?.logs || []);
         setSettings(setRes.data?.settings || null);
         setHealthInfo(hRes.data || null);
         setLoading(false);
@@ -257,6 +266,39 @@ export function AdminGovernancePages({
       cancelled = true;
     };
   }, [sessionToken, view]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (view !== 'audit_logs') return;
+    async function loadAuditLogs() {
+      setAuditLoading(true);
+      const params = new URLSearchParams();
+      if (auditQuery.trim()) params.set('q', auditQuery.trim());
+      if (auditAction.trim()) params.set('action', auditAction.trim());
+      if (auditActor.trim()) params.set('actor', auditActor.trim());
+      if (auditTarget.trim()) params.set('target', auditTarget.trim());
+      if (auditOrganization.trim()) params.set('organizationId', auditOrganization.trim());
+      if (auditFrom) params.set('from', auditFrom);
+      if (auditTo) params.set('to', new Date(`${auditTo}T23:59:59.999Z`).toISOString());
+      params.set('page', String(auditPage));
+      params.set('pageSize', String(auditPageSize));
+      const res = await platformApiFetch<{ logs: AdminAuditEvent[]; total: number; page: number; pageSize: number; totalPages: number }>(
+        '/api/v1/admin/audit-logs?' + params.toString(),
+        { token: sessionToken },
+      );
+      if (!cancelled) {
+        setAuditLogs(res.data?.logs || []);
+        setAuditTotal(res.data?.total || 0);
+        setAuditTotalPages(res.data?.totalPages || 1);
+        if (res.data?.page && res.data.page !== auditPage) setAuditPage(res.data.page);
+        setAuditLoading(false);
+      }
+    }
+    void loadAuditLogs();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionToken, view, auditQuery, auditAction, auditActor, auditTarget, auditOrganization, auditFrom, auditTo, auditPage, auditPageSize]);
 
   useEffect(() => {
     let cancelled = false;
@@ -587,26 +629,167 @@ export function AdminGovernancePages({
           </div>
         </div>
       ) : view === 'audit_logs' ? (
-        <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
-          <div className="flex items-center gap-2">
-            <ScrollText className="w-4.5 h-4.5 text-[#7143EC]" />
-            <h2 className="font-display text-base font-bold text-[#192448]">
-              Recent Audit Events ({auditLogs.length})
-            </h2>
-          </div>
-          <div className="divide-y divide-[#ECECF5] text-xs">
-            {auditLogs.map((log) => (
-              <div key={log.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-semibold text-[#192448]">{log.action}</span> ·{' '}
-                  <span className="text-[#4C5570]">{log.summary}</span>
-                </div>
-                <span className="font-mono-data text-[#737B91]">
-                  {log.actorRole} · {log.requestId}
-                </span>
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ScrollText className="w-4.5 h-4.5 text-[#7143EC]" />
+                <h2 className="font-display text-base font-bold text-[#192448]">
+                  Audit Events ({auditTotal})
+                </h2>
               </div>
-            ))}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setAuditQuery('');
+                  setAuditAction('');
+                  setAuditActor('');
+                  setAuditTarget('');
+                  setAuditOrganization('');
+                  setAuditFrom('');
+                  setAuditTo('');
+                  setAuditPage(1);
+                  setSelectedAudit(null);
+                }}
+              >
+                Clear Filters
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+              <input
+                type="search"
+                aria-label="Search audit events"
+                value={auditQuery}
+                onChange={(e) => { setAuditQuery(e.target.value); setAuditPage(1); }}
+                placeholder="Search summary, action, actor or request id"
+                className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5"
+              />
+              <input
+                type="text"
+                aria-label="Filter by event type"
+                value={auditAction}
+                onChange={(e) => { setAuditAction(e.target.value); setAuditPage(1); }}
+                placeholder="Event type (exact, e.g. account_suspended)"
+                className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5"
+              />
+              <input
+                type="text"
+                aria-label="Filter by actor"
+                value={auditActor}
+                onChange={(e) => { setAuditActor(e.target.value); setAuditPage(1); }}
+                placeholder="Actor email or user id"
+                className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5"
+              />
+              <input
+                type="text"
+                aria-label="Filter by target"
+                value={auditTarget}
+                onChange={(e) => { setAuditTarget(e.target.value); setAuditPage(1); }}
+                placeholder="Target id"
+                className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5"
+              />
+              <input
+                type="text"
+                aria-label="Filter by organization"
+                value={auditOrganization}
+                onChange={(e) => { setAuditOrganization(e.target.value); setAuditPage(1); }}
+                placeholder="Organization id"
+                className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5"
+              />
+              <div className="flex items-center gap-2">
+                <label className="flex-1 space-y-0.5 text-[10px] text-[#737B91]">
+                  From
+                  <input
+                    type="date"
+                    aria-label="From date"
+                    value={auditFrom}
+                    onChange={(e) => { setAuditFrom(e.target.value); setAuditPage(1); }}
+                    className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5 text-xs text-[#192448]"
+                  />
+                </label>
+                <label className="flex-1 space-y-0.5 text-[10px] text-[#737B91]">
+                  To
+                  <input
+                    type="date"
+                    aria-label="To date"
+                    value={auditTo}
+                    onChange={(e) => { setAuditTo(e.target.value); setAuditPage(1); }}
+                    className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5 text-xs text-[#192448]"
+                  />
+                </label>
+              </div>
+            </div>
+            <div className="divide-y divide-[#ECECF5] text-xs">
+              {auditLoading ? (
+                <p className="py-4 text-[#737B91]">Loading audit events...</p>
+              ) : auditLogs.length === 0 ? (
+                <p className="py-4 text-[#737B91]">No audit events match these filters.</p>
+              ) : auditLogs.map((log) => (
+                <button
+                  key={log.id}
+                  type="button"
+                  onClick={() => setSelectedAudit(log)}
+                  aria-label={`Open audit event ${log.action} ${log.targetId}`}
+                  className={`w-full py-3 flex flex-wrap items-center justify-between gap-2 text-left rounded-lg px-2 hover:bg-[#F8F8FF] ${selectedAudit?.id === log.id ? 'bg-[#F8F8FF]' : ''}`}
+                >
+                  <div>
+                    <span className="font-semibold text-[#192448]">{log.action}</span> ·{' '}
+                    <span className="text-[#4C5570]">{log.summary}</span>
+                  </div>
+                  <span className="font-mono-data text-[#737B91]">
+                    {log.actorRole} · {new Date(log.createdAt).toLocaleString()}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-[#737B91]">
+              <span>
+                Page {auditPage} of {auditTotalPages} · {auditTotal} events · {auditPageSize} per page
+              </span>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Audit page size"
+                  value={auditPageSize}
+                  onChange={(e) => { setAuditPageSize(Number(e.target.value)); setAuditPage(1); }}
+                  className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-2 py-1 text-xs"
+                >
+                  <option value={5}>5 per page</option>
+                  <option value={10}>10 per page</option>
+                  <option value={25}>25 per page</option>
+                  <option value={50}>50 per page</option>
+                </select>
+                <Button variant="secondary" size="sm" disabled={auditPage <= 1} onClick={() => setAuditPage((p) => Math.max(1, p - 1))}>
+                  Previous
+                </Button>
+                <Button variant="secondary" size="sm" disabled={auditPage >= auditTotalPages} onClick={() => setAuditPage((p) => Math.min(auditTotalPages, p + 1))}>
+                  Next
+                </Button>
+              </div>
+            </div>
           </div>
+          {selectedAudit && (
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-sm font-bold text-[#192448]">Event Details</h3>
+                <Button variant="secondary" size="sm" onClick={() => setSelectedAudit(null)}>Close</Button>
+              </div>
+              <dl className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div><dt className="text-[#737B91]">Operation</dt><dd className="font-semibold text-[#192448]">{selectedAudit.action}</dd></div>
+                <div><dt className="text-[#737B91]">Timestamp</dt><dd className="font-mono-data text-[#192448]">{selectedAudit.createdAt}</dd></div>
+                <div><dt className="text-[#737B91]">Actor</dt><dd className="text-[#192448]">{selectedAudit.actorEmail || selectedAudit.actorUid || 'unknown'} ({selectedAudit.actorRole || 'unknown'})</dd></div>
+                <div><dt className="text-[#737B91]">Target</dt><dd className="text-[#192448]">{selectedAudit.targetType}:{selectedAudit.targetId}</dd></div>
+                <div><dt className="text-[#737B91]">Request ID</dt><dd className="font-mono-data text-[#192448]">{selectedAudit.requestId || '—'}</dd></div>
+                <div><dt className="text-[#737B91]">Summary</dt><dd className="text-[#192448]">{selectedAudit.summary}</dd></div>
+              </dl>
+              <div>
+                <div className="text-[#737B91] mb-1">Metadata</div>
+                <pre className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3 text-[11px] font-mono-data text-[#192448] overflow-x-auto">
+                  {JSON.stringify(selectedAudit.metadata || {}, null, 2)}
+                </pre>
+              </div>
+            </div>
+          )}
         </div>
       ) : view === 'settings' && settings ? (
         <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4 max-w-2xl">

@@ -26,6 +26,7 @@ import {
 } from '../../src/types/platformExtended';
 import { IS_PROD } from '../middleware/security';
 import type { SupportTicket } from '../../src/types/contributorPlatform';
+import { sanitizeAuditMetadata } from '../services/auditLogQuery';
 
 export interface PlatformStoreState {
   accounts: Map<string, PreviewSessionAccount>;
@@ -704,6 +705,7 @@ export function recordAuditEvent(
     targetId: string;
     summary: string;
     requestId?: string;
+    metadata?: Record<string, unknown>;
   },
 ) {
   const entry: AdminAuditEvent = {
@@ -716,6 +718,7 @@ export function recordAuditEvent(
     targetId: event.targetId,
     summary: event.summary,
     requestId: event.requestId || 'unknown',
+    metadata: sanitizeAuditMetadata(event.metadata),
     createdAt: new Date().toISOString(),
   };
   store.auditLogs.unshift(entry);

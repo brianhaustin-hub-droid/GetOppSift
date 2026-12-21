@@ -18,6 +18,7 @@ import {
   writeAudit,
 } from './supabasePlatformRepository';
 import { IS_PROD, getTrustedPlatformOwners } from '../env';
+import { applyAuditedMutation } from './auditedMutation';
 
 type Row = Record<string, any>;
 
@@ -360,9 +361,27 @@ export async function updateOrganizationMember(orgId: string, memberId: string, 
     if (!['active', 'suspended'].includes(String(patch.status))) throw fail('Invalid member status.', 400, 'invalid_status');
     update.status = patch.status;
   }
-  const { data, error: ue } = await admin.from('organization_members').update(update).eq('id', memberId).select('*, app_users(display_name,email)').single<Row>();
-  if (ue) throw ue;
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'company', action: 'company_member_updated', targetType: 'organization_member', targetId: memberId, summary: `Updated organization member role/status to ${data.role}/${data.status}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'update', table: 'organization_members', id: memberId, patch: update, where: { role: String(existing.role), status: String(existing.status) } }],
+      {
+        actor_id: actorId,
+        actor_email: '',
+        actor_role: 'company',
+        action: 'company_member_updated',
+        target_type: 'organization_member',
+        target_id: memberId,
+        summary: `Updated organization member role/status to ${String(update.role ?? existing.role)}/${String(update.status ?? existing.status)}`,
+        metadata: { organizationId: orgId },
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Organization membership changed before this update completed.', 409, 'concurrent_update');
+    throw ue;
+  }
+  const { data, error: re } = await admin.from('organization_members').select('*, app_users(display_name,email)').eq('id', memberId).single<Row>();
+  if (re) throw re;
   return mapMembership({ ...data, app_users: Array.isArray(data.app_users) ? data.app_users[0] : data.app_users });
 }
 
@@ -524,12 +543,24 @@ export async function grantAdminRole(targetUid: string, actorId: string, actorEm
     throw fail('User already has an administrator role.', 409, 'duplicate_grant');
   }
 
-  const { error: ie } = await admin.from('user_roles').insert({ user_id: targetUid, role: 'admin', granted_by: actorId });
-  if (ie) {
-    if (ie.code === '23505') throw fail('User already has an administrator role.', 409, 'duplicate_grant');
+  try {
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'insert', table: 'user_roles', row: { user_id: targetUid, role: 'admin', granted_by: actorId } }],
+      {
+        actor_id: actorId,
+        actor_email: actorEmail || '',
+        actor_role: 'admin',
+        action: 'admin_role_granted',
+        target_type: 'user_role',
+        target_id: targetUid,
+        summary: `Granted administrator role to ${user.email}`,
+      },
+    );
+  } catch (ie: any) {
+    if (ie?.code === '23505') throw fail('User already has an administrator role.', 409, 'duplicate_grant');
     throw ie;
   }
-  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_granted', targetType: 'user_role', targetId: targetUid, summary: `Granted administrator role to ${user.email}` });
   return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), roles: ['admin'], isAdmin: true };
 }
 
@@ -553,10 +584,24 @@ export async function revokeAdminRole(targetUid: string, actorId: string, actorE
     throw fail('Cannot revoke the last active administrator.', 409, 'last_administrator_protected');
   }
 
-  const { data: removed, error: de } = await admin.from('user_roles').delete().eq('user_id', targetUid).eq('role', 'admin').select('id');
-  if (de) throw de;
-  if (!removed || removed.length === 0) throw fail('User does not have an administrator role.', 404, 'role_not_found');
-  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'admin_role_revoked', targetType: 'user_role', targetId: targetUid, summary: `Revoked administrator role from ${user.email}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'delete', table: 'user_roles', id: String(existing.id) }],
+      {
+        actor_id: actorId,
+        actor_email: actorEmail || '',
+        actor_role: 'admin',
+        action: 'admin_role_revoked',
+        target_type: 'user_role',
+        target_id: targetUid,
+        summary: `Revoked administrator role from ${user.email}`,
+      },
+    );
+  } catch (de: any) {
+    if (String(de?.message || '').includes('matched 0 rows')) throw fail('User does not have an administrator role.', 404, 'role_not_found');
+    throw de;
+  }
   return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), roles: [], isAdmin: false };
 }
 
@@ -656,22 +701,37 @@ export async function suspendAccount(targetUid: string, actorId: string, actorEm
 
   const previousStatus = String(user.account_status || 'active');
   const now = new Date().toISOString();
-  const { error: ue } = await admin
-    .from('app_users')
-    .update({ account_status: 'suspended', suspended_at: now, suspended_by: actorId, suspension_reason: reason.trim(), updated_at: now })
-    .eq('id', targetUid);
-  if (ue) throw ue;
-
-  await admin.from('account_status_events').insert({
-    user_id: targetUid,
-    actor_id: actorId,
-    previous_status: previousStatus,
-    new_status: 'suspended',
-    reason: reason.trim(),
-    organization_id: organizationId || null,
-  });
-
-  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_suspended', targetType: 'account', targetId: targetUid, summary: `Suspended account ${user.email}: ${reason.trim()}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [
+        {
+          op: 'update',
+          table: 'app_users',
+          id: targetUid,
+          patch: { account_status: 'suspended', suspended_at: now, suspended_by: actorId, suspension_reason: reason.trim(), updated_at: now },
+          where: { account_status: previousStatus },
+        },
+        {
+          op: 'insert',
+          table: 'account_status_events',
+          row: { user_id: targetUid, actor_id: actorId, previous_status: previousStatus, new_status: 'suspended', reason: reason.trim(), organization_id: organizationId || null },
+        },
+      ],
+      {
+        actor_id: actorId,
+        actor_email: actorEmail || '',
+        actor_role: 'admin',
+        action: 'account_suspended',
+        target_type: 'account',
+        target_id: targetUid,
+        summary: `Suspended account ${user.email}: ${reason.trim()}`,
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Account status changed before this request completed.', 409, 'concurrent_update');
+    throw ue;
+  }
   return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), accountType: String(user.account_type || 'contributor'), accountStatus: 'suspended', reason: reason.trim(), suspendedAt: now };
 }
 
@@ -687,22 +747,37 @@ export async function reactivateAccount(targetUid: string, actorId: string, acto
   }
   const previousStatus = 'suspended';
   const now = new Date().toISOString();
-  const { error: ue } = await admin
-    .from('app_users')
-    .update({ account_status: 'active', reactivated_at: now, reactivated_by: actorId, reactivation_reason: reason.trim(), updated_at: now })
-    .eq('id', targetUid);
-  if (ue) throw ue;
-
-  await admin.from('account_status_events').insert({
-    user_id: targetUid,
-    actor_id: actorId,
-    previous_status: previousStatus,
-    new_status: 'active',
-    reason: reason.trim(),
-    organization_id: organizationId || null,
-  });
-
-  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'account_reactivated', targetType: 'account', targetId: targetUid, summary: `Reactivated account ${user.email}: ${reason.trim()}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [
+        {
+          op: 'update',
+          table: 'app_users',
+          id: targetUid,
+          patch: { account_status: 'active', reactivated_at: now, reactivated_by: actorId, reactivation_reason: reason.trim(), updated_at: now },
+          where: { account_status: previousStatus },
+        },
+        {
+          op: 'insert',
+          table: 'account_status_events',
+          row: { user_id: targetUid, actor_id: actorId, previous_status: previousStatus, new_status: 'active', reason: reason.trim(), organization_id: organizationId || null },
+        },
+      ],
+      {
+        actor_id: actorId,
+        actor_email: actorEmail || '',
+        actor_role: 'admin',
+        action: 'account_reactivated',
+        target_type: 'account',
+        target_id: targetUid,
+        summary: `Reactivated account ${user.email}: ${reason.trim()}`,
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Account status changed before this request completed.', 409, 'concurrent_update');
+    throw ue;
+  }
   return { uid: targetUid, email: String(user.email || ''), displayName: String(user.display_name || ''), accountType: String(user.account_type || 'contributor'), accountStatus: 'active', reason: reason.trim(), reactivatedAt: now };
 }
 
@@ -723,9 +798,24 @@ export async function updateAssessmentStatus(assessmentId: string, actorId: stri
     const { count } = await admin.from('assessment_questions').select('id', { count: 'exact', head: true }).eq('assessment_id', assessmentId);
     if (!count) throw fail('An assessment needs at least one question before publishing.', 409, 'questions_required');
   }
-  const { error: ue } = await admin.from('assessments').update({ status: nextStatus, updated_at: new Date().toISOString() }).eq('id', assessmentId);
-  if (ue) throw ue;
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'admin', action: nextStatus === 'published' ? 'admin_assessment_published' : 'admin_assessment_archived', targetType: 'assessment', targetId: assessmentId, summary: `Set assessment "${existing.title}" to ${nextStatus}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'update', table: 'assessments', id: assessmentId, patch: { status: nextStatus, updated_at: new Date().toISOString() }, where: { status: current } }],
+      {
+        actor_id: actorId,
+        actor_email: '',
+        actor_role: 'admin',
+        action: nextStatus === 'published' ? 'admin_assessment_published' : 'admin_assessment_archived',
+        target_type: 'assessment',
+        target_id: assessmentId,
+        summary: `Set assessment "${existing.title}" to ${nextStatus}`,
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Assessment status changed before this request completed.', 409, 'concurrent_update');
+    throw ue;
+  }
   return (await listAdminAssessments()).find((a) => a.id === assessmentId);
 }
 
@@ -742,22 +832,42 @@ export async function decideAssessmentAttempt(attemptId: string, actorId: string
   if (String(result.contributor_id) === actorId) throw fail('You cannot review your own assessment result.', 403, 'separation_of_duties');
   if (!['submitted', 'under_evaluation'].includes(String(result.status))) throw fail('Only submitted or under-evaluation results can be reviewed.', 409, 'invalid_transition');
   const now = new Date().toISOString();
-  const { error: ue } = await admin
-    .from('assessment_results')
-    .update({
-      status: input.outcome,
-      official_outcome_label: input.outcome === 'passed' ? 'Passed — reviewer decision' : 'Not passed — reviewer decision',
-      feedback: input.feedback,
-      score_released: true,
-      retake_eligible: input.retakeEligible,
-      evaluated_at: now,
-      reviewed_by: actorId,
-      updated_at: now,
-    })
-    .eq('id', result.id);
-  if (ue) throw ue;
-  await admin.from('assessment_attempts').update({ status: input.outcome, updated_at: now }).eq('id', result.attempt_id);
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'admin', action: 'admin_assessment_attempt_reviewed', targetType: 'assessment_result', targetId: String(result.id), summary: `Reviewed assessment attempt ${result.submission_reference} as ${input.outcome}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [
+        {
+          op: 'update',
+          table: 'assessment_results',
+          id: String(result.id),
+          patch: {
+            status: input.outcome,
+            official_outcome_label: input.outcome === 'passed' ? 'Passed — reviewer decision' : 'Not passed — reviewer decision',
+            feedback: input.feedback,
+            score_released: true,
+            retake_eligible: input.retakeEligible,
+            evaluated_at: now,
+            reviewed_by: actorId,
+            updated_at: now,
+          },
+          where: { status: String(result.status) },
+        },
+        { op: 'update', table: 'assessment_attempts', id: String(result.attempt_id), patch: { status: input.outcome, updated_at: now } },
+      ],
+      {
+        actor_id: actorId,
+        actor_email: '',
+        actor_role: 'admin',
+        action: 'admin_assessment_attempt_reviewed',
+        target_type: 'assessment_result',
+        target_id: String(result.id),
+        summary: `Reviewed assessment attempt ${result.submission_reference} as ${input.outcome}`,
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Assessment result changed before this review completed.', 409, 'concurrent_update');
+    throw ue;
+  }
   return { id: String(result.id), attemptId: String(result.attempt_id), status: input.outcome, officialOutcomeLabel: input.outcome === 'passed' ? 'Passed — reviewer decision' : 'Not passed — reviewer decision', feedback: input.feedback, retakeEligible: input.retakeEligible, scoreReleased: true, evaluatedAt: now };
 }
 
@@ -835,10 +945,27 @@ export async function updatePayoutStatus(payoutId: string, actorId: string, inpu
   };
   if (!allowed[current]?.includes(input.status)) throw fail(`Invalid payout status transition ${current} -> ${input.status}.`, 409, 'invalid_transition');
   if (!input.note.trim()) throw fail('A status note is required for payout review decisions.', 400, 'validation_error');
-  const { data, error: ue } = await admin.from('payouts').update({ status: input.status, status_note: input.note.trim().slice(0, 1000), updated_at: new Date().toISOString() }).eq('id', payoutId).select('*').single<Row>();
-  if (ue) throw ue;
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'admin', action: 'admin_payout_status_updated', targetType: 'payout', targetId: payoutId, summary: `Reviewed payout ${data.reference}: ${current} -> ${input.status}` });
-  return { id: String(data.id), reference: String(data.reference), contributorId: String(data.contributor_id), amount: Number(data.amount), currency: String(data.currency), status: String(data.status), statusNote: data.status_note ? String(data.status_note) : null, updatedAt: iso(data.updated_at) };
+  const now = new Date().toISOString();
+  const note = input.note.trim().slice(0, 1000);
+  try {
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'update', table: 'payouts', id: payoutId, patch: { status: input.status, status_note: note, updated_at: now }, where: { status: current } }],
+      {
+        actor_id: actorId,
+        actor_email: '',
+        actor_role: 'admin',
+        action: 'admin_payout_status_updated',
+        target_type: 'payout',
+        target_id: payoutId,
+        summary: `Reviewed payout ${existing.reference}: ${current} -> ${input.status}`,
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Payout status changed before this review completed.', 409, 'concurrent_update');
+    throw ue;
+  }
+  return { id: String(existing.id), reference: String(existing.reference), contributorId: String(existing.contributor_id), amount: Number(existing.amount), currency: String(existing.currency), status: input.status, statusNote: note, updatedAt: now };
 }
 
 export async function updateDispute(id: string, actorId: string, input: { status: string; resolutionNotes: string }) {
@@ -858,10 +985,25 @@ export async function updateDispute(id: string, actorId: string, input: { status
     update.resolved_by = actorId;
     update.resolved_at = new Date().toISOString();
   }
-  const { data, error: ue } = await admin.from('disputes').update(update).eq('id', id).select('*').single<Row>();
-  if (ue) throw ue;
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'admin', action: 'admin_dispute_updated', targetType: 'dispute', targetId: id, summary: `Dispute ${data.reference}: ${current} -> ${input.status}` });
-  return { id: String(data.id), reference: String(data.reference), category: String(data.category), partiesSummary: String(data.parties_summary || ''), status: String(data.status), summary: String(data.summary || ''), resolutionNotes: String(data.resolution_notes || ''), updatedAt: iso(data.updated_at) };
+  try {
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'update', table: 'disputes', id, patch: update, where: { status: current } }],
+      {
+        actor_id: actorId,
+        actor_email: '',
+        actor_role: 'admin',
+        action: 'admin_dispute_updated',
+        target_type: 'dispute',
+        target_id: id,
+        summary: `Dispute ${existing.reference}: ${current} -> ${input.status}`,
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Dispute status changed before this update completed.', 409, 'concurrent_update');
+    throw ue;
+  }
+  return { id: String(existing.id), reference: String(existing.reference), category: String(existing.category), partiesSummary: String(existing.parties_summary || ''), status: input.status, summary: String(existing.summary || ''), resolutionNotes: String(update.resolution_notes ?? existing.resolution_notes ?? ''), updatedAt: String(update.updated_at) };
 }
 
 export async function updateSupportTicketStatus(ticketId: string, actorId: string, nextStatus: string) {
@@ -929,19 +1071,38 @@ export async function suspendOrganization(orgId: string, actorId: string, actorE
   }
   const previousStatus = String(org.status || 'active');
   const now = new Date().toISOString();
-  const { error: ue } = await admin
-    .from('organizations')
-    .update({ status: 'suspended', suspended_at: now, suspended_by: actorId, suspension_reason: reason.trim(), updated_at: now })
-    .eq('id', orgId);
-  if (ue) throw ue;
-  await admin.from('organization_status_events').insert({
-    organization_id: orgId,
-    actor_id: actorId,
-    previous_status: previousStatus,
-    new_status: 'suspended',
-    reason: reason.trim(),
-  });
-  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'organization_suspended', targetType: 'organization', targetId: orgId, summary: `Suspended organization ${org.name}: ${reason.trim()}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [
+        {
+          op: 'update',
+          table: 'organizations',
+          id: orgId,
+          patch: { status: 'suspended', suspended_at: now, suspended_by: actorId, suspension_reason: reason.trim(), updated_at: now },
+          where: { status: previousStatus },
+        },
+        {
+          op: 'insert',
+          table: 'organization_status_events',
+          row: { organization_id: orgId, actor_id: actorId, previous_status: previousStatus, new_status: 'suspended', reason: reason.trim() },
+        },
+      ],
+      {
+        actor_id: actorId,
+        actor_email: actorEmail || '',
+        actor_role: 'admin',
+        action: 'organization_suspended',
+        target_type: 'organization',
+        target_id: orgId,
+        summary: `Suspended organization ${org.name}: ${reason.trim()}`,
+        metadata: { organizationId: orgId },
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Organization status changed before this request completed.', 409, 'concurrent_update');
+    throw ue;
+  }
   const updated = await admin.from('organizations').select('*').eq('id', orgId).single<Row>();
   return mapOrganization(updated.data as Row);
 }
@@ -958,19 +1119,38 @@ export async function reactivateOrganization(orgId: string, actorId: string, act
   }
   const previousStatus = 'suspended';
   const now = new Date().toISOString();
-  const { error: ue } = await admin
-    .from('organizations')
-    .update({ status: 'active', reactivated_at: now, reactivated_by: actorId, reactivation_reason: reason.trim(), updated_at: now })
-    .eq('id', orgId);
-  if (ue) throw ue;
-  await admin.from('organization_status_events').insert({
-    organization_id: orgId,
-    actor_id: actorId,
-    previous_status: previousStatus,
-    new_status: 'active',
-    reason: reason.trim(),
-  });
-  await writeAudit({ actorId, actorEmail: actorEmail || '', actorRole: 'admin', action: 'organization_reactivated', targetType: 'organization', targetId: orgId, summary: `Reactivated organization ${org.name}: ${reason.trim()}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [
+        {
+          op: 'update',
+          table: 'organizations',
+          id: orgId,
+          patch: { status: 'active', reactivated_at: now, reactivated_by: actorId, reactivation_reason: reason.trim(), updated_at: now },
+          where: { status: previousStatus },
+        },
+        {
+          op: 'insert',
+          table: 'organization_status_events',
+          row: { organization_id: orgId, actor_id: actorId, previous_status: previousStatus, new_status: 'active', reason: reason.trim() },
+        },
+      ],
+      {
+        actor_id: actorId,
+        actor_email: actorEmail || '',
+        actor_role: 'admin',
+        action: 'organization_reactivated',
+        target_type: 'organization',
+        target_id: orgId,
+        summary: `Reactivated organization ${org.name}: ${reason.trim()}`,
+        metadata: { organizationId: orgId },
+      },
+    );
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Organization status changed before this request completed.', 409, 'concurrent_update');
+    throw ue;
+  }
   const updated = await admin.from('organizations').select('*').eq('id', orgId).single<Row>();
   return mapOrganization(updated.data as Row);
 }
@@ -998,9 +1178,25 @@ export async function removeOrganizationMember(orgId: string, memberId: string, 
     const { count } = await admin.from('organization_members').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).eq('role', 'owner').eq('status', 'active');
     if ((count || 0) <= 1) throw fail('An organization must keep at least one active owner.', 409, 'last_owner');
   }
-  const { error: de } = await admin.from('organization_members').delete().eq('id', memberId).eq('organization_id', orgId);
-  if (de) throw de;
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'company', action: 'company_member_removed', targetType: 'organization_member', targetId: memberId, summary: `Removed organization member ${memberId}` });
+  try {
+    await applyAuditedMutation(
+      admin,
+      [{ op: 'delete', table: 'organization_members', id: memberId }],
+      {
+        actor_id: actorId,
+        actor_email: '',
+        actor_role: 'company',
+        action: 'company_member_removed',
+        target_type: 'organization_member',
+        target_id: memberId,
+        summary: `Removed organization member ${memberId}`,
+        metadata: { organizationId: orgId },
+      },
+    );
+  } catch (de: any) {
+    if (String(de?.message || '').includes('matched 0 rows')) throw fail('Organization member not found.', 404, 'not_found');
+    throw de;
+  }
   return { id: memberId, removed: true };
 }
 
@@ -1010,19 +1206,40 @@ export async function transferOrganizationOwnership(orgId: string, targetMemberI
   if (error) throw error;
   if (!target) throw fail('Target member not found.', 404, 'not_found');
   if (String(target.status) !== 'active') throw fail('Target member must be active.', 409, 'invalid_status');
-  // promote target to owner
-  const { error: ue } = await admin.from('organization_members').update({ role: 'owner', updated_at: new Date().toISOString() }).eq('id', targetMemberId);
-  if (ue) throw ue;
+  const now = new Date().toISOString();
+  const mutations: Array<{
+    op: 'update';
+    table: 'organization_members';
+    id: string;
+    patch: Record<string, unknown>;
+    where?: Record<string, unknown>;
+  }> = [
+    { op: 'update', table: 'organization_members', id: targetMemberId, patch: { role: 'owner', updated_at: now }, where: { role: String(target.role), status: 'active' } },
+  ];
   // demote actor if they are an owner and not the same target
   if (String(target.user_id) !== actorId) {
     const { data: actorMember } = await admin.from('organization_members').select('id,role').eq('organization_id', orgId).eq('user_id', actorId).maybeSingle<Row>();
     if (actorMember && String(actorMember.role) === 'owner') {
       const { count } = await admin.from('organization_members').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).eq('role', 'owner').eq('status', 'active');
       if ((count || 0) > 1) {
-        await admin.from('organization_members').update({ role: 'admin', updated_at: new Date().toISOString() }).eq('id', String(actorMember.id));
+        mutations.push({ op: 'update', table: 'organization_members', id: String(actorMember.id), patch: { role: 'admin', updated_at: now }, where: { role: 'owner' } });
       }
     }
   }
-  await writeAudit({ actorId, actorEmail: '', actorRole: 'company', action: 'company_ownership_transferred', targetType: 'organization_member', targetId: targetMemberId, summary: `Transferred ownership to member ${targetMemberId}` });
+  try {
+    await applyAuditedMutation(admin, mutations, {
+      actor_id: actorId,
+      actor_email: '',
+      actor_role: 'company',
+      action: 'company_ownership_transferred',
+      target_type: 'organization_member',
+      target_id: targetMemberId,
+      summary: `Transferred ownership to member ${targetMemberId}`,
+      metadata: { organizationId: orgId },
+    });
+  } catch (ue: any) {
+    if (String(ue?.message || '').includes('matched 0 rows')) throw fail('Organization membership changed before this transfer completed.', 409, 'concurrent_update');
+    throw ue;
+  }
   return { targetMemberId, transferred: true };
 }

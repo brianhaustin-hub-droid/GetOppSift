@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createOppSiftBaseApp } from '../server/createApp';
@@ -70,15 +71,43 @@ async function cleanup() {
   }
 }
 
+// Deterministic, targeted rate-limit isolation. These hashes only represent the
+// loopback client used by this test file (127.0.0.1 / ::1). No other IP or
+// production rate-limit records are touched, and the reset requires NODE_ENV=test.
+const RATE_LIMIT_TEST_SECRET =
+  process.env.CONTACT_RATE_LIMIT_HMAC_SECRET?.trim() || 'dev-only-contact-rate-limit-secret-not-for-production';
+const TEST_LOOPBACK_HASHES = ['127.0.0.1', '::ffff:127.0.0.1', '::1'].map((ip) =>
+  crypto.createHmac('sha256', RATE_LIMIT_TEST_SECRET).update(ip).digest('hex'),
+);
+
+async function resetLoopbackRateLimitRows() {
+  if (process.env.NODE_ENV !== 'test') return;
+  const admin = getSupabaseAdminClient();
+  if (!admin) return;
+  try {
+    await admin.from('contact_rate_limits').delete().in('ip_hash', TEST_LOOPBACK_HASHES);
+  } catch {
+    // Ignore cleanup failures; the test still validates real behavior.
+  }
+}
+
+async function cleanupLocalSyntheticSubmission() {
+  if (process.env.NODE_ENV !== 'test') return;
+  const admin = getSupabaseAdminClient();
+  if (!admin) return;
+  try {
+    await admin.from('contact_submissions').delete().eq('email', 'local@example.invalid');
+  } catch {
+    // Ignore cleanup failures.
+  }
+}
+
 describe('Chunk 6.2 — contact submissions (local, no DB)', () => {
   let localServer: http.Server;
   let localBase = '';
 
   before(async () => {
-    const admin = getSupabaseAdminClient();
-    if (admin) {
-      try { await admin.from('contact_rate_limits').delete().neq('ip_hash', ''); } catch { /* ignore */ }
-    }
+    await resetLoopbackRateLimitRows();
     const { app, apiErrorHandler } = createOppSiftBaseApp([]);
     app.use('/api', apiErrorHandler);
     localServer = http.createServer(app);
@@ -90,6 +119,8 @@ describe('Chunk 6.2 — contact submissions (local, no DB)', () => {
 
   after(async () => {
     await new Promise<void>((resolve) => localServer.close(() => resolve()));
+    await resetLoopbackRateLimitRows();
+    await cleanupLocalSyntheticSubmission();
   });
 
   it('rejects invalid submissions with 400 before storage', async () => {

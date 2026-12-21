@@ -41,12 +41,16 @@ jobs:
       - name: Install Playwright Chromium with OS dependencies
         run: bunx playwright install --with-deps chromium
 
-      - name: Run Playwright demo-mode tests
+      - name: Run Playwright demo-mode tests (desktop + mobile)
         id: e2e
         run: bun run test:e2e
         env:
           CI: 'true'
           NODE_ENV: development
+
+      - name: Summarize Playwright results
+        if: always()
+        run: node scripts/playwright-summary.mjs
 
       - name: Upload Playwright HTML report
         if: always()
