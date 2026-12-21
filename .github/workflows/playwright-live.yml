@@ -27,6 +27,9 @@ jobs:
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       CONTACT_RATE_LIMIT_HMAC_SECRET: ${{ secrets.CONTACT_RATE_LIMIT_HMAC_SECRET }}
       OPPSIFT_TRUSTED_PLATFORM_OWNERS: ${{ secrets.OPPSIFT_TRUSTED_PLATFORM_OWNERS }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      EMAIL_FROM_ADDRESS: ${{ secrets.EMAIL_FROM_ADDRESS }}
+      EMAIL_REPLY_TO: ${{ secrets.EMAIL_REPLY_TO }}
 
     steps:
       - name: Check out repository

@@ -237,6 +237,7 @@ describe('OppSift Part 6.2 — Supabase security hardening', () => {
       '202612200012_account_lifecycle.sql',
       '202612200013_organization_governance.sql',
       '202612200014_transactional_audit.sql',
+      '202612210015_storage_metadata_and_rls.sql',
     ]);
   });
 

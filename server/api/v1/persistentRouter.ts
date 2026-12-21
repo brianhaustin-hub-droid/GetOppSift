@@ -24,6 +24,7 @@ import { buildCompanyContributorProfile } from '../../services/companyTalentServ
 import { sendEmail } from '../../services/email';
 import { companyInvitationEmail, teamInvitationEmail } from '../../services/email/templates';
 import { isEmailConfigured } from '../../config/email';
+import { isStorageConfigured, uploadFile, listFilesForDataset, getFileRecord, createSignedDownloadUrl, deleteFile, STORAGE_BUCKETS } from '../../services/storage';
 import { parseAndValidateOpportunitiesCsv } from '../../services/csvImporter';
 import {
   acceptTask,
@@ -1172,11 +1173,12 @@ export function createPersistentSupabaseRouter() {
           requestId: req.requestId,
           dataset,
           storage: {
-            configured: false,
-            fileUploadsAvailable: false,
+            configured: isStorageConfigured(),
+            fileUploadsAvailable: isStorageConfigured(),
             structuredContentAvailable: false,
-            notice:
-              'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
+            notice: isStorageConfigured()
+              ? 'Dataset files are stored in private Supabase Storage. Downloads use short-lived signed URLs.'
+              : 'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
           },
         });
       } catch (error) {
@@ -1231,6 +1233,130 @@ export function createPersistentSupabaseRouter() {
           requestId: req.requestId,
         });
         res.json({ ok: true, requestId: req.requestId, dataset });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Company dataset files (Supabase Storage)
+  // -------------------------------------------------------------------------
+
+  router.get(
+    '/companies/datasets/:datasetId/files',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager', 'reviewer', 'viewer']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const dataset = await getDataset(req.auth!.organizationId!, req.params.datasetId);
+        if (!dataset) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Dataset not found in your organization.' } });
+          return;
+        }
+        const files = await listFilesForDataset(req.params.datasetId, req.auth!.organizationId!);
+        res.json({ ok: true, requestId: req.requestId, files, storage: { configured: isStorageConfigured() } });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.post(
+    '/companies/datasets/:datasetId/files',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const dataset = await getDataset(req.auth!.organizationId!, req.params.datasetId);
+        if (!dataset) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Dataset not found in your organization.' } });
+          return;
+        }
+        if (dataset.status === 'archived') {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Archived datasets are read-only.' } });
+          return;
+        }
+        const body = req.body as Record<string, unknown>;
+        const filename = typeof body?.filename === 'string' ? body.filename : '';
+        const contentType = typeof body?.contentType === 'string' ? body.contentType : '';
+        const dataBase64 = typeof body?.dataBase64 === 'string' ? body.dataBase64 : '';
+        if (!dataBase64) {
+          res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'File data is required.' } });
+          return;
+        }
+        const file = await uploadFile({
+          bucket: STORAGE_BUCKETS.datasets,
+          filename,
+          contentType,
+          dataBase64,
+          ownerUid: req.auth!.uid,
+          organizationId: req.auth!.organizationId!,
+          projectId: dataset.projectId || null,
+          datasetId: dataset.id,
+        });
+        await writeAudit({
+          actorId: req.auth!.uid,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'company_dataset_file_uploaded',
+          targetType: 'company_dataset_file',
+          targetId: file.id,
+          summary: `Uploaded file "${file.originalFilename}" to dataset "${dataset.name}"`,
+          requestId: req.requestId,
+        });
+        res.status(201).json({ ok: true, requestId: req.requestId, file });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.get(
+    '/files/:fileId/download',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const file = await getFileRecord(req.params.fileId);
+        if (!file) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'File not found.' } });
+          return;
+        }
+        // Authorization: owner or org member.
+        let allowed = file.ownerUid === req.auth!.uid;
+        if (!allowed && file.organizationId) {
+          // check org membership by querying file_records? Use admin org bundle check via repository.
+          allowed = req.auth!.organizationId === file.organizationId;
+        }
+        if (!allowed) {
+          res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'You are not authorized to download this file.' } });
+          return;
+        }
+        const url = await createSignedDownloadUrl(file, 300);
+        res.json({ ok: true, requestId: req.requestId, url, expiresIn: 300, file });
+      } catch (error) {
+        sendError(req, res, error);
+      }
+    },
+  );
+
+  router.delete(
+    '/files/:fileId',
+    requireAuth,
+    requireCompanyPermission(['owner', 'admin', 'project_manager']),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const file = await getFileRecord(req.params.fileId);
+        if (!file) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'File not found.' } });
+          return;
+        }
+        if (file.organizationId && file.organizationId !== req.auth!.organizationId) {
+          res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'File not found.' } });
+          return;
+        }
+        await deleteFile(req.params.fileId, req.auth!.uid, req.auth!.organizationId || null);
+        res.json({ ok: true, requestId: req.requestId });
       } catch (error) {
         sendError(req, res, error);
       }

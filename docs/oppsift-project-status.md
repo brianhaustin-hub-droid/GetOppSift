@@ -162,3 +162,18 @@ Verified via Supabase Management API and application endpoints. No secret values
 ## Release-readiness assessment
 
 OppSift existing functionality now has trustworthy execution evidence in preview mode (278 browser tests passed across desktop and mobile) and live staging evidence for contributor, company and admin API journeys with separate identities, plus transactional audit behavior. Critical governance audit writes are transactionally reliable. The Admin audit log search/filter/pagination/detail interface is complete. All 14 migrations are deployed to the existing project. The opt-in live Supabase browser suite now covers contributor, company and admin persistence and role boundaries. Remaining blockers to production are external provider credentials and configuration, plus production deployment promotion; not the audited governance paths.
+
+## Supabase Storage activation (2026-12-21)
+
+- Buckets created in existing project `yelrofltqtqopilosxqt` (all private):
+  - `company-datasets` (10 MB, allowlist: pdf, csv, json, txt, xlsx, xls, png, jpg)
+  - `task-deliverables` (10 MB, same allowlist)
+  - `contributor-portfolio` (10 MB, same allowlist)
+- Metadata table: `public.file_records` (object path, bucket, original filename, content type, size, owner, organization, project, dataset, task, submission, version, timestamps).
+- RLS: `file_records` scoped to owner/org membership; `storage.objects` SELECT allowed only when a matching `file_records` row grants access; direct INSERT/UPDATE/DELETE on `storage.objects` denied for authenticated users (server/service-role only).
+- Server service: `server/services/storage.ts` (validation, upload, signed download URLs with 5-minute expiry, delete, list).
+- API endpoints: `GET/POST /api/v1/companies/datasets/:datasetId/files`, `GET /api/v1/files/:fileId/download`, `DELETE /api/v1/files/:fileId`.
+- Company dataset detail page now shows a Dataset Files panel with upload, list, download and delete.
+- Health endpoint reports `storageConfigured`.
+- Live verification: real upload/download/delete against Supabase Storage succeeded (signed URL returned HTTP 200 with file content).
+- Limitations: no resumable/multipart uploads (base64 JSON, 10 MB cap); no malware scanning service configured; storage available in persistent mode only (preview mode reports unavailable).

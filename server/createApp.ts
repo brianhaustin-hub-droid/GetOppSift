@@ -12,6 +12,7 @@ import { createContactSubmission } from './repositories/supabaseContactRepositor
 import { consumeContactRateLimit } from './repositories/supabaseRateLimitRepository';
 import { isSupabaseConfigured } from './config/supabase';
 import { isEmailConfigured } from './config/email';
+import { isStorageConfigured } from './services/storage';
 
 interface StoredEnquiry {
   referenceId: string;
@@ -49,6 +50,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       supabaseRequiredKeys: supabaseStatus.requiredKeys,
       supabaseMissingKeys: supabaseStatus.missingKeys,
       emailConfigured: isEmailConfigured(),
+      storageConfigured: isStorageConfigured(),
     });
   });
 

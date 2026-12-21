@@ -2,7 +2,7 @@
 
 Project: `yelrofltqtqopilosxqt` (existing project, not recreated or reset).
 
-Last verified: 2026-12-21. All 14 local migrations are applied and recorded in
+Last verified: 2026-12-21. All 15 local migrations are applied and recorded in
 `supabase_migrations.schema_migrations` on the remote project.
 
 | # | Migration filename | Purpose | Dependencies | Local test result | Deployed | Blocked |
@@ -68,3 +68,5 @@ Verified through the Supabase Management API `database/query` endpoint for proje
 - Auth config: email enabled, Google OAuth disabled, phone disabled, mailer autoconfirm false, SMTP not configured.
 - Storage: 0 buckets.
 - No schema drift requiring correction was found; no historical migration was edited.
+
+- `202612210015_storage_metadata_and_rls.sql` — file_records metadata table, RLS for storage.objects, private buckets metadata.

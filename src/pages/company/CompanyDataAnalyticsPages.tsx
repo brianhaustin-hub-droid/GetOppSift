@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
@@ -338,9 +338,9 @@ export function CompanyDataPages() {
                 <span className="font-semibold text-[#192448]">PII redaction policy:</span>{' '}
                 {detail.piiRedactionPolicy}
               </div>
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
-                <span className="font-semibold">Storage unavailable:</span> {STORAGE_NOTICE}
-              </div>
+              {detail && (
+                <DatasetFilesPanel datasetId={detail.id} sessionToken={sessionToken} />
+              )}
             </div>
 
             {detail.status !== 'archived' ? (
@@ -502,9 +502,11 @@ export function CompanyDataPages() {
       subtitle="Track registered evaluation dataset schemas, project associations, version tags and retention policies."
     >
       <div className="space-y-6">
+        {meta?.storage?.configured === false && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900">
-          <span className="font-semibold">File storage unavailable:</span> {STORAGE_NOTICE}
+          <span className="font-semibold">File storage unavailable:</span> {meta.storage.notice}
         </div>
+      )}
 
         <form
           onSubmit={handleCreate}
@@ -748,6 +750,145 @@ export function CompanyDataPages() {
         )}
       </div>
     </CompanyShell>
+  );
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+interface DatasetFile {
+  id: string;
+  originalFilename: string;
+  contentType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+function DatasetFilesPanel({ datasetId, sessionToken }: { datasetId: string; sessionToken: string | null }) {
+  const { pushToast } = useToast();
+  const [files, setFiles] = useState<DatasetFile[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await platformApiFetch<{ files: DatasetFile[]; storage?: { configured: boolean } }>(
+      `/api/v1/companies/datasets/${datasetId}/files`,
+      { token: sessionToken },
+    );
+    if (res.ok && res.data) {
+      setFiles(res.data.files || []);
+      setConfigured(res.data.storage?.configured ?? true);
+    }
+    setLoading(false);
+  }, [datasetId, sessionToken]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const b64 = await fileToBase64(file);
+      const res = await platformApiFetch<{ file: DatasetFile }>(
+        `/api/v1/companies/datasets/${datasetId}/files`,
+        {
+          method: 'POST',
+          token: sessionToken,
+          body: { filename: file.name, contentType: file.type || 'application/octet-stream', dataBase64: b64 },
+        },
+      );
+      if (res.ok) {
+        pushToast({ tone: 'success', title: 'File uploaded' });
+        await load();
+      } else {
+        pushToast({ tone: 'error', title: 'Upload failed', description: res.error?.message });
+      }
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleDownload(fileId: string) {
+    const res = await platformApiFetch<{ url: string }>(`/api/v1/files/${fileId}/download`, { token: sessionToken });
+    if (res.ok && res.data?.url) {
+      window.open(res.data.url, '_blank', 'noopener');
+    } else {
+      pushToast({ tone: 'error', title: 'Download failed', description: res.error?.message });
+    }
+  }
+
+  async function handleDelete(fileId: string) {
+    const res = await platformApiFetch(`/api/v1/files/${fileId}`, { method: 'DELETE', token: sessionToken });
+    if (res.ok) {
+      pushToast({ tone: 'success', title: 'File deleted' });
+      await load();
+    } else {
+      pushToast({ tone: 'error', title: 'Delete failed', description: res.error?.message });
+    }
+  }
+
+  if (configured === false) {
+    return (
+      <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+        <span className="font-semibold">Storage unavailable:</span> Cloud file storage is not configured.
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-base font-bold text-[#192448]">Dataset Files</h2>
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#3B63F5] cursor-pointer">
+          <input type="file" className="hidden" onChange={handleUpload} disabled={uploading} />
+          <span className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3 py-1.5">
+            {uploading ? 'Uploading...' : 'Upload file'}
+          </span>
+        </label>
+      </div>
+      {loading ? (
+        <div className="text-xs text-[#737B91]">Loading files...</div>
+      ) : files.length === 0 ? (
+        <div className="text-xs text-[#737B91]">No files uploaded yet.</div>
+      ) : (
+        <ul className="space-y-2">
+          {files.map((f) => (
+            <li key={f.id} className="flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="font-semibold text-[#192448] truncate">{f.originalFilename}</div>
+                <div className="text-[#737B91]">
+                  {f.contentType} · {f.sizeBytes} bytes · {new Date(f.createdAt).toLocaleString()}
+                </div>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <button type="button" className="text-[#3B63F5] hover:underline" onClick={() => handleDownload(f.id)}>
+                  Download
+                </button>
+                <button type="button" className="text-rose-600 hover:underline" onClick={() => handleDelete(f.id)}>
+                  Delete
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

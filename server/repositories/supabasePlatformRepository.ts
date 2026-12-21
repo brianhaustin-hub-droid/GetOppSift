@@ -48,6 +48,7 @@ import type {
 } from '../../src/types/platformExtended';
 import type { Opportunity } from '../../src/types/opportunity';
 import { getSupabaseAdminClient } from '../config/supabase';
+import { isStorageConfigured } from '../services/storage';
 import { applyAuditedMutation } from './auditedMutation';
 import { normalizeAuditFilters, sanitizeAuditMetadata, type AuditLogFilters, type AuditLogPage } from '../services/auditLogQuery';
 
@@ -3022,11 +3023,12 @@ export async function queryDatasets(
       statuses: ['registered_metadata', 'schema_validated', 'archived'],
     },
     storage: {
-      configured: false,
-      fileUploadsAvailable: false,
+      configured: isStorageConfigured(),
+      fileUploadsAvailable: isStorageConfigured(),
       structuredContentAvailable: false,
-      notice:
-        'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
+      notice: isStorageConfigured()
+        ? 'Dataset files are stored in private Supabase Storage. Downloads use short-lived signed URLs.'
+        : 'Dataset records store metadata only. Cloud file storage is not configured, so files cannot be uploaded or downloaded.',
     },
   };
 }
