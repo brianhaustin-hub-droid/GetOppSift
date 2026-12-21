@@ -35,6 +35,10 @@ OppSift connects organizations with vetted contributors for AI evaluation, data 
 - The skipped test is the documented preview-mode limitation: cross-organization header selection cannot be exercised in demo mode.
 - The local sandbox needed private extracted OS libraries and a private fontconfig file because the sandbox has no root access. The GitHub-hosted workflow installs dependencies with `bunx playwright install --with-deps chromium`.
 - Live Supabase browser CI: `.github/workflows/playwright-live.yml` runs `playwright.live.config.ts` on push to `feature/oppsift-persistent-backend` and manual dispatch. It requires repository secrets `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN`; optional `CONTACT_RATE_LIMIT_HMAC_SECRET` and `OPPSIFT_TRUSTED_PLATFORM_OWNERS`.
+- CI activation commit: `b8f8dfe` (workflow, env documentation and provider setup documentation).
+- GitHub Actions live run `50770537977` on `b8f8dfe`: completed success. All steps passed, including `Run live Supabase browser tests (desktop + mobile)`. The successful run confirms that `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN` were available to the workflow. The local equivalent run also passed 6/6 (3 tests x Chromium desktop + Pixel 5 mobile).
+- GitHub Actions demo run `50770537794` on `b8f8dfe`: completed success.
+- Synthetic cleanup: 6 leftover `.invalid` auth users from the 2026-12-19 chunk5 API tests were removed; 0 synthetic `.invalid` auth users remain. No real customer or contributor records were changed.
 - Workflow `.github/workflows/playwright.yml`:
   - Installs Bun/Node from the lockfile.
   - Installs Chromium and OS dependencies using the Playwright-supported procedure.

@@ -63,6 +63,7 @@ Verified against existing Supabase staging project `yelrofltqtqopilosxqt` with s
 - Company: PASS for onboarding, project creation, talent discovery, invitation, task assignment, QA review, support, settings, billing and team management. Email delivery is not configured.
 - Admin: PASS for authorization, roles, account and organization management, grading/result publication, verification decisions, finance/dispute actions and audit-log evidence. Payout `paid` transition remains blocked by unconfigured payment provider.
 - Browser UI E2E against live Supabase is now covered by the opt-in live browser suite: 6 passed, 0 failed (desktop + mobile). The main 280-test Playwright suite remains preview-mode and is separate.
+- GitHub Actions live run `50770537977` on `b8f8dfe` completed success for `.github/workflows/playwright-live.yml`, including desktop and mobile live Supabase browser tests. Required workflow secrets `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_ACCESS_TOKEN` were available; optional `CONTACT_RATE_LIMIT_HMAC_SECRET` and `OPPSIFT_TRUSTED_PLATFORM_OWNERS` are not required for the browser suite.
 
 ## Persistence Classification
 

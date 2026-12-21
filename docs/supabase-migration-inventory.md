@@ -63,7 +63,8 @@ Verified through the Supabase Management API `database/query` endpoint for proje
 - Indexes: 166; constraints: 335; triggers: 62.
 - RPCs present: `audited_mutation`, `search_audit_logs`; execution granted only to `postgres`/`service_role`.
 - Account lifecycle columns and `account_status_events` / `organization_status_events` exist.
-- Row counts at verification: `app_users` 6, `organizations` 0, `company_projects` 0, `contact_submissions` 43, `audit_logs` 24. The project is staging and contained no real customer organization/project data.
+- Row counts after synthetic cleanup: `app_users` 0, `organizations` 0, `company_projects` 0, `contact_submissions` 44, `audit_logs` 0. The project is staging and contained no real customer organization/project data.
+- Live browser CI activation verified: GitHub Actions run `50770537977` on `b8f8dfe` completed success for `.github/workflows/playwright-live.yml`, including desktop and mobile live Supabase browser tests.
 - Auth config: email enabled, Google OAuth disabled, phone disabled, mailer autoconfirm false, SMTP not configured.
 - Storage: 0 buckets.
 - No schema drift requiring correction was found; no historical migration was edited.
