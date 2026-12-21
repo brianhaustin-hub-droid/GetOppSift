@@ -43,3 +43,12 @@
 - OCR, biometrics, NFC, issuer signature, barcode signature remain gated/unimplemented.
 - 24-hour cleanup scheduler not activated/verified.
 - Encrypted evidence upload disabled until encryption key configured.
+
+## Identity Verification Phase 2 (2026-12-21)
+- Resolved: admin workspace lacked navigation entry to identity review; added Identity Verification nav item.
+- Resolved: deletion previously reported success after best-effort storage deletion; now uses pending receipt, verifies storage and database deletion, and marks failed on partial failure.
+- Resolved: expired evidence cleanup previously counted object deletions without verifying database deletion; now deletes storage first and removes only successful records.
+- Resolved: no automated identity Playwright coverage; added live Supabase identity spec (opt-in).
+- Open: encryption key not configured, so raw evidence upload cannot be activated.
+- Open: 24-hour scheduler not activated or verified.
+- Open: OCR, biometric, NFC, issuer signature and barcode verification remain unimplemented by design.

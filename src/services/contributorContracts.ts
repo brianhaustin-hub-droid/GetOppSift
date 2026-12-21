@@ -61,6 +61,7 @@ export interface VerificationService {
   getIdentityRegistry(): Promise<ServiceResult<{ countries: any[]; profiles: any[]; supportLevels: Record<string, string> }>>;
   listIdentityDeletions(): Promise<ServiceResult<any[]>>;
   deleteIdentityData(): Promise<ServiceResult<{ receiptReference: string; categories: string[] }>>;
+  uploadIdentityEvidence(caseId: string, side: string, filename: string, contentType: string, dataBase64: string): Promise<ServiceResult<any>>;
   getLinkedInVerification(): Promise<ServiceResult<LinkedInVerification>>;
   submitLinkedInVerification(payload: {
     profileUrl: string;

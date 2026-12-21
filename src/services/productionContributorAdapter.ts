@@ -167,6 +167,13 @@ export function createProductionBoundaryAdapter(
         const res = await api<{ receipts: any[] }>(token, '/api/v1/contributor/verification/identity/deletions');
         return res.ok && res.data ? ok(res.data.receipts) : fail(res.error?.message || 'Deletions unavailable.');
       },
+      uploadIdentityEvidence: async (caseId, side, filename, contentType, dataBase64) => {
+        const res = await api<{ record: any }>(token, `/api/v1/contributor/verification/identity/case/${caseId}/evidence`, {
+          method: 'POST',
+          body: { side, filename, contentType, dataBase64 },
+        });
+        return res.ok && res.data ? ok(res.data.record) : fail(res.error?.message || 'Evidence upload unavailable.');
+      },
       getLinkedInVerification: async () => {
         const res = await api<{ verification: Parameters<typeof ok>[0] }>(
           token,

@@ -35,6 +35,7 @@ import {
   getCountryRegistry,
   listDeletionReceipts,
   cleanupExpiredEvidence,
+  uploadEvidence,
 } from '../../services/identityVerificationService';
 import { sendEmail } from '../../services/email';
 import { companyInvitationEmail, teamInvitationEmail } from '../../services/email/templates';
@@ -2398,6 +2399,24 @@ export function createPersistentSupabaseRouter() {
     try {
       const c = await recordStructuralValidation(req.params.caseId, req.auth!.uid, mrzValid);
       res.json({ ok: true, requestId: req.requestId, case: c });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.post('/contributor/verification/identity/case/:caseId/evidence', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    const filename = typeof body?.filename === 'string' ? body.filename.trim() : '';
+    const contentType = typeof body?.contentType === 'string' ? body.contentType.trim() : '';
+    const dataBase64 = typeof body?.dataBase64 === 'string' ? body.dataBase64 : '';
+    const side = typeof body?.side === 'string' ? body.side.trim() : 'other';
+    if (!filename || !contentType || !dataBase64) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'validation_error', message: 'filename, contentType and dataBase64 are required.' } });
+      return;
+    }
+    try {
+      const record = await uploadEvidence(req.auth!.uid, req.params.caseId, side, filename, contentType, dataBase64);
+      res.status(201).json({ ok: true, requestId: req.requestId, record });
     } catch (error) {
       sendError(req, res, error);
     }

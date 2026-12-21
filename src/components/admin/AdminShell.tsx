@@ -58,6 +58,7 @@ const ADMIN_NAV = [
   { label: 'Projects', to: '/admin/projects', icon: FolderKanban },
   { label: 'Reviews & Quality', to: '/admin/reviews', icon: CheckSquare },
   { label: 'Verifications', to: '/admin/verifications', icon: ShieldCheck },
+  { label: 'Identity Verification', to: '/admin/identity', icon: ShieldCheck },
   { label: 'Finance Overview', to: '/admin/finance', icon: CreditCard },
   { label: 'Payouts', to: '/admin/payouts', icon: Wallet },
   { label: 'Earnings Ledger', to: '/admin/earnings', icon: FileSpreadsheet },

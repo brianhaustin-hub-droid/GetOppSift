@@ -113,6 +113,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
       recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
       getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
       listIdentityDeletions: async () => ok([]),
+      uploadIdentityEvidence: async () => unconfigured('Evidence upload is unavailable in preview mode.'),
       getLinkedInVerification: async () =>
         ok({
           uid,
@@ -722,6 +723,7 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
       recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
       getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
       listIdentityDeletions: async () => ok([]),
+      uploadIdentityEvidence: async () => unconfigured('Evidence upload is unavailable in preview mode.'),
       getLinkedInVerification: async () => ok({ ...linkedInVerification }),
       submitLinkedInVerification: async (payload) => {
         linkedInVerification = {

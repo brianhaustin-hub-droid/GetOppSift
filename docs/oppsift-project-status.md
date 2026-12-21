@@ -197,3 +197,15 @@ OppSift existing functionality now has trustworthy execution evidence in preview
 - Added contributor identity case flow, country/document registry UI, manual extracted information review, privacy/data centre, deletion history.
 - Added admin identity review workspace with queue, case detail, signals, decisions, deletion operations, expired evidence cleanup.
 - Added audit, user journey, security/retention docs.
+
+## Identity Verification Phase 2 (2026-12-21)
+
+- Admin navigation now includes Identity Verification.
+- Deletion now uses a pending receipt, verifies storage deletion before database deletion, clears extracted/corrected fields and derived signals, and records completed/failed status.
+- Expired evidence cleanup deletes related private storage objects first and only removes database records after successful storage deletion; failed records remain retryable.
+- Encrypted evidence upload endpoint added with AES-256-GCM envelope encryption, file signature checks, MIME/extension/size validation, 24-hour expiry metadata, and safe failure when encryption or storage is unavailable.
+- Live Supabase verification succeeded for contributor case creation, extracted submission, admin review decision, deletion, and expired evidence cleanup.
+- Live opt-in Playwright suite added at `e2e-live/identity-verification.spec.ts` (6 passing desktop/mobile tests when `OPPSIFT_RUN_LIVE_BROWSER_TESTS=1`).
+- Encryption remains disabled in the current environment because `IDENTITY_EVIDENCE_ENCRYPTION_KEY` is not configured; the `identity-evidence` bucket is not created.
+- The 24-hour scheduler is not activated; cleanup endpoint is verified and deployable, but no scheduled run has succeeded.
+- Biometric, OCR, NFC, issuer signature and barcode verification remain unimplemented and are not claimed complete.

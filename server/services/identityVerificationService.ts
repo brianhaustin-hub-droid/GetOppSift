@@ -1,7 +1,8 @@
 import { getSupabaseAdminClient } from '../config/supabase';
 import { assessRisk } from './identity/riskEngine';
 import { createDeletionReceipt, DELETABLE_CATEGORIES } from './identity/deletion';
-import { isEncryptionAvailable } from './identity/encryption';
+import { isEncryptionAvailable, encryptBuffer } from './identity/encryption';
+import { randomUUID } from 'node:crypto';
 import { getProfilesForCountry, supportLevelFor, COUNTRIES, DOCUMENT_PROFILES, SUPPORT_LEVEL_LABEL } from './identity/countries';
 
 function admin() {
@@ -144,31 +145,76 @@ export async function recordStructuralValidation(caseId: string, userId: string,
 export async function requestDeletion(userId: string, caseId?: string): Promise<{ receiptReference: string; categories: string[] }> {
   const c = admin();
   const receipt = createDeletionReceipt(DELETABLE_CATEGORIES);
-  // Delete evidence records + storage objects
-  const { data: ev } = await c.from('identity_evidence_records').select('*').eq('user_id', userId);
-  for (const e of ev || []) {
-    try {
-      await c.storage.from(String(e.bucket)).remove([String(e.object_path)]);
-    } catch { /* continue */ }
+
+  // Create a pending receipt first so retries and partial failures are visible.
+  const { data: receiptRow, error: receiptInsertError } = await c
+    .from('identity_deletion_receipts')
+    .insert({
+      case_id: caseId || null,
+      user_id: userId,
+      requested_at: receipt.requestedAt,
+      completed_at: null,
+      categories_deleted: receipt.categoriesDeleted,
+      residual_retention_disclosure: receipt.residualRetentionDisclosure,
+      status: 'pending',
+      receipt_reference: receipt.receiptReference,
+    })
+    .select('id')
+    .single();
+  if (receiptInsertError || !receiptRow) {
+    throw Object.assign(new Error(receiptInsertError?.message || 'deletion_receipt_failed'), { status: 500, code: 'deletion_receipt_failed' });
   }
-  await c.from('identity_evidence_records').delete().eq('user_id', userId);
-  // Clear extracted/corrected fields on cases
-  await c.from('identity_verification_cases').update({
-    extracted_fields: {},
-    corrected_fields: {},
-    updated_at: new Date().toISOString(),
-  }).eq('user_id', userId);
-  // Insert receipt
-  await c.from('identity_deletion_receipts').insert({
-    case_id: caseId || null,
-    user_id: userId,
-    requested_at: receipt.requestedAt,
-    completed_at: receipt.completedAt,
-    categories_deleted: receipt.categoriesDeleted,
-    residual_retention_disclosure: receipt.residualRetentionDisclosure,
-    status: 'completed',
-    receipt_reference: receipt.receiptReference,
-  });
+
+  try {
+    // Delete storage objects first. If this fails, database records remain untouched.
+    const { data: evidenceRows, error: evidenceLoadError } = await c
+      .from('identity_evidence_records')
+      .select('*')
+      .eq('user_id', userId);
+    if (evidenceLoadError) throw Object.assign(new Error(evidenceLoadError.message), { status: 500, code: 'evidence_load_failed' });
+
+    const storageFailures: string[] = [];
+    for (const row of evidenceRows || []) {
+      const { error: removeError } = await c.storage.from(String(row.bucket)).remove([String(row.object_path)]);
+      if (removeError) storageFailures.push(`${row.id}: ${removeError.message}`);
+    }
+    if (storageFailures.length > 0) {
+      throw Object.assign(new Error(`storage_deletion_failed: ${storageFailures.join('; ')}`), { status: 500, code: 'storage_deletion_failed' });
+    }
+
+    // Then remove evidence metadata.
+    const { error: evidenceDeleteError } = await c.from('identity_evidence_records').delete().eq('user_id', userId);
+    if (evidenceDeleteError) throw Object.assign(new Error(evidenceDeleteError.message), { status: 500, code: 'evidence_metadata_delete_failed' });
+
+    // Remove derived signals for the contributor's cases, while retaining the case shell and audit trail.
+    const { data: caseRows } = await c.from('identity_verification_cases').select('id').eq('user_id', userId);
+    const caseIds = (caseRows || []).map((row: any) => String(row.id));
+    if (caseIds.length > 0) {
+      const { error: signalDeleteError } = await c.from('identity_verification_signals').delete().in('case_id', caseIds);
+      if (signalDeleteError) throw Object.assign(new Error(signalDeleteError.message), { status: 500, code: 'signal_delete_failed' });
+    }
+
+    // Clear extracted and corrected identity fields.
+    const { error: caseUpdateError } = await c
+      .from('identity_verification_cases')
+      .update({
+        extracted_fields: {},
+        corrected_fields: {},
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', userId);
+    if (caseUpdateError) throw Object.assign(new Error(caseUpdateError.message), { status: 500, code: 'case_update_failed' });
+
+    const { error: receiptCompleteError } = await c
+      .from('identity_deletion_receipts')
+      .update({ status: 'completed', completed_at: receipt.completedAt })
+      .eq('id', receiptRow.id);
+    if (receiptCompleteError) throw Object.assign(new Error(receiptCompleteError.message), { status: 500, code: 'receipt_completion_failed' });
+  } catch (error) {
+    await c.from('identity_deletion_receipts').update({ status: 'failed', completed_at: new Date().toISOString() }).eq('id', receiptRow.id);
+    throw error;
+  }
+
   return { receiptReference: receipt.receiptReference, categories: receipt.categoriesDeleted };
 }
 
@@ -203,6 +249,86 @@ export async function decideCase(caseId: string, reviewerId: string, decision: '
   }).eq('id', caseId);
 }
 
+export async function uploadEvidence(
+  userId: string,
+  caseId: string,
+  side: string,
+  filename: string,
+  contentType: string,
+  dataBase64: string,
+): Promise<any> {
+  const c = admin();
+  if (!isEncryptionAvailable()) throw Object.assign(new Error('Encryption is not configured.'), { status: 409, code: 'encryption_not_configured' });
+
+  const { data: caseRow } = await c
+    .from('identity_verification_cases')
+    .select('id')
+    .eq('id', caseId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (!caseRow) throw Object.assign(new Error('Case not found.'), { status: 404, code: 'not_found' });
+
+  const allowedTypes = new Set(['image/png', 'image/jpeg', 'application/pdf']);
+  const ct = String(contentType || '').trim().toLowerCase();
+  if (!allowedTypes.has(ct)) throw Object.assign(new Error('Unsupported content type.'), { status: 400, code: 'invalid_file' });
+  const ext = String(filename || '').toLowerCase().split('.').pop() || '';
+  const extByType: Record<string, string[]> = {
+    'image/png': ['png'],
+    'image/jpeg': ['jpg', 'jpeg'],
+    'application/pdf': ['pdf'],
+  };
+  if (!extByType[ct].includes(ext)) throw Object.assign(new Error('File extension does not match content type.'), { status: 400, code: 'invalid_file' });
+
+  let buf: Buffer;
+  try {
+    buf = Buffer.from(dataBase64, 'base64');
+  } catch {
+    throw Object.assign(new Error('Invalid base64 data.'), { status: 400, code: 'invalid_file' });
+  }
+  if (!buf.length || buf.length > 5 * 1024 * 1024) throw Object.assign(new Error('File size must be between 1 byte and 5 MB.'), { status: 400, code: 'invalid_file' });
+
+  // Verify the actual file signature.
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isPdf = buf.slice(0, 4).toString('ascii') === '%PDF';
+  if (ct === 'image/png' && !isPng) throw Object.assign(new Error('File signature does not match PNG.'), { status: 400, code: 'invalid_file' });
+  if (ct === 'image/jpeg' && !isJpeg) throw Object.assign(new Error('File signature does not match JPEG.'), { status: 400, code: 'invalid_file' });
+  if (ct === 'application/pdf' && !isPdf) throw Object.assign(new Error('File signature does not match PDF.'), { status: 400, code: 'invalid_file' });
+
+  const blob = encryptBuffer(buf);
+  if (!blob) throw Object.assign(new Error('Encryption failed.'), { status: 500, code: 'encryption_failed' });
+  const envelope = Buffer.from(JSON.stringify({ version: 1, ...blob }), 'utf8');
+  const objectPath = `${userId}/${caseId}/${randomUUID()}`;
+  const bucket = 'identity-evidence';
+
+  const { error: uploadError } = await c.storage.from(bucket).upload(objectPath, envelope, {
+    contentType: 'application/json',
+    upsert: false,
+  });
+  if (uploadError) throw Object.assign(new Error(`Storage upload failed: ${uploadError.message}`), { status: 500, code: 'storage_upload_failed' });
+
+  const { data: record, error: insertError } = await c
+    .from('identity_evidence_records')
+    .insert({
+      case_id: caseId,
+      user_id: userId,
+      bucket,
+      object_path: objectPath,
+      content_type: 'application/json',
+      size_bytes: envelope.length,
+      side: ['front', 'back', 'passport', 'selfie', 'other'].includes(side) ? side : 'other',
+      encryption_status: 'aes256gcm',
+      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    })
+    .select('*')
+    .single();
+  if (insertError || !record) {
+    await c.storage.from(bucket).remove([objectPath]);
+    throw Object.assign(new Error(insertError?.message || 'metadata_insert_failed'), { status: 500, code: 'metadata_insert_failed' });
+  }
+  return record;
+}
+
 export function encryptionAvailable(): boolean {
   return isEncryptionAvailable();
 }
@@ -225,19 +351,41 @@ export async function getSignalsForCase(caseId: string): Promise<any[]> {
   return data || [];
 }
 
-export async function cleanupExpiredEvidence(): Promise<{ deletedRecords: number; deletedObjects: number }> {
+export async function cleanupExpiredEvidence(): Promise<{ deletedRecords: number; deletedObjects: number; failedRecords: number }> {
   const c = admin();
   const now = new Date().toISOString();
-  const { data: ev } = await c.from('identity_evidence_records').select('*').lt('expires_at', now);
+  const { data: ev, error: loadError } = await c
+    .from('identity_evidence_records')
+    .select('*')
+    .eq('deletion_status', 'active')
+    .lt('expires_at', now);
+  if (loadError) throw Object.assign(new Error(loadError.message), { status: 500, code: 'cleanup_load_failed' });
+
+  const deletableIds: string[] = [];
   let deletedObjects = 0;
-  for (const e of ev || []) {
-    try {
-      await c.storage.from(String(e.bucket)).remove([String(e.object_path)]);
-      deletedObjects += 1;
-    } catch { /* continue */ }
+  let failedRecords = 0;
+  for (const row of ev || []) {
+    const { error: removeError } = await c.storage.from(String(row.bucket)).remove([String(row.object_path)]);
+    if (removeError) {
+      failedRecords += 1;
+      continue;
+    }
+    deletedObjects += 1;
+    deletableIds.push(String(row.id));
   }
-  const { data: deleted } = await c.from('identity_evidence_records').delete().lt('expires_at', now).select('id');
-  return { deletedRecords: (deleted || []).length, deletedObjects };
+
+  let deletedRecords = 0;
+  if (deletableIds.length > 0) {
+    const { data: deleted, error: deleteError } = await c
+      .from('identity_evidence_records')
+      .delete()
+      .in('id', deletableIds)
+      .select('id');
+    if (deleteError) throw Object.assign(new Error(deleteError.message), { status: 500, code: 'cleanup_delete_failed' });
+    deletedRecords = (deleted || []).length;
+  }
+
+  return { deletedRecords, deletedObjects, failedRecords };
 }
 
 export async function listDeletionReceipts(userId?: string): Promise<any[]> {
