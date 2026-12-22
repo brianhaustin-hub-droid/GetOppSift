@@ -92,3 +92,7 @@ See `docs/oppsift-defect-register.md`. Open high-severity defects: none known in
 - Contributor routes: /contributor/verification/identity, /contributor/privacy/identity.
 - Admin route: /admin/identity, /admin/identity/:caseId.
 - Endpoints listed in docs/oppsift-identity-implementation-audit.md.
+
+## Deployment platform (2026-12-22)
+
+Cloudflare Workers is the only production hosting platform for OppSift. The Worker `oppsift` serves the Vite frontend via Workers Static Assets and runs the existing Express API through `cloudflare:node`. Supabase remains the database, auth and storage backend. Render and Vercel are no longer used. See `docs/oppsift-cloudflare-migration-audit.md`.

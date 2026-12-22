@@ -61,3 +61,10 @@
 ## Identity Evidence Encryption (2026-12-21)
 - Resolved: raw encrypted evidence upload was inactive; private bucket now exists and upload was verified.
 - Open: production runtime must set `IDENTITY_EVIDENCE_ENCRYPTION_KEY`; value is intentionally not committed.
+
+## Cloudflare migration notes (2026-12-22)
+
+- D-Cloudflare-1 (open, owner action): Cloudflare deployment, Worker secrets and custom domain attach are pending because no Cloudflare credentials exist in the build environment. Follow `docs/oppsift-cloudflare-deployment-runbook.md`.
+- D-Cloudflare-2 (open, measure): Worker Free plan CPU/request limits were not measured on a deployed Worker. Decide Free vs Paid ($5/month minimum) after deployment and real traffic.
+- D-Cloudflare-3 (accepted limitation): generic in-memory API rate limiting is per Worker isolate. The contact form limiter is database-backed and shared.
+- D-Cloudflare-4 (resolved): `iconv-lite` load failure in Workers was fixed with a UTF-8 JSON body parser and a Worker build alias. `randomBytes` in global scope was fixed by making the dev preview signer lazy.

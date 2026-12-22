@@ -19,3 +19,6 @@
 - Contributors can access only their own cases.
 - Admins use `requireRole('admin')`.
 - Companies have no identity evidence access.
+## Cloudflare runtime note (2026-12-22)
+
+Identity evidence encryption is unchanged: AES-256-GCM with the existing `IDENTITY_EVIDENCE_ENCRYPTION_KEY`, now supplied as a Cloudflare Worker secret. No new key was generated. If the secret is missing, `/api/health` reports `identityEvidenceConfigured: false` and evidence upload stays disabled (fail closed). Evidence remains in the private Supabase Storage bucket `identity-evidence`; nothing moved to R2 or D1. The cleanup schedule stays on the existing Supabase function. See `docs/oppsift-cloudflare-migration-audit.md`.

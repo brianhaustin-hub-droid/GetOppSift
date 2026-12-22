@@ -81,3 +81,7 @@ Verified through the Supabase Management API `database/query` endpoint for proje
 - No new migration added in this pass.
 - Cleanup job uses existing `identity_evidence_records.expires_at`.
 - Scheduler not activated; protected admin endpoint available.
+
+## Cloudflare hosting note (2026-12-22)
+
+OppSift now runs on Cloudflare Workers, but the Supabase project `yelrofltqtqopilosxqt` is unchanged. No table, RLS policy, bucket, function or migration moved to D1, R2 or another project. Server-side access still uses the service-role secret from Worker secrets; the browser uses only public Supabase values. Update Supabase Auth Site URL and Redirect URLs to `https://getoppsift.com` only after the custom domain serves the Cloudflare Worker.

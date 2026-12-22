@@ -223,3 +223,13 @@ OppSift existing functionality now has trustworthy execution evidence in preview
 - `IDENTITY_EVIDENCE_ENCRYPTION_KEY` configured for local verification; production deployment must set the same variable in its runtime environment.
 - Evidence upload verified end to end: signature validation, AES-256-GCM envelope creation, private storage upload, metadata insert, and 24-hour expiry.
 - Health endpoint now reports `identityEvidenceConfigured`.
+
+## Cloudflare migration — 2026-12-22
+
+- Hosting standard is now Cloudflare Workers only. Render and Vercel are removed as deployment targets. `render.yaml` and `docs/render-deployment.md` were deleted.
+- One Worker (`oppsift`) serves the Vite frontend through Workers Static Assets and the existing Express API through `cloudflare:node` `httpServerHandler` (`worker.ts`). Staging Worker: `oppsift-staging`.
+- Supabase project `yelrofltqtqopilosxqt` is unchanged: no D1, no R2, no new database, no auth move. Scheduled cleanup stays on the existing Supabase function.
+- Express/Workers adaptations: UTF-8 JSON body parser (`server/middleware/jsonBody.ts`) replacing `express.json()`; `iconv-lite` Worker shim; lazy preview signer; `process.env` from Worker vars/secrets; `OPPSIFT_PLATFORM_ENV=production` keeps preview auth off on Workers.
+- Local Cloudflare Worker runtime checks passed (health, homepage, nested route, missing asset 404, API 404, sitemap, CORS, auth gating, synthetic contact insert). Unit tests: 87 passed, 0 failed. Lint and production build passed.
+- Not yet done: Cloudflare deployment, Worker secrets, custom domain attach and Render decommission — blocked until the owner adds Cloudflare credentials/secrets. See `docs/oppsift-cloudflare-deployment-runbook.md`.
+- Details: `docs/oppsift-cloudflare-migration-audit.md`, `docs/oppsift-cloudflare-operations.md`.

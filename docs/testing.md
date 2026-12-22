@@ -49,3 +49,10 @@ After the Chunk 5 live run, a read-only count check covered all touched tables a
 - No payment provider, payout disbursement, cloud storage or external KYC provider test.
 - `PATCH /api/v1/companies/invoices/:invoiceId/metadata` is implemented but not included in the live test.
 - Hosted pgTAP execution remains deferred under the safety note in `docs/supabase-setup.md`.
+
+## Cloudflare Worker runtime checks (2026-12-22)
+
+- Node unit tests (`bun run test`), lint (`bun run lint`) and the Vite build (`bun run build`) are unchanged and run in CI.
+- Local Worker runtime: `bun run worker:dev` (uses `.dev.vars`, git-ignored) serves the built frontend and API at `http://localhost:8787`.
+- Browser suites can target the Worker with `E2E_BASE_URL=http://127.0.0.1:8787`.
+- The GitHub Actions workflow `.github/workflows/deploy-cloudflare.yml` runs typecheck, unit tests, build and deploys `oppsift-staging` on pushes to the feature branch; production (`oppsift`) deploys only by manual workflow dispatch.
