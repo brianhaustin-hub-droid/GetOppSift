@@ -11,8 +11,15 @@
     "start": "NODE_ENV=production node --import tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist server.js .wrangler",
     "lint": "tsc --noEmit",
+    "worker:dev": "wrangler dev",
+    "worker:dev:staging": "wrangler dev --env staging",
+    "worker:deploy:staging": "wrangler deploy --env staging",
+    "worker:deploy": "wrangler deploy",
+    "worker:types": "wrangler types --include-runtime=false",
+    "worker:check:config": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "worker:secrets": "wrangler secret bulk --env staging",
     "test": "NODE_ENV=test node --import tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
     "supabase:check": "node --import tsx scripts/check-supabase-staging.ts"
@@ -40,6 +47,7 @@
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.176.2"
   }
 }

@@ -1,9 +1,17 @@
+// Traditional Node.js entry point.
+//
+// Used for local development (`bun run dev`) and for local production-mode runs
+// (`bun run start`). Cloudflare Workers do NOT use this file: production and
+// staging on Cloudflare execute worker.ts, which uses the same Express app
+// factory (server/oppsiftApp.ts) and serves the Vite build through Workers
+// Static Assets instead of express.static.
+
 import './server/env';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { createOppSiftBaseApp } from './server/createApp';
+import { createOppSiftApiApp } from './server/oppsiftApp';
 import { IS_PROD } from './server/middleware/security';
 import { logPreviewConfigurationStatus } from './server/env';
 import { logSupabaseConfigurationStatus } from './server/config/supabase';
@@ -17,17 +25,7 @@ const PORT = Number(process.env.PORT || 3000);
 const publishedOpportunitiesCatalog: Opportunity[] = [];
 
 async function startServer() {
-  const { app, apiErrorHandler } = createOppSiftBaseApp(publishedOpportunitiesCatalog);
-
-  // API error handler and API 404 must run before any SPA fallback so unknown
-  // /api/* requests never receive index.html.
-  app.use('/api', apiErrorHandler);
-  app.use('/api', (_req, res) => {
-    res.status(404).json({
-      ok: false,
-      error: { code: 'not_found', message: 'API route not found.' },
-    });
-  });
+  const app = createOppSiftApiApp(publishedOpportunitiesCatalog);
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');

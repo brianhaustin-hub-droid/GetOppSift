@@ -49,7 +49,7 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
   const allowedOrigins = new Set<string>();
 
-  for (const candidate of [getPublicAppUrl(), process.env.RENDER_EXTERNAL_URL]) {
+  for (const candidate of [getPublicAppUrl()]) {
     if (!candidate) continue;
     try {
       allowedOrigins.add(new URL(candidate).origin);
@@ -57,7 +57,8 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
       // Ignore malformed URL values
     }
   }
-  // Always allow same-host requests, including the current Render URL.
+  // Always allow same-host requests (the Worker's own hostname, a workers.dev
+  // preview hostname, or the custom domain).
   if (origin) {
     try {
       if (new URL(origin).host === req.get('host')) {

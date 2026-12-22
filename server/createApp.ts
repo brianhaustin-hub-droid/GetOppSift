@@ -1,6 +1,7 @@
 import express from 'express';
 import { createApiV1Router } from './api/v1/router';
 import { apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
+import { jsonBodyParser } from './middleware/jsonBody';
 import { getPart5CommercialStore } from './repositories/part5CommercialStore';
 import { getSupabaseConfigStatus } from './config/supabase';
 import { getPublicAppUrl, isPreviewAuthEnabled } from './env';
@@ -36,7 +37,9 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
 
   app.use(requestContextMiddleware);
   app.use(corsPolicyMiddleware);
-  app.use(express.json({ limit: '15mb' }));
+  // Replacement for express.json(): body-parser's iconv-lite dependency fails
+  // to load on Cloudflare Workers.
+  app.use(jsonBodyParser());
 
   app.use('/api/v1', createApiV1Router(sharedCatalog));
 

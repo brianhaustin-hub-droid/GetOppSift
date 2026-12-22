@@ -1,0 +1,46 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "oppsift",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-22",
+  // Express -> body-parser -> raw-body -> iconv-lite fails at load time in the
+  // Workers runtime. The alias uses a UTF-8-only shim for Worker builds.
+  "alias": {
+    "iconv-lite": "./server/workerShims/iconv-lite.ts"
+  },
+  // Node.js compatibility (node:http, node:crypto, process.env) is on by default
+  // for compatibility dates on or after 2026-08-04. No extra flags are needed.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // API routes and the sitemap must reach Express before Cloudflare checks assets.
+    "run_worker_first": ["/api", "/api/*", "/sitemap.xml"]
+    // not_found_handling defaults to "none": unmatched paths reach worker.ts,
+    // which serves index.html for nested browser routes and a real 404 for
+    // missing files. This keeps unknown /api routes out of index.html.
+  },
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "NODE_ENV": "production",
+    "OPPSIFT_PLATFORM_ENV": "production",
+    "APP_URL": "https://getoppsift.com",
+    "SUPABASE_URL": "https://yelrofltqtqopilosxqt.supabase.co",
+    "IDENTITY_VERIFICATION_PROVIDER": "persona"
+  },
+  "env": {
+    // Staging Worker. Deployed from the feature branch by the GitHub Actions
+    // workflow. APP_URL is added after the first deploy reports the workers.dev
+    // hostname (same-host CORS works without it).
+    "staging": {
+      "name": "oppsift-staging",
+      "vars": {
+        "NODE_ENV": "production",
+        "OPPSIFT_PLATFORM_ENV": "production",
+        "SUPABASE_URL": "https://yelrofltqtqopilosxqt.supabase.co",
+        "IDENTITY_VERIFICATION_PROVIDER": "persona"
+      }
+    }
+  }
+}
