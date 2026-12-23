@@ -163,7 +163,7 @@ Adapter contract additions: `getIdentityCaseContext()` (production adapter reads
 ## Remaining genuine blockers / limitations
 - GitHub repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are missing, so GitHub Actions cannot deploy staging or production until the owner adds them. Local Wrangler deployments succeeded.
 - `www.getoppsift.com` Custom Domain is not attached (owner action in Cloudflare dashboard).
-- Render service still exists (`https://oppsift.onrender.com/api/health` 200) and must be deleted after cutover; external Vercel integration still present.
+- Render service still exists (`https://oppsift.onrender.com/api/health` 200, old version with `identityEvidenceConfigured:false`) and can now be deleted after cutover (Cloudflare production health is green with `identityEvidenceConfigured:true`); external Vercel integration still present as a GitHub check and must be disconnected in the dashboards.
 - Automated 24-hour evidence cleanup is implemented as an Edge Function and admin-triggered endpoint, but the deployment's scheduled run is not claimed active until verified.
 - OCR, issuer signature verification, ePassport NFC and biometric liveness remain unimplemented by design.
 - Physical camera devices were not tested; Chromium virtual camera was tested.
