@@ -54,6 +54,12 @@ jobs:
 
       - name: Run unit tests
         run: bun run test
+        env:
+          # Some API tests use the Supabase-backed repositories and contact insert.
+          # These values are never printed, and the secret key is not a build variable.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
 
       - name: Build frontend (public Supabase values only)
         run: bun run build
