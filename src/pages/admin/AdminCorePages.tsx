@@ -1,18 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Building2,
   CheckCircle2,
   Compass,
+  ExternalLink,
+  FileSearch,
   FolderKanban,
   Scale,
+  Search,
   ShieldCheck,
+  Trash2,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../components/buttons/Button';
 import { AdminShell } from '../../components/admin/AdminShell';
-import { StatusTag } from '../../components/contributor/StatusTag';
-import { EmptyState, LoadingState } from '../../components/feedback/FeedbackStates';
+import { StatusTag, StatusTone } from '../../components/contributor/StatusTag';
+import { EmptyState, ErrorState, LoadingState } from '../../components/feedback/FeedbackStates';
+import { LinkedInLogo } from '../../components/logos/LinkedInLogo';
 import { usePlatformSession } from '../../hooks/usePlatformSession';
 import { useToast } from '../../hooks/useToast';
 import { platformApiFetch } from '../../services/platformApi';
@@ -22,9 +29,10 @@ import {
   CompanyProject,
   ContributorPortfolio,
 } from '../../types/platformExtended';
+import { formatInternationalDate } from '../../utils/formatters';
 
 export function AdminDashboardPage() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [metrics, setMetrics] = useState<Record<string, number> | null>(null);
 
@@ -33,7 +41,7 @@ export function AdminDashboardPage() {
     async function load() {
       const res = await platformApiFetch<{ metrics: Record<string, number> }>(
         '/api/v1/admin/overview',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (!cancelled) {
         setMetrics(res.data?.metrics || null);
@@ -44,7 +52,7 @@ export function AdminDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
   return (
     <AdminShell
@@ -97,7 +105,7 @@ export function AdminDashboardPage() {
 
 export function AdminContributorsPage() {
   const { contributorId } = useParams();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<ContributorPortfolio[]>([]);
 
@@ -106,7 +114,7 @@ export function AdminContributorsPage() {
     async function load() {
       const res = await platformApiFetch<{ contributors: ContributorPortfolio[] }>(
         '/api/v1/admin/contributors',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (!cancelled) {
         setItems(res.data?.contributors || []);
@@ -117,7 +125,7 @@ export function AdminContributorsPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
   const focused = contributorId ? items.find((c) => c.uid === contributorId) : null;
 
@@ -172,7 +180,7 @@ export function AdminContributorsPage() {
 
 export function AdminCompaniesPage() {
   const { companyId } = useParams();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOrganization[]>([]);
@@ -181,7 +189,7 @@ export function AdminCompaniesPage() {
     setLoading(true);
     const res = await platformApiFetch<{ companies: CompanyOrganization[] }>(
       '/api/v1/admin/companies',
-      { token: sessionToken },
+      { token: previewToken },
     );
     setCompanies(res.data?.companies || []);
     setLoading(false);
@@ -189,12 +197,12 @@ export function AdminCompaniesPage() {
 
   useEffect(() => {
     void load();
-  }, [sessionToken]);
+  }, [previewToken]);
 
   async function updateStatus(orgId: string, verificationStatus: CompanyOrganization['verificationStatus']) {
     const res = await platformApiFetch<{ company: CompanyOrganization }>(
       `/api/v1/admin/companies/${orgId}/status`,
-      { method: 'PATCH', token: sessionToken, body: { verificationStatus } },
+      { method: 'PATCH', token: previewToken, body: { verificationStatus } },
     );
     if (res.ok && res.data) {
       setCompanies((prev) => prev.map((c) => (c.id === orgId ? res.data!.company : c)));
@@ -237,7 +245,13 @@ export function AdminCompaniesPage() {
                   </Link>
                   <StatusTag
                     label={org.verificationStatus.replace(/_/g, ' ')}
-                    tone={org.verificationStatus === 'verified' ? 'success' : 'lavender'}
+                    tone={
+                      org.verificationStatus === 'verified'
+                        ? 'success'
+                        : org.verificationStatus === 'action_required'
+                          ? 'warning'
+                          : 'lavender'
+                    }
                   />
                 </div>
                 <p className="text-xs text-[#737B91]">
@@ -270,7 +284,7 @@ export function AdminCompaniesPage() {
 
 export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'projects' | 'reviews' }) {
   const { projectId } = useParams();
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<CompanyProject[]>([]);
@@ -280,7 +294,7 @@ export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'pro
     async function load() {
       const res = await platformApiFetch<{ projects: CompanyProject[] }>(
         '/api/v1/admin/projects',
-        { token: sessionToken },
+        { token: previewToken },
       );
       if (!cancelled) {
         setProjects(res.data?.projects || []);
@@ -291,12 +305,12 @@ export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'pro
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, [previewToken]);
 
   async function changeProjectStatus(id: string, status: CompanyProject['status']) {
     const res = await platformApiFetch<{ project: CompanyProject }>(
       `/api/v1/admin/projects/${id}/status`,
-      { method: 'PATCH', token: sessionToken, body: { status } },
+      { method: 'PATCH', token: previewToken, body: { status } },
     );
     if (res.ok && res.data) {
       setProjects((prev) => prev.map((p) => (p.id === id ? res.data!.project : p)));
@@ -366,95 +380,581 @@ export function AdminProjectsAndReviewsPage({ mode = 'projects' }: { mode?: 'pro
   );
 }
 
+type AdminVerificationStatus = AdminVerificationQueueItem['status'];
+type AdminVerificationTab = 'queue' | 'deletions';
+
+function getQueueStatusTone(status: AdminVerificationStatus): StatusTone {
+  switch (status) {
+    case 'verified':
+      return 'success';
+    case 'action_required':
+      return 'warning';
+    case 'rejected':
+      return 'danger';
+    case 'pending_review':
+    default:
+      return 'lavender';
+  }
+}
+
+function getQueueStatusLabel(status: AdminVerificationStatus): string {
+  switch (status) {
+    case 'verified':
+      return 'Verified';
+    case 'action_required':
+      return 'Action required';
+    case 'rejected':
+      return 'Rejected';
+    case 'pending_review':
+    default:
+      return 'Pending review';
+  }
+}
+
+function getSubjectTypeLabel(subjectType: AdminVerificationQueueItem['subjectType']): string {
+  switch (subjectType) {
+    case 'contributor_linkedin':
+      return 'LinkedIn Profile Review';
+    case 'contributor_identity':
+      return 'Identity Document Check';
+    case 'company_organization':
+      return 'Organization Verification';
+  }
+}
+
+function isSafeHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function AdminVerificationsPage() {
-  const { sessionToken } = usePlatformSession();
+  const { previewToken } = usePlatformSession();
   const { pushToast } = useToast();
+  const [activeTab, setActiveTab] = useState<AdminVerificationTab>('queue');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [queue, setQueue] = useState<AdminVerificationQueueItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | AdminVerificationStatus>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [reviewerNotes, setReviewerNotes] = useState('');
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState<AdminVerificationStatus | null>(null);
+
+  async function loadQueue() {
+    setLoading(true);
+    setLoadError(null);
+    const res = await platformApiFetch<{ verifications: AdminVerificationQueueItem[] }>(
+      '/api/v1/admin/verifications',
+      { token: previewToken },
+    );
+    if (!res.ok) {
+      setLoadError(res.error?.message || 'Could not retrieve the verification review queue.');
+      setLoading(false);
+      return;
+    }
+    const items = res.data?.verifications || [];
+    setQueue(items);
+    setSelectedId((prev) =>
+      prev && items.some((item) => item.id === prev) ? prev : items[0]?.id || null,
+    );
+    setLoading(false);
+  }
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      const res = await platformApiFetch<{ verifications: AdminVerificationQueueItem[] }>(
-        '/api/v1/admin/verifications',
-        { token: sessionToken },
+    void loadQueue();
+  }, [previewToken]);
+
+  const counts = useMemo(() => {
+    return queue.reduce(
+      (acc, item) => {
+        acc.total += 1;
+        acc[item.status] += 1;
+        return acc;
+      },
+      {
+        total: 0,
+        pending_review: 0,
+        action_required: 0,
+        verified: 0,
+        rejected: 0,
+      },
+    );
+  }, [queue]);
+
+  const filteredQueue = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return queue.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        item.subjectName.toLowerCase().includes(q) ||
+        item.detailLabel.toLowerCase().includes(q) ||
+        item.subjectType.toLowerCase().includes(q) ||
+        item.id.toLowerCase().includes(q)
       );
-      if (!cancelled) {
-        setQueue(res.data?.verifications || []);
-        setLoading(false);
-      }
-    }
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionToken]);
+    });
+  }, [queue, statusFilter, searchQuery]);
+
+  const selectedItem = useMemo(() => {
+    if (!selectedId) return filteredQueue[0] || null;
+    return filteredQueue.find((v) => v.id === selectedId) || filteredQueue[0] || null;
+  }, [filteredQueue, selectedId]);
+
+  useEffect(() => {
+    setReviewerNotes(selectedItem?.reviewerNotes || '');
+    setNotesError(null);
+  }, [selectedItem?.id]);
 
   async function decide(id: string, status: 'verified' | 'rejected' | 'action_required') {
+    const trimmed = reviewerNotes.trim();
+    if (trimmed.length < 3) {
+      setNotesError('Enter reviewer notes (at least 3 characters) before recording a decision.');
+      return;
+    }
+    setNotesError(null);
+    setSubmitting(status);
     const res = await platformApiFetch<{ verification: AdminVerificationQueueItem }>(
       `/api/v1/admin/verifications/${id}/decision`,
       {
         method: 'POST',
-        token: sessionToken,
-        body: { status, reviewerNotes: `Reviewed via Admin Console (${status})` },
+        token: previewToken,
+        body: { status, reviewerNotes: trimmed },
       },
     );
+    setSubmitting(null);
     if (res.ok && res.data) {
       setQueue((prev) => prev.map((v) => (v.id === id ? res.data!.verification : v)));
-      pushToast({ tone: 'success', title: `Verification marked ${status}` });
+      setReviewerNotes(res.data.verification.reviewerNotes || trimmed);
+      pushToast({
+        tone: 'success',
+        title: `Case marked ${getQueueStatusLabel(status)}`,
+        description: `Recorded decision for ${res.data.verification.subjectName}.`,
+      });
     } else {
-      pushToast({ tone: 'error', title: 'Verification action failed', description: res.error?.message });
+      pushToast({
+        tone: 'error',
+        title: 'Verification decision failed',
+        description: res.error?.message || 'The server rejected this decision.',
+      });
     }
   }
 
   return (
     <AdminShell
       title="Identity, LinkedIn & Organization Verifications"
-      subtitle="Human review queue for submitted public LinkedIn URLs and organization verification checks."
+      subtitle="Human review dashboard for submitted public LinkedIn URLs, identity verification records, and organization checks."
     >
-      {loading ? (
-        <LoadingState label="Loading verification queue..." />
-      ) : queue.length === 0 ? (
-        <EmptyState
-          icon={<ShieldCheck className="w-6 h-6" />}
-          title="Verification queue is clear"
-          description="Pending LinkedIn URL reviews and company verification checks appear here."
-        />
-      ) : (
-        <div className="space-y-3">
-          {queue.map((v) => (
-            <div
-              key={v.id}
-              className="rounded-2xl bg-white border border-[#ECECF5] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
-            >
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-[#192448]">{v.subjectName}</span>
-                  <StatusTag
-                    label={v.status.replace(/_/g, ' ')}
-                    tone={v.status === 'verified' ? 'success' : 'lavender'}
-                  />
-                </div>
-                <p className="text-xs text-[#737B91] mt-0.5">
-                  {v.subjectType.replace(/_/g, ' ')} · {v.detailLabel}
+      <div className="space-y-6">
+        {/* Top Mode Tabs */}
+        <div
+          role="tablist"
+          aria-label="Verification operations views"
+          className="flex flex-wrap gap-2 border-b border-[#ECECF5] pb-3"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'queue'}
+            onClick={() => setActiveTab('queue')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              activeTab === 'queue'
+                ? 'bg-[#F0EBFF] text-[#7143EC] border-[#7143EC]/30'
+                : 'bg-white text-[#737B91] border-[#ECECF5] hover:text-[#192448]'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Review Queue ({counts.total})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'deletions'}
+            onClick={() => setActiveTab('deletions')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              activeTab === 'deletions'
+                ? 'bg-[#F0EBFF] text-[#7143EC] border-[#7143EC]/30'
+                : 'bg-white text-[#737B91] border-[#ECECF5] hover:text-[#192448]'
+            }`}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Deletion Operations
+          </button>
+        </div>
+
+        {activeTab === 'deletions' ? (
+          <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 sm:p-8 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <h2 className="font-display text-lg font-bold text-[#192448]">
+                  Identity Data Deletion Operations
+                </h2>
+                <p className="text-sm text-[#737B91] leading-relaxed">
+                  Track contributor requests to purge stored identity verification metadata and
+                  provider-held records.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" size="sm" onClick={() => decide(v.id, 'verified')}>
-                  Verify
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => decide(v.id, 'action_required')}
-                >
-                  Request Clarification
-                </Button>
+              <StatusTag label="Endpoint not configured" tone="neutral" />
+            </div>
+
+            <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-5 flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-[#3B63F5] shrink-0 mt-0.5" />
+              <div className="space-y-1.5 text-xs text-[#4C5570] leading-relaxed">
+                <p className="font-semibold text-[#192448]">
+                  No deletion queue API is currently connected
+                </p>
+                <p>
+                  Raw government ID images are never stored in browser storage or client databases
+                  in this environment. Until a backend deletion workflow and audit receipt service
+                  are connected, no deletion requests are fabricated or displayed here.
+                </p>
               </div>
             </div>
-          ))}
-        </div>
-      )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {[
+                { label: 'Pending Deletion Requests', value: '—' },
+                { label: 'In Processing', value: '—' },
+                { label: 'Verified Receipts Issued', value: '—' },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4"
+                >
+                  <div className="text-xs font-medium text-[#737B91]">{stat.label}</div>
+                  <div className="font-display text-2xl font-bold text-[#192448] mt-1">
+                    {stat.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* KPI Summary Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {[
+                { label: 'Total Cases', value: counts.total, accent: 'text-[#192448]' },
+                { label: 'Pending Review', value: counts.pending_review, accent: 'text-[#7143EC]' },
+                { label: 'Action Required', value: counts.action_required, accent: 'text-amber-700' },
+                { label: 'Verified', value: counts.verified, accent: 'text-emerald-700' },
+                { label: 'Rejected', value: counts.rejected, accent: 'text-rose-700' },
+              ].map((kpi) => (
+                <div
+                  key={kpi.label}
+                  className="rounded-2xl bg-white border border-[#ECECF5] p-4 min-w-0"
+                >
+                  <div className="text-xs font-medium text-[#737B91] truncate">{kpi.label}</div>
+                  <div className={`font-display text-2xl font-bold mt-1 ${kpi.accent}`}>
+                    {loading ? '—' : kpi.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {loading ? (
+              <LoadingState label="Loading verification queue..." />
+            ) : loadError ? (
+              <ErrorState
+                title="Unable to load verification queue"
+                message={loadError}
+                onRetry={() => void loadQueue()}
+              />
+            ) : queue.length === 0 ? (
+              <EmptyState
+                icon={<ShieldCheck className="w-6 h-6" />}
+                title="Verification queue is clear"
+                description="Pending LinkedIn URL reviews, identity checks, and company verification cases appear here."
+              />
+            ) : (
+              <div className="space-y-4">
+                {/* Search & Status Filters */}
+                <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="relative flex-1 min-w-0 max-w-md">
+                    <Search className="w-4 h-4 text-[#737B91] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search name, URL, subject type, or case ID..."
+                      aria-label="Search verification queue"
+                      className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] pl-9 pr-3 py-2 text-sm text-[#192448] placeholder:text-[#737B91] focus:outline-2 focus:outline-[#3B63F5]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['pending_review', 'Pending'],
+                        ['action_required', 'Action required'],
+                        ['verified', 'Verified'],
+                        ['rejected', 'Rejected'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setStatusFilter(key)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                          statusFilter === key
+                            ? 'bg-[#192448] text-white border-[#192448]'
+                            : 'bg-[#F8F8FF] text-[#4C5570] border-[#ECECF5] hover:border-[#3B63F5]/40'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredQueue.length === 0 ? (
+                  <EmptyState
+                    icon={<FileSearch className="w-6 h-6" />}
+                    title="No matching verification cases"
+                    description="Adjust your search query or status filter to inspect other queued cases."
+                    action={
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setStatusFilter('all');
+                        }}
+                      >
+                        Reset filters
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                    {/* Queue List */}
+                    <div className="xl:col-span-5 space-y-2.5">
+                      {filteredQueue.map((item) => {
+                        const isSelected = selectedItem?.id === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setSelectedId(item.id)}
+                            className={`w-full text-left rounded-2xl border p-4 transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#F8F8FF] border-[#3B63F5] shadow-[0_6px_20px_-10px_rgba(59,99,245,0.28)]'
+                                : 'bg-white border-[#ECECF5] hover:border-[#3B63F5]/40'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {item.subjectType === 'contributor_linkedin' ? (
+                                  <LinkedInLogo size="xs" />
+                                ) : item.subjectType === 'company_organization' ? (
+                                  <Building2 className="w-4 h-4 text-[#7143EC] shrink-0" />
+                                ) : (
+                                  <ShieldCheck className="w-4 h-4 text-[#3B63F5] shrink-0" />
+                                )}
+                                <span className="text-sm font-bold text-[#192448] truncate">
+                                  {item.subjectName}
+                                </span>
+                              </div>
+                              <StatusTag
+                                label={getQueueStatusLabel(item.status)}
+                                tone={getQueueStatusTone(item.status)}
+                              />
+                            </div>
+                            <p className="text-xs text-[#737B91] mt-1.5 break-all">
+                              {item.detailLabel}
+                            </p>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2 border-t border-[#ECECF5] text-[11px] text-[#737B91]">
+                              <span>{getSubjectTypeLabel(item.subjectType)}</span>
+                              <span>{formatInternationalDate(item.submittedAt)}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Case Details, Evidence Viewer, Validation Breakdown & Reviewer Decision */}
+                    {selectedItem && (
+                      <div className="xl:col-span-7 space-y-4">
+                        <section className="rounded-2xl bg-white border border-[#ECECF5] p-5 sm:p-6 space-y-5">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#ECECF5] pb-4">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {selectedItem.subjectType === 'contributor_linkedin' ? (
+                                  <LinkedInLogo size="sm" />
+                                ) : selectedItem.subjectType === 'company_organization' ? (
+                                  <Building2 className="w-5 h-5 text-[#7143EC] shrink-0" />
+                                ) : (
+                                  <ShieldCheck className="w-5 h-5 text-[#3B63F5] shrink-0" />
+                                )}
+                                <h2 className="font-display text-lg font-bold text-[#192448] break-words">
+                                  {selectedItem.subjectName}
+                                </h2>
+                              </div>
+                              <p className="text-xs text-[#737B91]">
+                                {getSubjectTypeLabel(selectedItem.subjectType)} · Case ID:{' '}
+                                <span className="font-mono-data text-[#192448]">
+                                  {selectedItem.id}
+                                </span>
+                              </p>
+                            </div>
+                            <StatusTag
+                              label={getQueueStatusLabel(selectedItem.status)}
+                              tone={getQueueStatusTone(selectedItem.status)}
+                            />
+                          </div>
+
+                          {/* Evidence Viewer */}
+                          <div className="space-y-2">
+                            <h3 className="text-xs font-bold uppercase tracking-wide text-[#737B91]">
+                              Evidence Viewer
+                            </h3>
+                            {selectedItem.subjectType === 'contributor_linkedin' ? (
+                              <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 space-y-2.5">
+                                <div className="flex items-center gap-2">
+                                  <LinkedInLogo size="xs" showWordmark />
+                                  <span className="text-[11px] text-[#737B91]">
+                                    Public profile URL submission (separate from government ID)
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-sm font-medium text-[#192448] break-all">
+                                    {selectedItem.detailLabel}
+                                  </span>
+                                  {isSafeHttpsUrl(selectedItem.detailLabel) && (
+                                    <a
+                                      href={selectedItem.detailLabel}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A66C2] hover:underline shrink-0"
+                                    >
+                                      Open profile
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
+                                  )}
+                                </div>
+                                <p className="text-xs text-[#737B91]">
+                                  Automated scraping and LinkedIn OAuth are disabled. Verify
+                                  consistency manually before recording a decision.
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 space-y-2">
+                                <div className="text-sm font-medium text-[#192448] break-words">
+                                  {selectedItem.detailLabel}
+                                </div>
+                                <p className="text-xs text-[#737B91] leading-relaxed">
+                                  {selectedItem.subjectType === 'contributor_identity'
+                                    ? 'No raw government ID image is returned by the current backend API. OppSift does not store document photos in client storage or expose unencrypted ID files in the browser.'
+                                    : 'No external corporate registry PDF is attached via the current API. Confirm organization details against the company record before deciding.'}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Validation Breakdown (strictly truthful metadata) */}
+                          <div className="space-y-2">
+                            <h3 className="text-xs font-bold uppercase tracking-wide text-[#737B91]">
+                              Validation Breakdown
+                            </h3>
+                            <div className="rounded-xl border border-[#ECECF5] divide-y divide-[#ECECF5] text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                                <span className="text-[#737B91]">Subject Reference</span>
+                                <span className="font-mono-data text-[#192448] break-all">
+                                  {selectedItem.subjectId}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                                <span className="text-[#737B91]">Submitted On</span>
+                                <span className="font-medium text-[#192448]">
+                                  {formatInternationalDate(selectedItem.submittedAt)}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                                <span className="text-[#737B91]">Automated OCR / Extraction</span>
+                                <span className="text-[#737B91]">Not enabled</span>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                                <span className="text-[#737B91]">Biometric / Liveness Check</span>
+                                <span className="text-[#737B91]">Not enabled</span>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                                <span className="text-[#737B91]">Review Mode</span>
+                                <span className="font-medium text-[#192448]">Human reviewer</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Reviewer Decision Form */}
+                          <div className="space-y-3 pt-1 border-t border-[#ECECF5]">
+                            <label className="block space-y-1.5">
+                              <span className="text-xs font-bold uppercase tracking-wide text-[#737B91]">
+                                Reviewer Notes <span className="text-rose-600">*</span>
+                              </span>
+                              <textarea
+                                value={reviewerNotes}
+                                onChange={(e) => {
+                                  setReviewerNotes(e.target.value);
+                                  if (notesError) setNotesError(null);
+                                }}
+                                rows={3}
+                                maxLength={1000}
+                                placeholder="Document the specific basis for verifying, requesting action, or rejecting this case (minimum 3 characters)..."
+                                className="w-full rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-3.5 py-2.5 text-sm text-[#192448] placeholder:text-[#737B91] focus:outline-2 focus:outline-[#3B63F5]"
+                              />
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className={notesError ? 'text-rose-600 font-medium' : 'text-[#737B91]'}>
+                                  {notesError || 'Saved with the reviewer decision via POST /api/v1/admin/verifications/:id/decision.'}
+                                </span>
+                                <span className="text-[#737B91] shrink-0">
+                                  {reviewerNotes.trim().length}/1000
+                                </span>
+                              </div>
+                            </label>
+
+                            <div className="flex flex-wrap gap-2.5">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={submitting !== null}
+                                onClick={() => void decide(selectedItem.id, 'verified')}
+                              >
+                                <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                                {submitting === 'verified' ? 'Saving...' : 'Verify'}
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={submitting !== null}
+                                onClick={() => void decide(selectedItem.id, 'action_required')}
+                              >
+                                <AlertCircle className="w-4 h-4 mr-1.5" />
+                                {submitting === 'action_required' ? 'Saving...' : 'Request Action'}
+                              </Button>
+                              <button
+                                type="button"
+                                disabled={submitting !== null}
+                                onClick={() => void decide(selectedItem.id, 'rejected')}
+                                className="inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 transition-colors cursor-pointer"
+                              >
+                                <XCircle className="w-4 h-4 mr-1.5" />
+                                {submitting === 'rejected' ? 'Saving...' : 'Reject'}
+                              </button>
+                            </div>
+                          </div>
+                        </section>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </AdminShell>
   );
 }

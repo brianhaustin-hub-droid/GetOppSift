@@ -15,11 +15,18 @@ import {
 } from '../../data/contributorConstants';
 import { useContributorSession } from '../../hooks/useContributorSession';
 import { useToast } from '../../hooks/useToast';
+import { LinkedInLogo } from '../../components/logos/LinkedInLogo';
 import {
   ContributorProfile,
   ContributorVerification,
   LinkedInVerification,
 } from '../../types/contributorPlatform';
+import {
+  getIdentityLabel,
+  getIdentityTone,
+  getLinkedInLabel,
+  getLinkedInTone,
+} from '../../utils/verificationStatus';
 
 type ProfileTab =
   | 'overview'
@@ -272,8 +279,8 @@ export function ContributorProfilePage() {
                 </h3>
                 <div className="space-y-3 text-sm">
                   <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-[#192448]">Identity</div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#192448]">Identity Document</div>
                       <Link
                         to="/contributor/verification/identity"
                         className="text-xs text-[#3B63F5] hover:underline"
@@ -282,14 +289,17 @@ export function ContributorProfilePage() {
                       </Link>
                     </div>
                     <StatusTag
-                      label={(identity?.status || 'not_started').replace(/_/g, ' ')}
-                      tone={identity?.status === 'verified' ? 'success' : 'neutral'}
+                      label={getIdentityLabel(identity?.status || 'not_started')}
+                      tone={getIdentityTone(identity?.status || 'not_started')}
                     />
                   </div>
 
                   <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-[#192448]">LinkedIn Profile</div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 font-semibold text-[#192448]">
+                        <LinkedInLogo size="xs" />
+                        <span>LinkedIn Profile</span>
+                      </div>
                       <Link
                         to="/contributor/verification/linkedin"
                         className="text-xs text-[#3B63F5] hover:underline"
@@ -298,8 +308,8 @@ export function ContributorProfilePage() {
                       </Link>
                     </div>
                     <StatusTag
-                      label={(linkedin?.status || 'not_submitted').replace(/_/g, ' ')}
-                      tone={linkedin?.status === 'verified' ? 'success' : 'neutral'}
+                      label={getLinkedInLabel(linkedin?.status || 'not_submitted')}
+                      tone={getLinkedInTone(linkedin?.status || 'not_submitted')}
                     />
                   </div>
                 </div>

@@ -38,8 +38,8 @@ export function PrivacyPage() {
               <p>
                 When identity verification is enabled in contributor workflows,
                 government-issued identification checks are conducted through an
-                authorized specialist verification provider (such as Persona) via
-                secure server-side sessions. OppSift does not store raw government
+                authorized server-side verification provider via
+                secure sessions. OppSift does not store raw government
                 identification photographs in public client databases or expose
                 verification documents through frontend code.
               </p>

@@ -63,6 +63,7 @@ import { TaskDetailPage } from './pages/contributor/TaskDetailPage';
 import { TaskWorkspacePage } from './pages/contributor/TaskWorkspacePage';
 import { TimeTrackingPage } from './pages/contributor/TimeTrackingPage';
 import {
+  IdentityDataCentrePage,
   IdentityVerificationPage,
   IdentityPrivacyCentrePage,
   LinkedInVerificationPage,
@@ -425,6 +426,14 @@ export default function App() {
                   element={
                     <ContributorRouteGuard>
                       <LinkedInVerificationPage />
+                    </ContributorRouteGuard>
+                  }
+                />
+                <Route
+                  path="/contributor/verification/data"
+                  element={
+                    <ContributorRouteGuard>
+                      <IdentityDataCentrePage />
                     </ContributorRouteGuard>
                   }
                 />
