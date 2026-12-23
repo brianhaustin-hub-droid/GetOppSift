@@ -404,6 +404,28 @@ export async function getSignalsForCase(caseId: string): Promise<any[]> {
   return data || [];
 }
 
+export async function listAdminEvidenceForCase(caseId: string): Promise<any[]> {
+  const c = admin();
+  const { data, error } = await c
+    .from('identity_evidence_records')
+    .select('id, case_id, side, content_type, size_bytes, encryption_status, expires_at, deletion_status, created_at')
+    .eq('case_id', caseId)
+    .order('created_at', { ascending: false });
+  if (error) throw Object.assign(new Error(error.message), { status: 500, code: 'evidence_list_failed' });
+  return data || [];
+}
+
+export async function listReviewerDecisions(caseId: string): Promise<any[]> {
+  const c = admin();
+  const { data, error } = await c
+    .from('identity_reviewer_decisions')
+    .select('*')
+    .eq('case_id', caseId)
+    .order('created_at', { ascending: true });
+  if (error) throw Object.assign(new Error(error.message), { status: 500, code: 'decisions_get_failed' });
+  return data || [];
+}
+
 export async function cleanupExpiredEvidence(): Promise<{ deletedRecords: number; deletedObjects: number; failedRecords: number }> {
   const c = admin();
   const now = new Date().toISOString();

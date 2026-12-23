@@ -63,8 +63,8 @@ import { TaskDetailPage } from './pages/contributor/TaskDetailPage';
 import { TaskWorkspacePage } from './pages/contributor/TaskWorkspacePage';
 import { TimeTrackingPage } from './pages/contributor/TimeTrackingPage';
 import {
+  IdentityDataCentrePage,
   IdentityVerificationPage,
-  IdentityPrivacyCentrePage,
   LinkedInVerificationPage,
   VerificationOverviewPage,
 } from './pages/contributor/VerificationPages';
@@ -416,7 +416,7 @@ export default function App() {
                   path="/contributor/privacy/identity"
                   element={
                     <ContributorRouteGuard>
-                      <IdentityPrivacyCentrePage />
+                      <IdentityDataCentrePage />
                     </ContributorRouteGuard>
                   }
                 />
@@ -427,6 +427,10 @@ export default function App() {
                       <LinkedInVerificationPage />
                     </ContributorRouteGuard>
                   }
+                />
+                <Route
+                  path="/contributor/verification/data"
+                  element={<Navigate to="/contributor/privacy/identity" replace />}
                 />
 
                 <Route

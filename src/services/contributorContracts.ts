@@ -56,6 +56,7 @@ export interface VerificationService {
   getIdentityVerification(): Promise<ServiceResult<ContributorVerification>>;
   initiateIdentitySession(countryCode: string, docType: 'passport' | 'national_id' | 'drivers_license'): Promise<ServiceResult<ContributorVerification>>;
   getIdentityCase(): Promise<ServiceResult<IdentityVerificationCase | null>>;
+  getIdentityCaseContext(): Promise<ServiceResult<{ case: IdentityVerificationCase | null; encryptionAvailable: boolean }>>;
   createIdentityCase(countryCode: string, documentType: string, consentReference?: string): Promise<ServiceResult<IdentityVerificationCase>>;
   submitIdentityExtracted(caseId: string, extracted: Record<string, unknown>, corrected: Record<string, unknown>, mrzValid?: boolean, nameConsistent?: boolean, imageQualitySufficient?: boolean): Promise<ServiceResult<IdentityVerificationCase>>;
   recordIdentityStructural(caseId: string, mrzValid: boolean): Promise<ServiceResult<IdentityVerificationCase>>;

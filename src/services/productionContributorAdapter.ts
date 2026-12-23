@@ -135,6 +135,15 @@ export function createProductionBoundaryAdapter(
         const res = await api<{ case: IdentityVerificationCase | null }>(token, '/api/v1/contributor/verification/identity/case');
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Case unavailable.');
       },
+      getIdentityCaseContext: async () => {
+        const res = await api<{ case: IdentityVerificationCase | null; encryptionAvailable?: boolean }>(
+          token,
+          '/api/v1/contributor/verification/identity/case',
+        );
+        return res.ok && res.data
+          ? ok({ case: res.data.case || null, encryptionAvailable: Boolean(res.data.encryptionAvailable) })
+          : fail(res.error?.message || 'Case unavailable.');
+      },
       createIdentityCase: async (countryCode, documentType, consentReference) => {
         const res = await api<{ case: IdentityVerificationCase }>(token, '/api/v1/contributor/verification/identity/case', {
           method: 'POST',

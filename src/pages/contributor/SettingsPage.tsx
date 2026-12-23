@@ -224,6 +224,23 @@ export function SettingsPage({ initialTab = 'account' }: { initialTab?: Settings
                   Request Data Export
                 </Button>
               </div>
+
+              <div className="pt-4 border-t border-[#ECECF5] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-sm font-semibold text-[#192448]">
+                    Identity Data Centre
+                  </div>
+                  <p className="text-xs text-[#737B91]">
+                    Review verification metadata inventory, storage checks, and data deletion controls.
+                  </p>
+                </div>
+                <Link
+                  to="/contributor/privacy/identity"
+                  className="inline-flex items-center justify-center rounded-xl border border-[#ECECF5] bg-[#F8F8FF] px-4 py-2 text-xs font-semibold text-[#3B63F5] hover:border-[#3B63F5]/40 transition-colors shrink-0"
+                >
+                  Open Data Centre
+                </Link>
+              </div>
             </section>
           )}
 

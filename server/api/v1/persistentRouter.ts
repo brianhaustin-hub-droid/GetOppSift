@@ -27,6 +27,8 @@ import {
   getCase,
   getCaseById,
   listEvidenceForCase,
+  listAdminEvidenceForCase,
+  listReviewerDecisions,
   getSignalsForCase,
   submitExtracted,
   recordStructuralValidation,
@@ -2529,7 +2531,14 @@ export function createPersistentSupabaseRouter() {
         res.status(404).json({ ok: false, requestId: req.requestId, error: { code: 'not_found', message: 'Case not found.' } });
         return;
       }
-      res.json({ ok: true, requestId: req.requestId, case: c, signals: await getSignalsForCase(req.params.caseId) });
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        case: c,
+        signals: await getSignalsForCase(req.params.caseId),
+        evidence: await listAdminEvidenceForCase(req.params.caseId),
+        decisions: await listReviewerDecisions(req.params.caseId),
+      });
     } catch (error) {
       sendError(req, res, error);
     }

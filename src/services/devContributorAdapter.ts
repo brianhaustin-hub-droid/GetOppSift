@@ -107,6 +107,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
         unconfigured('Identity verification sessions are not yet enabled for this workspace.'),
       deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
       getIdentityCase: async () => ok(null),
+      getIdentityCaseContext: async () => ok({ case: null, encryptionAvailable: false }),
       createIdentityCase: async (countryCode, documentType) => ok({ id: 'dev-case', userId: profile.uid, accountType: 'contributor', countryCode, documentType, documentProfileId: null, status: 'not_started', assuranceLevel: 'none', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
       submitIdentityExtracted: async (caseId, extracted, corrected) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'data_extracted', assuranceLevel: 'extraction', riskOutcome: null, extractedFields: extracted, correctedFields: corrected, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
       recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
@@ -745,6 +746,7 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
         return ok({ receiptReference, categories: ['evidence_records', 'extracted_fields', 'identity_signals'] });
       },
       getIdentityCase: async () => ok(identityCase ? { ...identityCase } : null),
+      getIdentityCaseContext: async () => ok({ case: identityCase ? { ...identityCase } : null, encryptionAvailable: true }),
       createIdentityCase: async (countryCode, documentType, consentReference) => {
         const now = new Date().toISOString();
         const terminal = identityCase?.status === 'verified' || identityCase?.status === 'failed';

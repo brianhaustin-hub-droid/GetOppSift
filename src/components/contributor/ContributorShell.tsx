@@ -44,6 +44,7 @@ interface ContributorShellProps {
 const PRIMARY_NAV = [
   { label: 'Overview', to: '/contributor/dashboard', icon: LayoutDashboard },
   { label: 'My Profile', to: '/contributor/profile', icon: User },
+  { label: 'Verification', to: '/contributor/verification', icon: ShieldCheck },
   { label: 'Portfolio', to: '/contributor/portfolio', icon: Globe },
   { label: 'Opportunities', to: '/contributor/opportunities', icon: Compass },
   { label: 'My Projects', to: '/contributor/projects', icon: FolderKanban },

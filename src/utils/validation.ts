@@ -43,11 +43,11 @@ export function validateLinkedInProfileUrl(rawInput: string): UrlValidationResul
   }
 
   const cleanPath = parsed.pathname.replace(/\/+$/, '');
-  if (!/^\/(in|pub)\/[A-Za-z0-9\-_%]+/i.test(cleanPath)) {
+  if (!/^\/in\/[a-zA-Z0-9\-%_]{2,100}$/.test(cleanPath)) {
     return {
       valid: false,
       normalizedUrl: trimmed,
-      error: 'Provide a personal profile path such as https://www.linkedin.com/in/your-handle.',
+      error: 'Provide a valid public LinkedIn /in/ profile URL such as https://www.linkedin.com/in/your-handle.',
     };
   }
 

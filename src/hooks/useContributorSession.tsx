@@ -175,6 +175,17 @@ export function ContributorSessionProvider({ children }: { children: React.React
     [],
   );
 
+  // Wait for the preview adapter before rendering contributor pages. Without
+  // this, the first render falls back to the production boundary adapter and
+  // fires authenticated API calls that return 404 for a preview token.
+  if (import.meta.env.DEV && isPreviewActive && !devAdapter) {
+    return (
+      <div className="min-h-screen bg-[#F8F8FF] flex items-center justify-center">
+        <div className="text-sm font-medium text-[#737B91]">Loading preview workspace...</div>
+      </div>
+    );
+  }
+
   return (
     <ContributorSessionContext.Provider
       value={{
