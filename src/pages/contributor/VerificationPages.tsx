@@ -36,7 +36,7 @@ import {
 } from '../../components/contributor/VerificationStepper';
 import { ErrorState, LoadingState, Modal } from '../../components/feedback/FeedbackStates';
 import { LinkedInLogo } from '../../components/logos/LinkedInLogo';
-import { INTERNATIONAL_COUNTRIES } from '../../data/contributorConstants';
+import { INTERNATIONAL_COUNTRIES, countryFlag } from '../../data/contributorConstants';
 import { useAuth } from '../../hooks/useAuth';
 import { useContributorSession } from '../../hooks/useContributorSession';
 import {
@@ -874,7 +874,7 @@ export function IdentityVerificationPage() {
                   >
                     {countryOptions.map((c) => (
                       <option key={c.code} value={c.code}>
-                        {c.name}
+                        {countryFlag(c.code)} {c.name}
                       </option>
                     ))}
                   </select>

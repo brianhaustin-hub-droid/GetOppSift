@@ -23,6 +23,7 @@ import {
   INTERNATIONAL_COUNTRIES,
   INTERNATIONAL_TIMEZONES,
   SKILL_TAXONOMY,
+  countryFlag,
 } from '../../data/contributorConstants';
 import { useContributorSession } from '../../hooks/useContributorSession';
 import { useToast } from '../../hooks/useToast';
@@ -360,7 +361,7 @@ export function ContributorOnboardingPage() {
                       { value: '', label: 'Select country...' },
                       ...INTERNATIONAL_COUNTRIES.map((c) => ({
                         value: c.code,
-                        label: c.name,
+                        label: `${countryFlag(c.code)} ${c.name}`,
                       })),
                     ]}
                   />

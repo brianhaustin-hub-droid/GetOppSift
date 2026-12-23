@@ -12,6 +12,7 @@ import {
 import {
   INTERNATIONAL_COUNTRIES,
   INTERNATIONAL_TIMEZONES,
+  countryFlag,
 } from '../../data/contributorConstants';
 import { useContributorSession } from '../../hooks/useContributorSession';
 import { useToast } from '../../hooks/useToast';
@@ -340,7 +341,7 @@ export function ContributorProfilePage() {
                   onChange={(e) => setDraft({ ...draft, countryCode: e.target.value })}
                   options={[
                     { value: '', label: 'Select country...' },
-                    ...INTERNATIONAL_COUNTRIES.map((c) => ({ value: c.code, label: c.name })),
+                    ...INTERNATIONAL_COUNTRIES.map((c) => ({ value: c.code, label: `${countryFlag(c.code)} ${c.name}` })),
                   ]}
                 />
                 <SelectField

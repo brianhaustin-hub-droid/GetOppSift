@@ -8,6 +8,7 @@ import { LoadingState } from '../../components/feedback/FeedbackStates';
 import {
   INTERNATIONAL_COUNTRIES,
   INTERNATIONAL_TIMEZONES,
+  countryFlag,
 } from '../../data/contributorConstants';
 import { useAuth } from '../../hooks/useAuth';
 import { useContributorSession } from '../../hooks/useContributorSession';
@@ -115,7 +116,7 @@ export function SettingsPage({ initialTab = 'account' }: { initialTab?: Settings
                     <option value="">Select country...</option>
                     {INTERNATIONAL_COUNTRIES.map((c) => (
                       <option key={c.code} value={c.code}>
-                        {c.name}
+                        {countryFlag(c.code)} {c.name}
                       </option>
                     ))}
                   </select>
