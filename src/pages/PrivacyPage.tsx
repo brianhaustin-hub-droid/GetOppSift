@@ -36,12 +36,15 @@ export function PrivacyPage() {
                 2. Identity Verification Boundaries
               </h2>
               <p>
-                When identity verification is enabled in contributor workflows,
-                government-issued identification checks are conducted through an
-                authorized specialist verification provider (such as Persona) via
-                secure server-side sessions. OppSift does not store raw government
-                identification photographs in public client databases or expose
-                verification documents through frontend code.
+                Identity verification in contributor workflows runs on OppSift's own
+                first-party verification system. OppSift does not use browser local storage
+                or session storage for government identity photographs. Where secure
+                evidence upload is enabled, evidence is encrypted and stored in private
+                server-side storage and is accessible only through authorized server-side
+                processes. If encryption configuration is unavailable, secure evidence
+                uploads remain disabled. Retention and deletion follow the configured
+                policy, and contributors can delete identity data through the Identity Data
+                Centre.
               </p>
             </section>
 

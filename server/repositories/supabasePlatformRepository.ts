@@ -546,8 +546,53 @@ export async function getPublicPortfolio(slug: string): Promise<ContributorPortf
 // Verification
 // ---------------------------------------------------------------------------
 
+export const OPP_SIFT_IDENTITY_PROVIDER_NAME = 'OppSift Identity Verification';
+
+function mapCaseStatusToVerificationStatus(status: string): ContributorVerification['status'] {
+  switch (status) {
+    case 'data_extracted':
+    case 'structural_validated':
+    case 'integrity_checked':
+      return 'pending';
+    case 'manual_review_required':
+    case 'technical_failure':
+      return 'manual_review_required';
+    case 'verified':
+      return 'verified';
+    case 'failed':
+      return 'failed';
+    case 'appealed':
+      return 'under_review';
+    default:
+      return 'not_started';
+  }
+}
+
+// Status shown in the contributor workspace comes from the first-party
+// OppSift identity case table. The older contributor_identity_verifications
+// row is only a fallback for accounts without an identity case.
 export async function getIdentityVerification(uid: string): Promise<ContributorVerification> {
   const admin = adminClient();
+  const { data: caseRow, error: caseError } = await admin
+    .from('identity_verification_cases')
+    .select('*')
+    .eq('user_id', uid)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle<Row>();
+  if (!caseError && caseRow) {
+    return {
+      uid,
+      providerName: OPP_SIFT_IDENTITY_PROVIDER_NAME,
+      providerConfigured: true,
+      countryCode: caseRow.country_code ? String(caseRow.country_code) : null,
+      selectedDocumentType: (caseRow.document_type || null) as ContributorVerification['selectedDocumentType'],
+      status: mapCaseStatusToVerificationStatus(String(caseRow.status || 'not_started')),
+      providerSessionReference: null,
+      lastUpdatedAt: isoOrNull(caseRow.updated_at),
+      reviewerMessage: null,
+    };
+  }
   const { data, error } = await admin
     .from('contributor_identity_verifications')
     .select('*')
@@ -560,17 +605,17 @@ export async function getIdentityVerification(uid: string): Promise<ContributorV
 function mapIdentity(uid: string, row: Row | null): ContributorVerification {
   return {
     uid,
-    providerName: String(row?.provider_name || 'Authorized verification partner'),
-    providerConfigured: false,
+    providerName: OPP_SIFT_IDENTITY_PROVIDER_NAME,
+    providerConfigured: true,
     countryCode: row?.country_code ? String(row.country_code) : null,
     selectedDocumentType: (row?.selected_document_type || null) as ContributorVerification['selectedDocumentType'],
     status: String(row?.status || 'not_started') as ContributorVerification['status'],
-    providerSessionReference: row?.provider_session_reference ? String(row.provider_session_reference) : null,
+    providerSessionReference: null,
     lastUpdatedAt: isoOrNull(row?.last_updated_at),
     reviewerMessage:
-      row?.reviewer_message
+      row?.reviewer_message && !/partner|provider/i.test(String(row.reviewer_message))
         ? String(row.reviewer_message)
-        : 'Identity verification opens through a secure partner session when required for your projects.',
+        : null,
   };
 }
 
@@ -585,12 +630,12 @@ export async function initiateIdentityVerification(
     .upsert(
       {
         user_id: uid,
-        provider_name: 'Authorized verification partner',
-        provider_configured: false,
+        provider_name: OPP_SIFT_IDENTITY_PROVIDER_NAME,
+        provider_configured: true,
         country_code: countryCode,
         selected_document_type: docType,
         status: 'manual_review_required',
-        reviewer_message: 'Submitted for manual review. No external identity provider is active.',
+        reviewer_message: 'OppSift identity verification case opened for review.',
         last_updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id' },

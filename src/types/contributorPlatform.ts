@@ -129,8 +129,21 @@ export interface IdentityVerificationCase {
   riskOutcome: string | null;
   extractedFields: Record<string, unknown>;
   correctedFields: Record<string, unknown>;
+  consentReference?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface IdentityEvidenceRecord {
+  id: string;
+  case_id: string;
+  content_type: string;
+  size_bytes: number;
+  side: 'front' | 'back' | 'passport' | 'selfie' | 'other';
+  encryption_status: string;
+  expires_at: string;
+  deletion_status: string;
+  created_at: string;
 }
 
 export interface ContributorVerification {

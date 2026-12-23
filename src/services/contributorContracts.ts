@@ -7,6 +7,7 @@ import {
   ContributorProfile,
   ContributorVerification,
   IdentityVerificationCase,
+  IdentityEvidenceRecord,
   EarningEntry,
   EarningsSummary,
   LinkedInVerification,
@@ -55,13 +56,14 @@ export interface VerificationService {
   getIdentityVerification(): Promise<ServiceResult<ContributorVerification>>;
   initiateIdentitySession(countryCode: string, docType: 'passport' | 'national_id' | 'drivers_license'): Promise<ServiceResult<ContributorVerification>>;
   getIdentityCase(): Promise<ServiceResult<IdentityVerificationCase | null>>;
-  createIdentityCase(countryCode: string, documentType: string): Promise<ServiceResult<IdentityVerificationCase>>;
+  createIdentityCase(countryCode: string, documentType: string, consentReference?: string): Promise<ServiceResult<IdentityVerificationCase>>;
   submitIdentityExtracted(caseId: string, extracted: Record<string, unknown>, corrected: Record<string, unknown>, mrzValid?: boolean, nameConsistent?: boolean, imageQualitySufficient?: boolean): Promise<ServiceResult<IdentityVerificationCase>>;
   recordIdentityStructural(caseId: string, mrzValid: boolean): Promise<ServiceResult<IdentityVerificationCase>>;
   getIdentityRegistry(): Promise<ServiceResult<{ countries: any[]; profiles: any[]; supportLevels: Record<string, string> }>>;
   listIdentityDeletions(): Promise<ServiceResult<any[]>>;
   deleteIdentityData(): Promise<ServiceResult<{ receiptReference: string; categories: string[] }>>;
   uploadIdentityEvidence(caseId: string, side: string, filename: string, contentType: string, dataBase64: string): Promise<ServiceResult<any>>;
+  listIdentityEvidence(caseId: string): Promise<ServiceResult<{ records: IdentityEvidenceRecord[]; encryptionAvailable: boolean }>>;
   getLinkedInVerification(): Promise<ServiceResult<LinkedInVerification>>;
   submitLinkedInVerification(payload: {
     profileUrl: string;

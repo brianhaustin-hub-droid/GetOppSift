@@ -111,7 +111,7 @@ export function ForContributorsPage() {
             <ul className="space-y-2.5 text-xs sm:text-sm text-[#475577] leading-relaxed">
               <li>• Active project availability and country eligibility vary by customer demand.</li>
               <li>• Passing an assessment establishes qualification; it does not guarantee fixed monthly earnings.</li>
-              <li>• Government ID verification is separated from registration and handled via authorized partner checks when required for paid work.</li>
+              <li>• Identity verification is separated from registration and runs on OppSift&apos;s own first-party verification system when required for paid work.</li>
             </ul>
             <LinkButton to="/trust/responsible-work" variant="ghost" size="sm">
               Read Responsible Work Standards

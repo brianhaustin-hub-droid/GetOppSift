@@ -22,8 +22,8 @@ const FAQS = [
     a: 'Compensation models are disclosed before task acceptance. Hourly roles pay approved session duration; task-based roles pay per approved deliverable.',
   },
   {
-    q: 'Why is identity verification marked as unavailable right now?',
-    a: 'OppSift protects sensitive government documents by opening verification sessions only through an authorized compliance partner when your region or project requires verification.',
+    q: 'How does identity verification work?',
+    a: 'Identity verification runs through OppSift\'s own first-party workflow in the Verification Centre. Open Identity Verification to start or resume a case, review your information, and check status. Secure evidence photos are encrypted in private server-side storage where encryption is configured, and you can delete identity data from the Identity Data Centre.',
   },
 ];
 

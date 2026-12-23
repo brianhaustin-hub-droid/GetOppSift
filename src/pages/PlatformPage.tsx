@@ -104,11 +104,11 @@ export function PlatformPage() {
                 Dedicated Identity &amp; Profile Verification
               </h3>
               <p className="text-sm leading-relaxed text-[#737B91]">
-                Government-issued identity verification is architected for an
-                authorized specialist provider (such as Persona) via secure
-                server-side sessions—never storing sensitive ID photos in public
-                client collections. LinkedIn verification is a separate,
-                consent-driven profile review workflow, never an authentication shortcut.
+                Government-issued identity verification runs on OppSift's own
+                first-party verification system with encrypted, private server-side
+                evidence storage where encryption is configured. LinkedIn verification
+                is a separate, consent-driven professional-background review workflow,
+                never an authentication shortcut or identity-document check.
               </p>
             </div>
 
@@ -200,9 +200,9 @@ export function PlatformPage() {
               <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">
                 <div className="font-bold text-[#192448]">Unconfigured Until Production</div>
                 <p className="text-[#475577]">
-                  External cloud databases, live KYC checks (Persona), payout rails (Stripe/Wise),
-                  and SOC 2 / ISO certifications remain explicitly unconfigured in this pre-production
-                  phase.
+                  Live payout rails (Stripe/Wise) and SOC 2 / ISO certifications remain explicitly
+                  unconfigured in this pre-production phase. Identity verification uses OppSift's
+                  first-party system; secure evidence upload depends on configured encryption.
                 </p>
               </div>
             </div>
@@ -234,9 +234,9 @@ export function PlatformPage() {
               <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">
                 <div className="font-bold text-[#192448]">Unconfigured Until Production</div>
                 <p className="text-[#475577]">
-                  External cloud databases, live KYC checks (Persona), payout rails (Stripe/Wise),
-                  and SOC 2 / ISO certifications remain explicitly unconfigured in this pre-production
-                  phase.
+                  Live payout rails (Stripe/Wise) and SOC 2 / ISO certifications remain explicitly
+                  unconfigured in this pre-production phase. Identity verification uses OppSift's
+                  first-party system; secure evidence upload depends on configured encryption.
                 </p>
               </div>
             </div>

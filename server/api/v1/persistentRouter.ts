@@ -26,6 +26,7 @@ import {
   createCase,
   getCase,
   getCaseById,
+  listEvidenceForCase,
   getSignalsForCase,
   submitExtracted,
   recordStructuralValidation,
@@ -2372,8 +2373,21 @@ export function createPersistentSupabaseRouter() {
     }
     try {
       const accountType = req.auth!.role === 'company' ? 'company' : 'contributor';
-      const c = await createCase(req.auth!.uid, accountType, countryCode, documentType);
-      res.status(201).json({ ok: true, requestId: req.requestId, case: c });
+      const consentReference = typeof body?.consentReference === 'string' && body.consentReference.trim()
+        ? body.consentReference.trim().slice(0, 200)
+        : undefined;
+      const c = await createCase(req.auth!.uid, accountType, countryCode, documentType, consentReference);
+      const resumed = Boolean((c as { resumed?: boolean }).resumed);
+      res.status(201).json({ ok: true, requestId: req.requestId, case: c, resumed });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  router.get('/contributor/verification/identity/case/:caseId/evidence', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const records = await listEvidenceForCase(req.auth!.uid, req.params.caseId);
+      res.json({ ok: true, requestId: req.requestId, records, encryptionAvailable: encryptionAvailable() });
     } catch (error) {
       sendError(req, res, error);
     }

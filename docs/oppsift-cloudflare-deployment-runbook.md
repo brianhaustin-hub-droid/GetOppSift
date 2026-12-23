@@ -21,7 +21,8 @@ Branches: work stays on `feature/oppsift-persistent-backend`. `main` is not push
 ## Current status (2026-12-23)
 
 - Staging Worker `oppsift-staging` is deployed: `https://oppsift-staging.brianm-haustin.workers.dev` (version `33f3b0ca-d95e-4921-a80c-d43e48cc503a`). Health check is green.
-- Production Worker `oppsift` is deployed: version `c09f4c14-c423-428e-a236-e529d1b16066` (the first deploy of the same commit was `7facc404`; the later deploy changed only `public/robots.txt`). It serves `https://getoppsift.com` (Custom Domain attached, HTTPS valid). `/api/health` is green, and HTTP and browser checks passed. It was deployed with local Wrangler, not the GitHub Actions workflow.
+- Production Worker `oppsift` is deployed: version `c796383d-f08f-4945-b668-72f44abca263` (2026-12-23, first-party verification centre update; earlier versions `c09f4c14`, `7facc404`). It serves `https://getoppsift.com` (Custom Domain attached, HTTPS valid). `/api/health` is green (`identityEvidenceConfigured: true`), and HTTP checks passed including `/contributor/verification`. It was deployed with local Wrangler, not the GitHub Actions workflow.
+- Staging Worker `oppsift-staging` is at version `3f45c398-5834-4aa0-bf59-b26325809e5a` (same first-party verification centre update) with `IDENTITY_VERIFICATION_PROVIDER=oppsift_first_party`.
 - Worker secrets set on both Workers (confirmed with `wrangler secret list`, bare values): `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `IDENTITY_EVIDENCE_ENCRYPTION_KEY`, `IDENTITY_DUPLICATE_HMAC_KEY`, `CONTACT_RATE_LIMIT_HMAC_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`. Not set: `EMAIL_REPLY_TO`, optional Persona keys, `OPPSIFT_TRUSTED_PLATFORM_OWNERS`, `SESSION_SIGNING_SECRET`. Staging has no `APP_URL` var.
 - Supabase Auth Site URL is `https://getoppsift.com`. Redirect allowlist: `http://localhost:3000/**`, `https://getoppsift.com/**`, `https://www.getoppsift.com/**`, `https://oppsift-staging.brianm-haustin.workers.dev/**`, `https://oppsift.brianm-haustin.workers.dev/**`.
 - Open: `www.getoppsift.com` is not attached (no DNS). Add it as a Custom Domain in the Cloudflare dashboard (step 6). The API token cannot create it.
@@ -53,10 +54,10 @@ Set these Worker secrets on **both** `oppsift-staging` and `oppsift` with Wrangl
 | `RESEND_API_KEY` | Resend HTTP API. |
 | `EMAIL_FROM_ADDRESS`, `EMAIL_REPLY_TO` | Sender identity; keep the existing verified sender. |
 | `OPPSIFT_TRUSTED_PLATFORM_OWNERS` | Optional. |
-| `IDENTITY_VERIFICATION_API_KEY`, `IDENTITY_VERIFICATION_TEMPLATE_ID` | Optional. Leave unset unless Persona is authorized. Do not activate it in this migration. |
+| `IDENTITY_VERIFICATION_API_KEY`, `IDENTITY_VERIFICATION_TEMPLATE_ID` | Not used by the first-party OppSift identity system. Leave unset. No external identity provider (such as Persona) is configured by default. |
 | `SESSION_SIGNING_SECRET` | Not needed in production. Preview auth is disabled in production. |
 
-Non-secret variables are in `wrangler.jsonc`: `NODE_ENV`, `OPPSIFT_PLATFORM_ENV=production`, `APP_URL`, `SUPABASE_URL`, `IDENTITY_VERIFICATION_PROVIDER`.
+Non-secret variables are in `wrangler.jsonc`: `NODE_ENV`, `OPPSIFT_PLATFORM_ENV=production`, `APP_URL`, `SUPABASE_URL`, `IDENTITY_VERIFICATION_PROVIDER=oppsift_first_party`. OppSift uses its own first-party identity verification system (`server/services/identityVerificationService.ts`). No external provider session is opened. `IDENTITY_EVIDENCE_ENCRYPTION_KEY` enables encrypted evidence upload; if it is missing, upload stays disabled and the contributor UI states that.
 
 Why `OPPSIFT_PLATFORM_ENV`: Wrangler replaces `process.env.NODE_ENV` with its own build mode at bundle time, so the Worker uses this explicit production flag to keep preview authentication disabled, including under `wrangler dev`.
 

@@ -23,6 +23,7 @@ export interface IdentityCase {
   riskOutcome: string | null;
   extractedFields: Record<string, unknown>;
   correctedFields: Record<string, unknown>;
+  consentReference: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -40,15 +41,47 @@ function mapCase(row: any): IdentityCase {
     riskOutcome: row.risk_outcome ? String(row.risk_outcome) : null,
     extractedFields: (row.extracted_fields || {}) as Record<string, unknown>,
     correctedFields: (row.corrected_fields || {}) as Record<string, unknown>,
+    consentReference: row.consent_reference ? String(row.consent_reference) : null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
 }
 
-export async function createCase(userId: string, accountType: 'contributor' | 'company', countryCode: string, documentType: string): Promise<IdentityCase> {
+export async function createCase(
+  userId: string,
+  accountType: 'contributor' | 'company',
+  countryCode: string,
+  documentType: string,
+  consentReference?: string,
+): Promise<IdentityCase & { resumed?: boolean }> {
   const c = admin();
   const profiles = getProfilesForCountry(countryCode, documentType);
   const profileId = profiles.length ? profiles[0].profileId : null;
+  const existing = await getCase(userId);
+  const terminal = existing?.status === 'verified' || existing?.status === 'failed';
+
+  // Resume an active case instead of creating a duplicate.
+  if (existing && !terminal) {
+    if (existing.status === 'not_started' && (existing.countryCode !== countryCode || existing.documentType !== documentType || !existing.consentReference)) {
+      const { data, error } = await c
+        .from('identity_verification_cases')
+        .update({
+          country_code: countryCode,
+          document_type: documentType,
+          document_profile_id: profileId,
+          consent_reference: existing.consentReference || consentReference || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', existing.id)
+        .eq('user_id', userId)
+        .select('*')
+        .single();
+      if (error || !data) throw Object.assign(new Error(error?.message || 'case_update_failed'), { status: 500, code: 'case_update_failed' });
+      return { ...mapCase(data), resumed: true };
+    }
+    return { ...existing, resumed: true };
+  }
+
   const { data, error } = await c
     .from('identity_verification_cases')
     .insert({
@@ -59,11 +92,31 @@ export async function createCase(userId: string, accountType: 'contributor' | 'c
       document_profile_id: profileId,
       status: 'not_started',
       assurance_level: 'none',
+      consent_reference: consentReference || null,
     })
     .select('*')
     .single();
   if (error || !data) throw Object.assign(new Error(error?.message || 'case_create_failed'), { status: 500, code: 'case_create_failed' });
   return mapCase(data);
+}
+
+export async function listEvidenceForCase(userId: string, caseId: string): Promise<any[]> {
+  const c = admin();
+  const { data: caseRow } = await c
+    .from('identity_verification_cases')
+    .select('id')
+    .eq('id', caseId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (!caseRow) throw Object.assign(new Error('Case not found.'), { status: 404, code: 'not_found' });
+  const { data, error } = await c
+    .from('identity_evidence_records')
+    .select('id, case_id, content_type, size_bytes, side, encryption_status, expires_at, deletion_status, created_at')
+    .eq('case_id', caseId)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw Object.assign(new Error(error.message), { status: 500, code: 'evidence_list_failed' });
+  return data || [];
 }
 
 export async function getCase(userId: string): Promise<IdentityCase | null> {

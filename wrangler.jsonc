@@ -27,7 +27,7 @@
     "OPPSIFT_PLATFORM_ENV": "production",
     "APP_URL": "https://getoppsift.com",
     "SUPABASE_URL": "https://yelrofltqtqopilosxqt.supabase.co",
-    "IDENTITY_VERIFICATION_PROVIDER": "persona"
+    "IDENTITY_VERIFICATION_PROVIDER": "oppsift_first_party"
   },
   "env": {
     // Staging Worker. Deployed from the feature branch by the GitHub Actions
@@ -39,7 +39,7 @@
         "NODE_ENV": "production",
         "OPPSIFT_PLATFORM_ENV": "production",
         "SUPABASE_URL": "https://yelrofltqtqopilosxqt.supabase.co",
-        "IDENTITY_VERIFICATION_PROVIDER": "persona"
+        "IDENTITY_VERIFICATION_PROVIDER": "oppsift_first_party"
       }
     }
   }

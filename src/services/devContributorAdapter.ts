@@ -94,15 +94,14 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
       getIdentityVerification: async () =>
         ok({
           uid,
-          providerName: 'Authorized verification partner',
-          providerConfigured: false,
+          providerName: 'OppSift Identity Verification',
+          providerConfigured: true,
           countryCode: null,
           selectedDocumentType: null,
           status: 'not_started',
           providerSessionReference: null,
           lastUpdatedAt: null,
-          reviewerMessage:
-            'Identity verification opens through a secure partner session when required for your projects.',
+          reviewerMessage: null,
         }),
       initiateIdentitySession: async () =>
         unconfigured('Identity verification sessions are not yet enabled for this workspace.'),
@@ -114,6 +113,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
       getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
       listIdentityDeletions: async () => ok([]),
       uploadIdentityEvidence: async () => unconfigured('Evidence upload is unavailable in preview mode.'),
+      listIdentityEvidence: async () => ok({ records: [], encryptionAvailable: false }),
       getLinkedInVerification: async () =>
         ok({
           uid,
@@ -343,16 +343,19 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
 
   let identityVerification: ContributorVerification = {
     uid: profile.uid,
-    providerName: 'Authorized verification partner (Preview)',
-    providerConfigured: false,
+    providerName: 'OppSift Identity Verification',
+    providerConfigured: true,
     countryCode: 'GB',
     selectedDocumentType: null,
     status: 'not_started',
     providerSessionReference: null,
     lastUpdatedAt: null,
-    reviewerMessage:
-      'Development preview only. Real government ID capture requires a live server-configured verification provider.',
+    reviewerMessage: null,
   };
+
+  let identityCase: import('../types/contributorPlatform').IdentityVerificationCase | null = null;
+  let identityEvidence: import('../types/contributorPlatform').IdentityEvidenceRecord[] = [];
+  let identityDeletionReceipts: any[] = [];
 
   let linkedInVerification: LinkedInVerification = {
     uid: profile.uid,
@@ -711,19 +714,148 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
           selectedDocumentType: docType,
           status: 'not_started',
           lastUpdatedAt: new Date().toISOString(),
-          reviewerMessage:
-            'No external identity verification provider is connected yet. In production, this launches a provider-hosted verification session.',
+          reviewerMessage: null,
         };
         return ok({ ...identityVerification });
       },
-      deleteIdentityData: async () => ok({ receiptReference: 'IDDEL-dev', categories: ['front_image', 'ocr_output'] }),
-      getIdentityCase: async () => ok(null),
-      createIdentityCase: async (countryCode, documentType) => ok({ id: 'dev-case', userId: profile.uid, accountType: 'contributor', countryCode, documentType, documentProfileId: null, status: 'not_started', assuranceLevel: 'none', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
-      submitIdentityExtracted: async (caseId, extracted, corrected) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'data_extracted', assuranceLevel: 'extraction', riskOutcome: null, extractedFields: extracted, correctedFields: corrected, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
-      recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }),
-      getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
-      listIdentityDeletions: async () => ok([]),
-      uploadIdentityEvidence: async () => unconfigured('Evidence upload is unavailable in preview mode.'),
+      deleteIdentityData: async () => {
+        const receiptReference = `IDDEL-preview-${Date.now()}`;
+        const now = new Date().toISOString();
+        identityDeletionReceipts = [
+          {
+            id: receiptReference,
+            receipt_reference: receiptReference,
+            status: 'completed',
+            requested_at: now,
+            completed_at: now,
+            categories_deleted: ['evidence_records', 'extracted_fields', 'identity_signals'],
+          },
+          ...identityDeletionReceipts,
+        ];
+        identityEvidence = [];
+        if (identityCase) {
+          identityCase = {
+            ...identityCase,
+            extractedFields: {},
+            correctedFields: {},
+            updatedAt: now,
+          };
+        }
+        identityVerification = { ...identityVerification, status: identityCase?.status === 'verified' ? 'verified' : 'not_started', lastUpdatedAt: now };
+        return ok({ receiptReference, categories: ['evidence_records', 'extracted_fields', 'identity_signals'] });
+      },
+      getIdentityCase: async () => ok(identityCase ? { ...identityCase } : null),
+      createIdentityCase: async (countryCode, documentType, consentReference) => {
+        const now = new Date().toISOString();
+        const terminal = identityCase?.status === 'verified' || identityCase?.status === 'failed';
+        if (identityCase && !terminal) {
+          if (identityCase.status === 'not_started') {
+            identityCase = {
+              ...identityCase,
+              countryCode,
+              documentType,
+              consentReference: identityCase.consentReference || consentReference || null,
+              updatedAt: now,
+            };
+          }
+          identityVerification = {
+            ...identityVerification,
+            countryCode: identityCase.countryCode,
+            selectedDocumentType: identityCase.documentType as any,
+            status: identityCase.status === 'verified' ? 'verified' : identityCase.status === 'failed' ? 'failed' : identityCase.status === 'manual_review_required' ? 'manual_review_required' : 'pending',
+            lastUpdatedAt: identityCase.updatedAt,
+          };
+          return ok({ ...identityCase });
+        }
+        identityCase = {
+          id: `dev-case-${Date.now()}`,
+          userId: profile.uid,
+          accountType: 'contributor',
+          countryCode,
+          documentType,
+          documentProfileId: null,
+          status: 'not_started',
+          assuranceLevel: 'none',
+          riskOutcome: null,
+          extractedFields: {},
+          correctedFields: {},
+          consentReference: consentReference || null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        identityVerification = {
+          ...identityVerification,
+          countryCode,
+          selectedDocumentType: documentType as any,
+          status: 'not_started',
+          lastUpdatedAt: now,
+          reviewerMessage: null,
+        };
+        return ok({ ...identityCase });
+      },
+      submitIdentityExtracted: async (caseId, extracted, corrected) => {
+        const now = new Date().toISOString();
+        if (identityCase && identityCase.id === caseId) {
+          identityCase = { ...identityCase, status: 'data_extracted', assuranceLevel: 'extraction', extractedFields: extracted, correctedFields: corrected, updatedAt: now };
+          identityVerification = { ...identityVerification, status: 'pending', lastUpdatedAt: now };
+          return ok({ ...identityCase });
+        }
+        return unconfigured('Verification case is not available in preview mode.');
+      },
+      recordIdentityStructural: async (caseId, mrzValid) => {
+        const now = new Date().toISOString();
+        if (identityCase && identityCase.id === caseId) {
+          identityCase = { ...identityCase, status: 'structural_validated', assuranceLevel: 'structural', updatedAt: now };
+          return ok({ ...identityCase });
+        }
+        return unconfigured('Verification case is not available in preview mode.');
+      },
+      getIdentityRegistry: async () =>
+        ok({
+          countries: [
+            { code: 'GB', name: 'United Kingdom', alpha3: 'GBR', documents: [], supportLevel: 2 },
+            { code: 'US', name: 'United States', alpha3: 'USA', documents: [], supportLevel: 2 },
+            { code: 'KE', name: 'Kenya', alpha3: 'KEN', documents: [], supportLevel: 2 },
+            { code: 'IN', name: 'India', alpha3: 'IND', documents: [], supportLevel: 0 },
+          ],
+          profiles: [
+            {
+              profileId: 'universal-passport-icao-v1',
+              country: 'ALL',
+              category: 'passport',
+              mrzType: 'TD3',
+              supportLevel: 2,
+              supportedChecks: ['ocr', 'mrz_check_digits', 'field_cross_consistency', 'date_validation'],
+              unsupportedChecks: ['issuer_signature', 'nfc_chip'],
+            },
+          ],
+          supportLevels: { 0: 'Country selectable (no automated profile)', 1: 'Data extraction (OCR)', 2: 'Structural validation', 3: 'Integrity verification', 4: 'Additional identity evidence', 5: 'Final reviewed outcome' },
+        }),
+      listIdentityDeletions: async () => ok([...identityDeletionReceipts]),
+      uploadIdentityEvidence: async (caseId, side, _filename, contentType, dataBase64) => {
+        if (!identityCase || identityCase.id !== caseId) {
+          return unconfigured('Create a verification case first.');
+        }
+        if (!dataBase64) return unconfigured('No image data received.');
+        const record = {
+          id: `dev-evidence-${Date.now()}`,
+          case_id: caseId,
+          content_type: contentType,
+          size_bytes: Math.round((dataBase64.length * 3) / 4),
+          side: (side as any) || 'other',
+          encryption_status: 'aes256gcm',
+          expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          deletion_status: 'active',
+          created_at: new Date().toISOString(),
+        };
+        identityEvidence = [record, ...identityEvidence];
+        return ok(record);
+      },
+      listIdentityEvidence: async (caseId) =>
+        ok({
+          records: identityEvidence.filter((r) => r.case_id === caseId),
+          encryptionAvailable: true,
+        }),
       getLinkedInVerification: async () => ok({ ...linkedInVerification }),
       submitLinkedInVerification: async (payload) => {
         linkedInVerification = {

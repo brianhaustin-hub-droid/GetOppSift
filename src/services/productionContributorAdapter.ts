@@ -135,10 +135,10 @@ export function createProductionBoundaryAdapter(
         const res = await api<{ case: IdentityVerificationCase | null }>(token, '/api/v1/contributor/verification/identity/case');
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Case unavailable.');
       },
-      createIdentityCase: async (countryCode, documentType) => {
+      createIdentityCase: async (countryCode, documentType, consentReference) => {
         const res = await api<{ case: IdentityVerificationCase }>(token, '/api/v1/contributor/verification/identity/case', {
           method: 'POST',
-          body: { countryCode, documentType },
+          body: { countryCode, documentType, consentReference },
         });
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to create case.');
       },
@@ -173,6 +173,15 @@ export function createProductionBoundaryAdapter(
           body: { side, filename, contentType, dataBase64 },
         });
         return res.ok && res.data ? ok(res.data.record) : fail(res.error?.message || 'Evidence upload unavailable.');
+      },
+      listIdentityEvidence: async (caseId) => {
+        const res = await api<{ records: any[]; encryptionAvailable: boolean }>(
+          token,
+          `/api/v1/contributor/verification/identity/case/${caseId}/evidence`,
+        );
+        return res.ok && res.data
+          ? ok({ records: res.data.records || [], encryptionAvailable: Boolean(res.data.encryptionAvailable) })
+          : fail(res.error?.message || 'Evidence status unavailable.');
       },
       getLinkedInVerification: async () => {
         const res = await api<{ verification: Parameters<typeof ok>[0] }>(

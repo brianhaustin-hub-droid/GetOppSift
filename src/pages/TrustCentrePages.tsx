@@ -290,7 +290,7 @@ export function TrustCentrePage({ section = 'overview' }: { section?: TrustSecti
                   items: [
                     'OppSift is currently in MVP development under Orvantis Group LLC.',
                     'Third-party audits (such as SOC 2 Type II or ISO 27001) are not claimed as active until formal attestation is completed.',
-                    'Government ID capture and regulated payment onboarding are delegated to dedicated licensed partners upon production launch.',
+                    'Identity verification runs on OppSift\'s own first-party workflow with encrypted private evidence storage where configured; regulated payment onboarding is not active yet.',
                   ],
                 },
               ].map((block) => (
