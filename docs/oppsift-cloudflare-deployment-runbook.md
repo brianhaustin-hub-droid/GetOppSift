@@ -18,6 +18,18 @@ Cloudflare is the only hosting platform for OppSift. There is no Render or Verce
 
 Branches: work stays on `feature/oppsift-persistent-backend`. `main` is not pushed or merged automatically.
 
+## Current status (2026-12-23)
+
+- Staging Worker `oppsift-staging` is deployed: `https://oppsift-staging.brianm-haustin.workers.dev` (version `33f3b0ca-d95e-4921-a80c-d43e48cc503a`). Health check is green.
+- Production Worker `oppsift` is deployed: version `c09f4c14-c423-428e-a236-e529d1b16066` (the first deploy of the same commit was `7facc404`; the later deploy changed only `public/robots.txt`). It serves `https://getoppsift.com` (Custom Domain attached, HTTPS valid). `/api/health` is green, and HTTP and browser checks passed. It was deployed with local Wrangler, not the GitHub Actions workflow.
+- Worker secrets set on both Workers (confirmed with `wrangler secret list`, bare values): `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `IDENTITY_EVIDENCE_ENCRYPTION_KEY`, `IDENTITY_DUPLICATE_HMAC_KEY`, `CONTACT_RATE_LIMIT_HMAC_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`. Not set: `EMAIL_REPLY_TO`, optional Persona keys, `OPPSIFT_TRUSTED_PLATFORM_OWNERS`, `SESSION_SIGNING_SECRET`. Staging has no `APP_URL` var.
+- Supabase Auth Site URL is `https://getoppsift.com`. Redirect allowlist: `http://localhost:3000/**`, `https://getoppsift.com/**`, `https://www.getoppsift.com/**`, `https://oppsift-staging.brianm-haustin.workers.dev/**`, `https://oppsift.brianm-haustin.workers.dev/**`.
+- Open: `www.getoppsift.com` is not attached (no DNS). Add it as a Custom Domain in the Cloudflare dashboard (step 6). The API token cannot create it.
+- Open: Render is still live (`https://oppsift.onrender.com/api/health` returns 200). Do step 7 only after `www` works.
+- Open: GitHub Actions production deploy was not run. Confirm repo secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, then run the workflow with `production`.
+- Open: Google still shows old OppSift search text from the previous app. Verify the domain in Google Search Console, submit `https://getoppsift.com/sitemap.xml`, remove outdated URLs, and request re-indexing.
+- Not verified on deployed Workers: signed-in flows, upload, deletion, email, mobile viewport, Playwright suite (Chromium cannot start in this VM).
+
 ## 2. One-time Cloudflare setup (owner, secure dashboard)
 
 1. Create a Cloudflare API token with the **Edit Cloudflare Workers** template, limited to the account that owns the `getoppsift.com` zone (needs Workers Scripts: Edit and Workers KV/Assets as prompted by the template).

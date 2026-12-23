@@ -60,11 +60,50 @@ Vite version is 8.3.0. The Cloudflare Vite plugin was not added: the existing Vi
 - Malformed JSON body → 400 `invalid_json`.
 - `POST /api/contact` with a synthetic record → 201 with `referenceId` (Supabase-backed rate limit and insert).
 
-## Not yet verified (blocked by missing Cloudflare credentials)
+## Deployment status (2026-12-23)
 
-- No `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` exists in this environment, so no Worker was uploaded. The staging Worker, the production Worker, Worker secrets, custom domains and TLS are not yet live.
-- `IDENTITY_EVIDENCE_ENCRYPTION_KEY` and other secrets not present in the Freebuff project secrets could not be tested in the Worker runtime. Evidence upload correctly stays disabled until the key is set.
-- Live browser tests against a deployed Cloudflare Worker (desktop/mobile) were not run.
+### Staging
+
+- Worker `oppsift-staging` deployed to Cloudflare: `https://oppsift-staging.brianm-haustin.workers.dev` (version `33f3b0ca-d95e-4921-a80c-d43e48cc503a`).
+- Staging has no `APP_URL` var. Wrangler prints a warning; same-host CORS still works.
+- `/api/health`: 200, `supabaseConfigured: true`, `storageConfigured: true`, `emailConfigured: true`, `identityEvidenceConfigured: true`, `previewEnabled: false`, `supabaseMissingKeys: []`.
+- HTTP checks passed: `/` 200 HTML, `/opportunities/<slug>` 200 HTML, missing asset 404 text, missing API route 404 JSON, `/sitemap.xml` 200 XML, `/robots.txt` 200 text, unauthenticated `/api/v1/auth/me` 401, malformed JSON to `/api/contact` 400 `invalid_json`.
+- Browser checks (cloud browser): `/login` renders the "Log In" button; `/company/tasks` redirects to `/login?redirect=%2Fcompany%2Ftasks`; no console errors or failed requests.
+
+### Production
+
+- Worker `oppsift` deployed to Cloudflare on 2026-12-23 (version `c09f4c14-c423-428e-a236-e529d1b16066`; the earlier deploy of the same commit was `7facc404`). This deploy changed only `public/robots.txt` (absolute sitemap URL). Also reachable at `https://oppsift.brianm-haustin.workers.dev`.
+- Custom domain `getoppsift.com` is attached to Worker `oppsift` (zone `getoppsift.com`, Cloudflare nameservers). HTTPS is valid.
+- `/api/health` on `https://getoppsift.com`: 200, `supabaseConfigured: true`, `storageConfigured: true`, `emailConfigured: true`, `identityEvidenceConfigured: true`, `previewEnabled: false`, `supabaseMissingKeys: []`.
+- HTTP checks on `https://getoppsift.com` passed: `/` 200 HTML, `/opportunities/anything` 200 HTML, missing asset 404 text, missing API route 404 JSON, `/sitemap.xml` 200 XML, `/robots.txt` 200 text, unauthenticated `/api/v1/auth/me` 401, preview login endpoint 404 (preview off), CORS allows only the same host, `server: cloudflare`.
+- Browser checks on `https://getoppsift.com`: `/login` renders the "Log In" button; `/company/tasks` redirects to `/login?redirect=%2Fcompany%2Ftasks`; `/opportunities` renders live data; no console errors on the login page.
+- Supabase Auth Site URL is `https://getoppsift.com`. Redirect allowlist: `http://localhost:3000/**`, `https://getoppsift.com/**`, `https://www.getoppsift.com/**`, `https://oppsift-staging.brianm-haustin.workers.dev/**`, `https://oppsift.brianm-haustin.workers.dev/**`.
+
+### Worker secrets set (staging and production)
+
+Set as Worker secrets with bare values (no surrounding quotes) and confirmed with `wrangler secret list` on both Workers:
+
+- `SUPABASE_SECRET_KEY`
+- `SUPABASE_PUBLISHABLE_KEY`
+- `IDENTITY_EVIDENCE_ENCRYPTION_KEY`
+- `IDENTITY_DUPLICATE_HMAC_KEY`
+- `CONTACT_RATE_LIMIT_HMAC_SECRET`
+- `RESEND_API_KEY`
+- `EMAIL_FROM_ADDRESS`
+
+Not set: `EMAIL_REPLY_TO` (no value), optional Persona keys, `OPPSIFT_TRUSTED_PLATFORM_OWNERS`, `SESSION_SIGNING_SECRET` (preview auth is off).
+
+### Still open
+
+- `www.getoppsift.com` is not attached. It has no DNS. The Cloudflare API token cannot create Custom Domains ("method not allowed"). Add it in the dashboard: Workers & Pages → `oppsift` → Settings → Domains & Routes → Add → Custom Domain. The 301 redirect to `https://getoppsift.com` is already coded in `worker.ts`.
+- Render decommission is pending. `https://oppsift.onrender.com/api/health` still returns 200. Delete the Render service only after `www` works and cutover is confirmed. Vercel has no project config in the repo; check the Vercel dashboard for an old project before closing it.
+- Production Worker is not deployed by the GitHub Actions workflow yet. It was deployed with local Wrangler. Confirm repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, then run the workflow with `deploy_target=production`.
+- Signed-in flows (login round trip, upload, deletion, email), mobile viewport and the Playwright suite were not run against the deployed Workers. Playwright Chromium cannot start in this VM (missing system libraries).
+- Workers Free plan CPU/request limits were not measured on the deployed Workers. Choose Free vs Paid after real traffic.
+
+### Google search index (open)
+
+Google still shows an old description of OppSift (government tenders, grants, RFPs, workspace tiers). That text is not in this repository and the live site does not serve it. It is left over from the previous app on `getoppsift.com`. The owner must update Google: verify `getoppsift.com` in Google Search Console, submit `https://getoppsift.com/sitemap.xml`, use Removals → Outdated content for old tender pages, and request indexing for the home page and main pages.
 
 ## Worker limits
 

@@ -4,4 +4,4 @@ Disallow: /admin/
 Disallow: /company/
 Disallow: /contributor/
 
-Sitemap: /sitemap.xml
+Sitemap: https://getoppsift.com/sitemap.xml
