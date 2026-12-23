@@ -82,8 +82,12 @@ jobs:
         run: bun run build
         env:
           # Public browser values. The secret key is never used at build time.
+          # Vite only exposes variables prefixed with VITE_ to the browser bundle,
+          # so both the server-side and VITE_ names are provided.
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
 
       - name: Deploy staging Worker (oppsift-staging)
         if: ${{ env.DEPLOY_TARGET == 'staging' }}
