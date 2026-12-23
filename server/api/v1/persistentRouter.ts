@@ -2571,5 +2571,25 @@ export function createPersistentSupabaseRouter() {
     }
   });
 
+  router.post('/admin/identity/process-overdue', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { processOverdueCases } = await import('../../services/identityVerificationService');
+      const result = await processOverdueCases();
+      await writeAudit({
+        actorId: req.auth!.uid,
+        actorEmail: req.auth!.email,
+        actorRole: 'admin',
+        action: 'identity_overdue_processing',
+        targetType: 'identity_verification_case',
+        targetId: 'overdue',
+        summary: `Processed ${result.processed} overdue identity cases`,
+        requestId: req.requestId,
+      });
+      res.json({ ok: true, requestId: req.requestId, ...result });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
   return router;
 }

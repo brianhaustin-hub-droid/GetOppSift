@@ -240,6 +240,7 @@ describe('OppSift Part 6.2 — Supabase security hardening', () => {
       '202612210015_storage_metadata_and_rls.sql',
       '202612210016_file_records_visibility.sql',
       '202612210017_identity_verification.sql',
+      '202612230018_identity_verification_sla.sql',
     ]);
   });
 

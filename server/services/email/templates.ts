@@ -144,6 +144,26 @@ export function accountLifecycleEmail(params: {
   };
 }
 
+export function identityDecisionEmail(params: { outcome: 'approved' | 'correction' | 'review' | 'declined'; caseReference: string; secureLink: string }): EmailContent {
+  const titles: Record<string, string> = {
+    approved: 'Your OppSift identity verification is complete.',
+    correction: 'Your identity submission needs an update.',
+    review: 'Your identity submission is undergoing additional review.',
+    declined: 'Your identity verification was not approved.',
+  };
+  const bodies: Record<string, string> = {
+    approved: 'Your identity verification is complete. No further action is required.',
+    correction: 'Open OppSift to see what to correct and resubmit.',
+    review: 'We will update you when a decision is available.',
+    declined: 'Review the decision details and available next steps in OppSift.',
+  };
+  const title = titles[params.outcome];
+  const body = bodies[params.outcome];
+  const html = layout(title, `<p>${escapeHtml(body)}</p><p>Case reference: <strong>${escapeHtml(params.caseReference)}</strong></p>`, { label: 'Open OppSift', url: params.secureLink });
+  const text = `${title}\n\n${body}\n\nCase reference: ${params.caseReference}\nOpen OppSift: ${params.secureLink}`;
+  return { subject: title, html, text };
+}
+
 export function supportAcknowledgementEmail(params: { referenceId: string; topic: string }): EmailContent {
   const subject = `We received your OppSift enquiry (${params.referenceId})`;
   const body = `<p>Thank you for contacting OppSift. Your enquiry has been recorded under reference <strong>${escapeHtml(params.referenceId)}</strong>.</p><p>A representative will follow up using the email address you provided.</p>`;

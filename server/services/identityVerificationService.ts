@@ -1,4 +1,8 @@
 import { getSupabaseAdminClient } from '../config/supabase';
+import { sendEmail } from './email';
+import { identityDecisionEmail } from './email/templates';
+import { isEmailConfigured } from '../config/email';
+import { getPublicAppUrl } from '../env';
 import { assessRisk } from './identity/riskEngine';
 import { createDeletionReceipt, DELETABLE_CATEGORIES } from './identity/deletion';
 import { isEncryptionAvailable, encryptBuffer } from './identity/encryption';
@@ -24,6 +28,8 @@ export interface IdentityCase {
   extractedFields: Record<string, unknown>;
   correctedFields: Record<string, unknown>;
   consentReference: string | null;
+  decisionDueAt: string | null;
+  decisionOutcome: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -42,6 +48,8 @@ function mapCase(row: any): IdentityCase {
     extractedFields: (row.extracted_fields || {}) as Record<string, unknown>,
     correctedFields: (row.corrected_fields || {}) as Record<string, unknown>,
     consentReference: row.consent_reference ? String(row.consent_reference) : null,
+    decisionDueAt: row.decision_due_at ? String(row.decision_due_at) : null,
+    decisionOutcome: row.decision_outcome ? String(row.decision_outcome) : null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -93,6 +101,7 @@ export async function createCase(
       status: 'not_started',
       assurance_level: 'none',
       consent_reference: consentReference || null,
+      decision_due_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     })
     .select('*')
     .single();
@@ -294,12 +303,86 @@ export async function decideCase(caseId: string, reviewerId: string, decision: '
   });
   const status = decision === 'approve' ? 'verified' : decision === 'reject' ? 'failed' : decision === 'request_info' ? 'manual_review_required' : 'manual_review_required';
   const assurance = decision === 'approve' ? 'completed' : 'reviewed';
+  const outcome = decision === 'approve' ? 'approved' : decision === 'reject' ? 'reviewer_decision' : decision === 'request_info' ? 'correction_required' : 'manual_review_required';
   await c.from('identity_verification_cases').update({
     status,
     assurance_level: assurance,
     final_decision_at: now,
+    decision_outcome: outcome,
     updated_at: now,
   }).eq('id', caseId);
+
+  // Notify the contributor (in-app notification). Email is best-effort via Resend.
+  try {
+    const { data: caseRow } = await c.from('identity_verification_cases').select('user_id').eq('id', caseId).maybeSingle();
+    if (caseRow?.user_id) {
+      const title = decision === 'approve' ? 'Your OppSift identity verification is complete.' :
+        decision === 'reject' ? 'Your identity verification was not approved.' :
+        decision === 'request_info' ? 'Your identity submission needs an update.' :
+        'Your identity submission is undergoing additional review.';
+      await c.from('notifications').insert({
+        recipient_user_id: caseRow.user_id,
+        category: 'verification',
+        title,
+        summary: `Case ${caseId} · ${new Date(now).toISOString()}`,
+        detail: 'Open OppSift to review the decision and next steps.',
+        action_href: '/contributor/verification',
+      });
+      // Best-effort email via Resend (do not claim delivery).
+      if (isEmailConfigured()) {
+        const { data: userRow } = await c.from('app_users').select('email').eq('id', caseRow.user_id).maybeSingle();
+        const email = userRow?.email ? String(userRow.email) : '';
+        if (email) {
+          const outcome = decision === 'approve' ? 'approved' : decision === 'reject' ? 'declined' : decision === 'request_info' ? 'correction' : 'review';
+          const content = identityDecisionEmail({
+            outcome: outcome as 'approved' | 'correction' | 'review' | 'declined',
+            caseReference: caseId,
+            secureLink: `${getPublicAppUrl()}/contributor/verification`,
+          });
+          try {
+            await sendEmail({ to: email, subject: content.subject, html: content.html, text: content.text, idempotencyKey: `identity-decision:${caseId}` });
+          } catch {
+            // Email failure must not block the decision.
+          }
+        }
+      }
+    }
+  } catch {
+    // Notification failure must not block the decision.
+  }
+}
+
+export async function processOverdueCases(): Promise<{ processed: number }> {
+  const c = admin();
+  const now = new Date().toISOString();
+  const { data } = await c
+    .from('identity_verification_cases')
+    .select('id, user_id')
+    .is('final_decision_at', null)
+    .lt('decision_due_at', now);
+  let processed = 0;
+  for (const row of data || []) {
+    await c.from('identity_verification_cases').update({
+      status: 'manual_review_required',
+      assurance_level: 'reviewed',
+      decision_outcome: 'overdue',
+      updated_at: now,
+    }).eq('id', row.id);
+    try {
+      await c.from('notifications').insert({
+        recipient_user_id: row.user_id,
+        category: 'verification',
+        title: 'Your identity submission is undergoing additional review.',
+        summary: `Case ${row.id} · review delayed`,
+        detail: 'We were unable to complete review within 24 hours. Your case is preserved and prioritised.',
+        action_href: '/contributor/verification',
+      });
+    } catch {
+      // ignore
+    }
+    processed += 1;
+  }
+  return { processed };
 }
 
 export async function uploadEvidence(

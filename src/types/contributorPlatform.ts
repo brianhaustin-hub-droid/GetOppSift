@@ -130,6 +130,8 @@ export interface IdentityVerificationCase {
   extractedFields: Record<string, unknown>;
   correctedFields: Record<string, unknown>;
   consentReference?: string | null;
+  decisionDueAt?: string | null;
+  decisionOutcome?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -23,7 +23,7 @@ const FAQS = [
   },
   {
     q: 'How does identity verification work?',
-    a: 'Identity verification runs through OppSift\'s own first-party workflow in the Verification Centre. Open Identity Verification to start or resume a case, review your information, and check status. Secure evidence photos are encrypted in private server-side storage where encryption is configured, and you can delete identity data from the Identity Data Centre.',
+    a: 'Identity verification runs through OppSift\'s own first-party workflow in the Verification Centre. Open Identity Verification to start or resume a case, review your information, and check status. Secure evidence photos are encrypted in private server-side storage where encryption is configured, and you can delete identity data from the Identity & Privacy.',
   },
 ];
 

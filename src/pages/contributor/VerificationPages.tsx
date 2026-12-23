@@ -290,7 +290,7 @@ export function VerificationOverviewPage() {
                 <p className="text-sm text-[#737B91] max-w-3xl leading-relaxed">
                   Identity document verification is run by OppSift's own server-side process. Public LinkedIn profile
                   review is a separate manual workflow and never changes your government identity status. Your identity
-                  data controls are in the Identity Data Centre.
+                  data controls are in the Identity & Privacy.
                 </p>
               </div>
             </div>
@@ -403,7 +403,7 @@ export function VerificationOverviewPage() {
               </div>
             </section>
 
-            {/* C. Identity Data Centre and privacy controls */}
+            {/* C. Identity & Privacy and privacy controls */}
             <section
               data-testid="verification-data-centre-card"
               className="rounded-2xl bg-white border border-[#ECECF5] p-5 sm:p-6 flex flex-col justify-between gap-5 min-w-0"
@@ -416,7 +416,7 @@ export function VerificationOverviewPage() {
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-display text-lg font-bold text-[#192448]">
-                        Identity Data Centre
+                        Identity & Privacy
                       </h3>
                       <p className="text-xs text-[#737B91]">Your identity data and privacy controls</p>
                     </div>
@@ -444,7 +444,7 @@ export function VerificationOverviewPage() {
 
               <div className="flex flex-wrap items-center gap-3">
                 <LinkButton to={IDENTITY_DATA_ROUTE} variant="outline" size="sm">
-                  View Data Centre
+                  View Identity & Privacy
                   <ArrowRight className="w-4 h-4" />
                 </LinkButton>
               </div>
@@ -761,7 +761,7 @@ export function IdentityVerificationPage() {
       actions={
         <LinkButton to={IDENTITY_DATA_ROUTE} variant="outline" size="sm">
           <Database className="w-4 h-4" />
-          Data Centre
+          Identity & Privacy
         </LinkButton>
       }
     >
@@ -1104,6 +1104,25 @@ export function IdentityVerificationPage() {
                         <span>{tip}</span>
                       </li>
                     ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3">
+                  <div className="text-xs font-semibold text-[#192448]">How to get your document accepted</div>
+                  <ul className="space-y-2 text-xs text-[#4C5570] list-decimal list-inside">
+                    <li>Use the original physical document.</li>
+                    <li>Ensure the document is valid and not expired where required.</li>
+                    <li>Make sure all four corners are visible.</li>
+                    <li>Use even lighting.</li>
+                    <li>Avoid glare, flash reflections and strong shadows.</li>
+                    <li>Keep your fingers away from printed information.</li>
+                    <li>Hold the phone steady.</li>
+                    <li>Position the document on a plain contrasting background.</li>
+                    <li>Make sure text and security-readable areas are not cropped.</li>
+                    <li>Capture the correct front and back sides.</li>
+                    <li>Do not cover the machine-readable zone on supported passports.</li>
+                    <li>Do not submit screenshots, altered images, photocopies or edited document pictures.</li>
+                    <li>Do not use filters or image enhancements that alter the document.</li>
                   </ul>
                 </div>
 
@@ -1470,7 +1489,7 @@ export function IdentityVerificationPage() {
                     Clear Temporary Previews
                   </Button>
                   <LinkButton to={IDENTITY_DATA_ROUTE} variant="outline" size="sm">
-                    Identity Data Centre
+                    Identity & Privacy
                   </LinkButton>
                   <LinkButton to="/contributor/verification" variant="outline" size="sm">
                     Back to Verification Centre
@@ -1585,7 +1604,7 @@ export function IdentityDataCentrePage() {
 
   return (
     <ContributorShell
-      title="Identity Data Centre"
+      title="Identity & Privacy"
       subtitle="Privacy controls for your OppSift identity verification data."
       breadcrumbs={[
         { label: 'Contributor', href: '/contributor/dashboard' },
@@ -1599,7 +1618,7 @@ export function IdentityDataCentrePage() {
         <div className="space-y-6 max-w-4xl" data-testid="identity-data-centre">
           <div className="rounded-2xl bg-white border border-[#ECECF5] p-6 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-xl font-bold text-[#192448]">Identity Data Centre</h2>
+              <h2 className="font-display text-xl font-bold text-[#192448]">Identity & Privacy</h2>
               <p className="text-sm text-[#737B91] mt-1">
                 Inspect stored identity metadata, consent, retention, and deletion controls.
               </p>

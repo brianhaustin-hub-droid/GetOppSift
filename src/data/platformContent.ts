@@ -222,7 +222,7 @@ export const CONTRIBUTOR_FAQS: FaqEntry[] = [
   {
     question: 'How does identity verification work?',
     answer:
-      'Identity verification runs on OppSift\'s own first-party verification workflow using government-issued identification and country-specific document rules. No external provider session is opened. Photos are never written to browser local or session storage; where secure evidence upload is enabled, evidence is encrypted in private server-side storage and can be deleted from the Identity Data Centre.',
+      'Identity verification runs on OppSift\'s own first-party verification workflow using government-issued identification and country-specific document rules. No external provider session is opened. Photos are never written to browser local or session storage; where secure evidence upload is enabled, evidence is encrypted in private server-side storage and can be deleted from the Identity & Privacy.',
   },
   {
     question: 'How is working time recorded?',

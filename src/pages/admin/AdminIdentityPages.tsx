@@ -23,6 +23,8 @@ interface AdminIdentityCase {
   extractedFields: Record<string, unknown>;
   correctedFields: Record<string, unknown>;
   consentReference: string | null;
+  decisionDueAt?: string | null;
+  decisionOutcome?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -203,6 +205,14 @@ export function AdminIdentityVerificationPage() {
             <p>
               <span className="font-semibold text-[#192448]">Risk outcome:</span>{' '}
               {selected.riskOutcome || 'not assessed'}
+            </p>
+            <p>
+              <span className="font-semibold text-[#192448]">Decision due:</span>{' '}
+              {selected.decisionDueAt ? formatInternationalDate(selected.decisionDueAt) : 'not set'}
+            </p>
+            <p>
+              <span className="font-semibold text-[#192448]">Decision outcome:</span>{' '}
+              {selected.decisionOutcome || 'pending'}
             </p>
             <p>
               <span className="font-semibold text-[#192448]">Consent reference:</span>{' '}
@@ -403,6 +413,11 @@ export function AdminIdentityVerificationPage() {
                     <div className="text-xs text-[#737B91]">
                       {c.countryCode} · {c.documentType.replace(/_/g, ' ')} · {c.userId}
                     </div>
+                    {c.decisionDueAt && (
+                      <div className="text-[11px] text-[#737B91] mt-0.5">
+                        Decision due: {formatInternationalDate(c.decisionDueAt)}
+                      </div>
+                    )}
                   </div>
                   <StatusTag label={formatCaseStatus(c.status)} tone={statusTone(c.status)} />
                 </div>
