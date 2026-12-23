@@ -12,6 +12,7 @@ import {
   Globe,
   HelpCircle,
   LayoutDashboard,
+  Lock,
   LogOut,
   Mail,
   Menu,
@@ -45,6 +46,7 @@ const PRIMARY_NAV = [
   { label: 'Overview', to: '/contributor/dashboard', icon: LayoutDashboard },
   { label: 'My Profile', to: '/contributor/profile', icon: User },
   { label: 'Verification', to: '/contributor/verification', icon: ShieldCheck },
+  { label: 'Identity & Privacy', to: '/contributor/privacy/identity', icon: Lock },
   { label: 'Portfolio', to: '/contributor/portfolio', icon: Globe },
   { label: 'Opportunities', to: '/contributor/opportunities', icon: Compass },
   { label: 'My Projects', to: '/contributor/projects', icon: FolderKanban },
@@ -354,7 +356,15 @@ export function ContributorShell({
                     className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-[#192448] hover:bg-[#F8F8FF]"
                   >
                     <ShieldCheck className="w-4 h-4 text-[#737B91]" />
-                    Verification Centre
+                    Verification
+                  </Link>
+                  <Link
+                    to="/contributor/privacy/identity"
+                    role="menuitem"
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-[#192448] hover:bg-[#F8F8FF]"
+                  >
+                    <Lock className="w-4 h-4 text-[#737B91]" />
+                    Identity &amp; Privacy
                   </Link>
                   <Link
                     to="/contributor/settings"

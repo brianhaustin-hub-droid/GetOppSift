@@ -444,42 +444,6 @@ export function AdminVerificationsPage() {
   const [reviewerNotes, setReviewerNotes] = useState('');
   const [notesError, setNotesError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<AdminVerificationStatus | null>(null);
-  const [receipts, setReceipts] = useState<Array<Record<string, any>>>([]);
-  const [receiptsError, setReceiptsError] = useState<string | null>(null);
-  const [cleaning, setCleaning] = useState(false);
-
-  async function loadReceipts() {
-    setReceiptsError(null);
-    const rec = await platformApiFetch<{ receipts: Array<Record<string, any>> }>(
-      '/api/v1/admin/identity/deletions',
-      { token: sessionToken },
-    );
-    if (!rec.ok) {
-      setReceiptsError(rec.error?.message || 'Could not load identity deletion receipts.');
-      return;
-    }
-    setReceipts(rec.data?.receipts || []);
-  }
-
-  async function runCleanup() {
-    if (!window.confirm('Delete all active identity evidence records whose expiry time has passed?')) return;
-    setCleaning(true);
-    const res = await platformApiFetch<{ deletedRecords: number; failedRecords: number }>(
-      '/api/v1/admin/identity/cleanup-expired',
-      { method: 'POST', token: sessionToken, body: {} },
-    );
-    setCleaning(false);
-    if (res.ok && res.data) {
-      pushToast({
-        tone: res.data.failedRecords > 0 ? 'error' : 'success',
-        title: 'Expired evidence cleanup complete',
-        description: `Deleted ${res.data.deletedRecords} record(s); ${res.data.failedRecords} failure(s).`,
-      });
-      await loadReceipts();
-    } else {
-      pushToast({ tone: 'error', title: 'Cleanup failed', description: res.error?.message });
-    }
-  }
 
   async function loadQueue() {
     setLoading(true);
@@ -493,14 +457,11 @@ export function AdminVerificationsPage() {
       setLoading(false);
       return;
     }
-    const items = (res.data?.verifications || []).filter(
-      (item) => item.subjectType !== 'contributor_identity',
-    );
+    const items = res.data?.verifications || [];
     setQueue(items);
     setSelectedId((prev) =>
       prev && items.some((item) => item.id === prev) ? prev : items[0]?.id || null,
     );
-    await loadReceipts();
     setLoading(false);
   }
 
@@ -585,20 +546,10 @@ export function AdminVerificationsPage() {
 
   return (
     <AdminShell
-      title="LinkedIn & Organization Verifications"
-      subtitle="Human review dashboard for submitted public LinkedIn URLs and organization checks. First-party identity cases are reviewed in Identity Verification."
+      title="Identity, LinkedIn & Organization Verifications"
+      subtitle="Human review dashboard for submitted public LinkedIn URLs, identity verification records, and organization checks."
     >
       <div className="space-y-6">
-        <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-[#737B91] max-w-2xl leading-relaxed">
-            First-party OppSift identity cases use a separate encrypted-evidence workflow and review queue.
-            LinkedIn decisions here never change a contributor&apos;s government identity verification status.
-          </p>
-          <LinkButton to="/admin/identity" variant="secondary" size="sm">
-            <ShieldCheck className="w-4 h-4" />
-            Open Identity Verification Queue
-          </LinkButton>
-        </div>
         {/* Top Mode Tabs */}
         <div
           role="tablist"
@@ -640,35 +591,34 @@ export function AdminVerificationsPage() {
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <div className="space-y-1.5 max-w-2xl">
                 <h2 className="font-display text-lg font-bold text-[#192448]">
-                  Identity Data Deletion Operations
+                  Deletion Operations
                 </h2>
                 <p className="text-sm text-[#737B91] leading-relaxed">
-                  Real deletion receipts recorded by the OppSift backend when contributors delete identity data.
-                  Raw identity images are never displayed here.
+                  Track contributor deletion requests and receipts from Identity &amp; Privacy.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="secondary" size="sm" loading={cleaning} onClick={() => void runCleanup()}>
-                  <Trash2 className="w-4 h-4" />
-                  Clean Up Expired Evidence
-                </Button>
-                <LinkButton to="/admin/identity" variant="outline" size="sm">
-                  Identity Queue
-                </LinkButton>
+              <StatusTag label="Endpoint not configured" tone="neutral" />
+            </div>
+
+            <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-5 flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-[#3B63F5] shrink-0 mt-0.5" />
+              <div className="space-y-1.5 text-xs text-[#4C5570] leading-relaxed">
+                <p className="font-semibold text-[#192448]">
+                  No deletion queue API is currently connected
+                </p>
+                <p>
+                  Raw government ID images are never stored in browser storage or client databases
+                  in this environment. Until a backend deletion workflow and audit receipt service
+                  are connected, no deletion requests are fabricated or displayed here.
+                </p>
               </div>
             </div>
 
-            {receiptsError && (
-              <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800">
-                {receiptsError}
-              </div>
-            )}
-
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {[
-                { label: 'Total Receipts', value: receipts.length },
-                { label: 'Completed', value: receipts.filter((r) => r.status === 'completed').length },
-                { label: 'Pending / Failed', value: receipts.filter((r) => r.status !== 'completed').length },
+                { label: 'Pending Deletion Requests', value: '—' },
+                { label: 'In Processing', value: '—' },
+                { label: 'Verified Receipts Issued', value: '—' },
               ].map((stat) => (
                 <div
                   key={stat.label}
@@ -681,36 +631,6 @@ export function AdminVerificationsPage() {
                 </div>
               ))}
             </div>
-
-            {receipts.length === 0 ? (
-              <EmptyState
-                icon={<Trash2 className="w-6 h-6" />}
-                title="No deletion receipts yet"
-                description="Receipts appear only when the backend confirms a contributor identity-data deletion."
-              />
-            ) : (
-              <div className="rounded-2xl border border-[#ECECF5] divide-y divide-[#ECECF5] text-xs">
-                {receipts.map((r) => (
-                  <div key={String(r.id || r.receipt_reference)} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="font-mono-data font-semibold text-[#192448]">{String(r.receipt_reference || '')}</div>
-                      <div className="text-[#737B91]">
-                        Case {r.case_id ? String(r.case_id).slice(0, 8).toUpperCase() : 'all cases'} ·{' '}
-                        {(Array.isArray(r.categories_deleted) ? r.categories_deleted : []).join(', ') || 'no categories listed'}
-                      </div>
-                      <div className="text-[#737B91]">
-                        Requested {formatInternationalDate(r.requested_at)}
-                        {r.completed_at ? ` · Completed ${formatInternationalDate(r.completed_at)}` : ''}
-                      </div>
-                    </div>
-                    <StatusTag
-                      label={String(r.status || 'unknown').replace(/_/g, ' ')}
-                      tone={r.status === 'completed' ? 'success' : r.status === 'failed' ? 'danger' : 'warning'}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         ) : (
           <>
@@ -747,7 +667,7 @@ export function AdminVerificationsPage() {
               <EmptyState
                 icon={<ShieldCheck className="w-6 h-6" />}
                 title="Verification queue is clear"
-                description="Pending LinkedIn URL reviews and company verification cases appear here. First-party identity cases are in Identity Verification."
+                description="Pending LinkedIn URL reviews, identity checks, and company verification cases appear here."
               />
             ) : (
               <div className="space-y-4">

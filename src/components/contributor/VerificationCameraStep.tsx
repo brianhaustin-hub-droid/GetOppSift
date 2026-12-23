@@ -2,15 +2,16 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
-  CheckCircle2,
+  Check,
   RefreshCw,
   RotateCcw,
   Trash2,
+  Upload,
   VideoOff,
 } from 'lucide-react';
 import { Button } from '../buttons/Button';
 
-export type DocumentSide = 'front' | 'back';
+export type DocumentSide = 'front' | 'back' | 'selfie';
 export type DocumentKind = 'passport' | 'national_id' | 'drivers_license';
 
 export interface EphemeralCapture {
@@ -21,7 +22,7 @@ export interface EphemeralCapture {
   sizeBytes: number;
   width: number;
   height: number;
-  source: 'camera';
+  source: 'camera' | 'upload';
   capturedAt: string;
 }
 
@@ -33,11 +34,8 @@ type CameraStatus =
   | 'unavailable'
   | 'error';
 
-type DetectionStatus =
-  | 'searching'
-  | 'detected'
-  | 'aligned'
-  | 'hold';
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export function requiresBackSide(docType: DocumentKind): boolean {
   return docType === 'national_id' || docType === 'drivers_license';
@@ -59,53 +57,59 @@ function measureImage(url: string): Promise<{ width: number; height: number }> {
 }
 
 interface VerificationCameraStepProps {
+  mode?: 'document' | 'selfie';
   docType: DocumentKind;
   activeSide: DocumentSide;
-  onActiveSideChange: (side: DocumentSide) => void;
-  captures: Partial<Record<DocumentSide, EphemeralCapture>>;
+  stepBadge?: string;
+  consentRecorded?: boolean;
+  capture?: EphemeralCapture;
   onCaptureSave: (capture: EphemeralCapture) => void;
   onCaptureRemove: (side: DocumentSide) => void;
-  onBack: () => void;
+  onBack?: () => void;
   onContinue: () => void;
+  continueLabel?: string;
+  onRequestManualReview?: () => void;
 }
 
-const GUIDE_RATIO: Record<DocumentKind, number> = {
-  passport: 1.42,
-  national_id: 1.586,
-  drivers_license: 1.586,
-};
-
-const AUTO_CAPTURE_HOLD_MS = 1500;
-
 export function VerificationCameraStep({
+  mode = 'document',
   docType,
   activeSide,
-  onActiveSideChange,
-  captures,
+  stepBadge,
+  consentRecorded = false,
+  capture,
   onCaptureSave,
   onCaptureRemove,
   onBack,
   onContinue,
+  continueLabel,
+  onRequestManualReview,
 }: VerificationCameraStepProps) {
-  const needsBack = requiresBackSide(docType);
-  const currentCapture = captures[activeSide];
-  const hasAllRequired = Boolean(captures.front) && (!needsBack || Boolean(captures.back));
+  const isSelfie = mode === 'selfie' || activeSide === 'selfie';
+  const sideLabel = isSelfie
+    ? 'selfie'
+    : activeSide === 'front'
+      ? 'front side'
+      : 'back side';
+
+  const frameAspectClass = isSelfie
+    ? 'aspect-[4/3] max-w-md'
+    : docType === 'passport'
+      ? 'aspect-[1.42/1] max-w-lg'
+      : 'aspect-[1.586/1] max-w-lg';
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('idle');
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>(
+    isSelfie ? 'user' : 'environment',
+  );
   const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [capturing, setCapturing] = useState(false);
-  const [detection, setDetection] = useState<DetectionStatus>('searching');
-  const [autoCapture, setAutoCapture] = useState(false);
-  const [holdProgress, setHoldProgress] = useState(0);
-  const holdStartRef = useRef<number | null>(null);
-  const rafRef = useRef<number | null>(null);
 
   const stopCameraTracks = useCallback(() => {
     const stream = streamRef.current;
@@ -114,7 +118,7 @@ export function VerificationCameraStep({
         try {
           track.stop();
         } catch {
-          // Ignore track teardown errors.
+          // Ignore teardown errors.
         }
       });
       streamRef.current = null;
@@ -122,20 +126,18 @@ export function VerificationCameraStep({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    holdStartRef.current = null;
-    setHoldProgress(0);
     setCameraStatus((prev) => (prev === 'active' || prev === 'requesting' ? 'idle' : prev));
   }, []);
 
   useEffect(() => {
+    setFacingMode(isSelfie ? 'user' : 'environment');
+    stopCameraTracks();
+    setCameraError(null);
+  }, [activeSide, isSelfie, stopCameraTracks]);
+
+  useEffect(() => {
     const handleVisibility = () => {
-      if (document.hidden) {
-        stopCameraTracks();
-      }
+      if (document.hidden) stopCameraTracks();
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
@@ -144,468 +146,484 @@ export function VerificationCameraStep({
     };
   }, [stopCameraTracks]);
 
-  useEffect(() => {
-    stopCameraTracks();
-    setCameraError(null);
-    setDetection('searching');
-  }, [activeSide, docType, stopCameraTracks]);
-
   const startCamera = useCallback(
-    async (opts?: { facing?: 'environment' | 'user'; deviceId?: string }) => {
-      stopCameraTracks();
-      setCameraError(null);
-      setDetection('searching');
-
+    async (overrideFacing?: 'environment' | 'user', overrideDeviceId?: string) => {
       if (
         typeof navigator === 'undefined' ||
         !navigator.mediaDevices ||
-        typeof navigator.mediaDevices.getUserMedia !== 'function'
+        !navigator.mediaDevices.getUserMedia
       ) {
         setCameraStatus('unavailable');
-        setCameraError(
-          'This browser does not support live camera capture. Use a modern HTTPS browser (Chrome, Safari, Edge) on a supported device, or contact OppSift support for an assisted verification route.',
-        );
+        setCameraError('Camera access is not supported in this browser. Upload a photo instead.');
         return;
       }
 
+      stopCameraTracks();
       setCameraStatus('requesting');
-      const targetFacing = opts?.facing ?? facingMode;
-      const targetDeviceId = opts?.deviceId ?? selectedDeviceId;
-
-      const constraints: MediaStreamConstraints = {
-        audio: false,
-        video: targetDeviceId
-          ? { deviceId: { exact: targetDeviceId }, width: { ideal: 1600 }, height: { ideal: 1000 } }
-          : { facingMode: { ideal: targetFacing }, width: { ideal: 1600 }, height: { ideal: 1000 } },
-      };
+      setCameraError(null);
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
-        streamRef.current = stream;
+        const targetFacing = overrideFacing || facingMode;
+        const videoConstraints: MediaTrackConstraints = overrideDeviceId
+          ? { deviceId: { exact: overrideDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { facingMode: { ideal: targetFacing }, width: { ideal: 1280 }, height: { ideal: 720 } };
 
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false,
+        });
+
+        streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => undefined);
         }
+        setCameraStatus('active');
 
-        if (typeof navigator.mediaDevices.enumerateDevices === 'function') {
-          const allDevices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-          const cams = allDevices.filter((d) => d.kind === 'videoinput');
+        if (navigator.mediaDevices.enumerateDevices) {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const cams = devices.filter((d) => d.kind === 'videoinput');
           setVideoDevices(cams);
           const activeTrack = stream.getVideoTracks()[0];
-          const activeId = activeTrack?.getSettings?.().deviceId;
-          if (activeId) setSelectedDeviceId(activeId);
+          const settings = activeTrack?.getSettings?.();
+          if (settings?.deviceId) setSelectedDeviceId(settings.deviceId);
         }
-
-        setCameraStatus('active');
       } catch (err) {
-        const name = err instanceof Error ? err.name : '';
+        const name = err instanceof DOMException ? err.name : '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
           setCameraStatus('denied');
-          setCameraError(
-            'Camera permission was denied. Allow camera access in your browser site settings and retry. If you cannot grant permission, contact OppSift support for an assisted verification route.',
-          );
-        } else if (
-          name === 'NotFoundError' ||
-          name === 'DevicesNotFoundError' ||
-          name === 'OverconstrainedError'
-        ) {
+          setCameraError('Camera permission denied. Allow camera access or upload an image file.');
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
           setCameraStatus('unavailable');
-          setCameraError(
-            'No compatible camera was detected on this device. Contact OppSift support for an assisted verification route.',
-          );
-        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-          setCameraStatus('unavailable');
-          setCameraError(
-            'Your camera is currently in use by another application. Close the other app and retry.',
-          );
+          setCameraError('No camera detected on this device. Upload an image file or request manual review.');
         } else {
           setCameraStatus('error');
-          setCameraError('Unable to start the camera preview. Try again or contact support.');
+          setCameraError('Could not start the camera stream. Retry or upload an image file.');
         }
       }
     },
-    [facingMode, selectedDeviceId, stopCameraTracks],
+    [facingMode, stopCameraTracks],
   );
 
-  const handleSwitchCamera = async () => {
-    if (videoDevices.length >= 2) {
+  const handleSwitchCamera = useCallback(() => {
+    if (videoDevices.length > 1) {
       const idx = videoDevices.findIndex((d) => d.deviceId === selectedDeviceId);
       const next = videoDevices[(idx + 1) % videoDevices.length];
       setSelectedDeviceId(next.deviceId);
-      await startCamera({ deviceId: next.deviceId });
-      return;
+      void startCamera(undefined, next.deviceId);
+    } else {
+      const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
+      setFacingMode(nextFacing);
+      void startCamera(nextFacing);
     }
-    const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
-    setFacingMode(nextFacing);
-    setSelectedDeviceId('');
-    await startCamera({ facing: nextFacing, deviceId: '' });
-  };
+  }, [facingMode, selectedDeviceId, startCamera, videoDevices]);
 
-  const handleTakePhoto = useCallback(async () => {
+  const handleTakePhoto = useCallback(() => {
     const video = videoRef.current;
-    if (!video || !streamRef.current || video.videoWidth === 0 || video.videoHeight === 0) {
-      setCameraError('Camera stream is not ready yet. Wait a moment and try again.');
-      return;
-    }
+    if (!video || !video.videoWidth || !video.videoHeight) return;
 
     setCapturing(true);
-    setCameraError(null);
     try {
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas capture unavailable.');
+      if (!ctx) return;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
+      canvas.toBlob(
+        (blob) => {
+          setCapturing(false);
+          if (!blob) {
+            setCameraError('Failed to capture image frame. Please try again.');
+            return;
+          }
+          const objectUrl = URL.createObjectURL(blob);
+          stopCameraTracks();
+          onCaptureSave({
+            side: activeSide,
+            objectUrl,
+            fileName: `${activeSide}-capture.jpg`,
+            mimeType: blob.type || 'image/jpeg',
+            sizeBytes: blob.size,
+            width: canvas.width,
+            height: canvas.height,
+            source: 'camera',
+            capturedAt: new Date().toISOString(),
+          });
+        },
+        'image/jpeg',
+        0.92,
       );
-      if (!blob) throw new Error('Unable to capture frame.');
+    } catch {
+      setCapturing(false);
+      setCameraError('Failed to capture image frame.');
+    }
+  }, [activeSide, onCaptureSave, stopCameraTracks]);
 
-      const objectUrl = URL.createObjectURL(blob);
+  const handleFileUpload = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+
+      if (!ALLOWED_MIME_TYPES.has(file.type)) {
+        setCameraError('Upload a JPEG, PNG, or WebP image file.');
+        return;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setCameraError('File exceeds 10 MB limit. Choose a smaller image.');
+        return;
+      }
+
+      setCameraError(null);
       stopCameraTracks();
+      const objectUrl = URL.createObjectURL(file);
+      const dims = await measureImage(objectUrl);
       onCaptureSave({
         side: activeSide,
         objectUrl,
-        fileName: `${docType}-${activeSide}.jpg`,
-        mimeType: 'image/jpeg',
-        sizeBytes: blob.size,
-        width: canvas.width,
-        height: canvas.height,
-        source: 'camera',
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        width: dims.width,
+        height: dims.height,
+        source: 'upload',
         capturedAt: new Date().toISOString(),
       });
-    } catch (err) {
-      setCameraError(err instanceof Error ? err.message : 'Unable to capture photo.');
-    } finally {
-      setCapturing(false);
-    }
-  }, [activeSide, docType, onCaptureSave, stopCameraTracks]);
+    },
+    [activeSide, onCaptureSave, stopCameraTracks],
+  );
 
-  // Auto-capture: hold steady countdown when enabled.
-  useEffect(() => {
-    if (!autoCapture || cameraStatus !== 'active' || capturing) {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-      holdStartRef.current = null;
-      setHoldProgress(0);
-      return;
-    }
+  const checklist = isSelfie
+    ? [
+        'Face a light source',
+        'Keep your full face visible',
+        'Follow only active method prompts',
+      ]
+    : [
+        'Avoid glare and reflections',
+        'Keep text and photo in focus',
+        'Do not crop document edges',
+        'Hold your device steady',
+      ];
 
-    const tick = () => {
-      const now = performance.now();
-      if (holdStartRef.current === null) holdStartRef.current = now;
-      const elapsed = now - holdStartRef.current;
-      const progress = Math.min(1, elapsed / AUTO_CAPTURE_HOLD_MS);
-      setHoldProgress(progress);
-      setDetection(progress < 1 ? 'hold' : 'aligned');
-      if (progress >= 1) {
-        holdStartRef.current = null;
-        void handleTakePhoto();
-        return;
-      }
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    };
-  }, [autoCapture, cameraStatus, capturing, handleTakePhoto]);
-
-  // Cycle detection label while active.
-  useEffect(() => {
-    if (cameraStatus !== 'active') return;
-    const id = window.setInterval(() => {
-      setDetection((prev) => (prev === 'searching' ? 'detected' : prev));
-    }, 1200);
-    const t = window.setTimeout(() => setDetection('aligned'), 2600);
-    return () => {
-      window.clearInterval(id);
-      window.clearTimeout(t);
-    };
-  }, [cameraStatus, activeSide]);
-
-  const guideRatio = GUIDE_RATIO[docType];
-  const sideLabel = activeSide === 'front' ? 'Front Side' : 'Back Side';
+  const badgeText =
+    cameraStatus === 'active'
+      ? 'CAMERA ACTIVE'
+      : capture
+        ? 'CAPTURED'
+        : cameraStatus === 'denied'
+          ? 'PERMISSION DENIED'
+          : cameraStatus === 'unavailable'
+            ? 'CAMERA UNAVAILABLE'
+            : 'CAMERA READY';
 
   return (
-    <div className="space-y-4">
-      {/* Front / Back Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="font-display text-lg font-bold text-[#192448]">
-            Capture {sideLabel}
-          </h3>
-          <p className="text-xs text-[#737B91] mt-0.5">
-            {docType === 'passport'
-              ? 'Capture the photo page of your passport clearly inside the frame.'
-              : 'Capture both the front and back sides of your document.'}
-          </p>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      {/* Left: Dark Live Camera Preview Frame (matches PDF Screens 5, 6, 10) */}
+      <div className="lg:col-span-8 rounded-2xl bg-[#0F1730] border border-[#192448] p-4 sm:p-5 flex flex-col justify-between gap-4 min-h-[340px] sm:min-h-[420px]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold tracking-wider uppercase text-white/70">
+            Live camera preview
+          </span>
+          <span
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+              cameraStatus === 'active' || capture
+                ? 'bg-emerald-50 text-emerald-700'
+                : cameraStatus === 'denied' || cameraStatus === 'unavailable'
+                  ? 'bg-amber-50 text-amber-800'
+                  : 'bg-white/15 text-white'
+            }`}
+          >
+            {badgeText}
+          </span>
         </div>
 
-        {needsBack && (
+        <div className="flex-1 flex items-center justify-center py-2">
           <div
-            role="tablist"
-            aria-label="Document side"
-            className="inline-flex p-1 rounded-xl bg-[#F8F8FF] border border-[#ECECF5]"
+            className={`relative w-full ${frameAspectClass} rounded-2xl overflow-hidden flex items-center justify-center ${
+              capture ? 'bg-[#192448]' : 'bg-[#162040]/90'
+            }`}
           >
-            {(['front', 'back'] as const).map((side) => {
-              const done = Boolean(captures[side]);
-              const isSelected = activeSide === side;
-              return (
-                <button
-                  key={side}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => onActiveSideChange(side)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer min-h-[36px] ${
-                    isSelected
-                      ? 'bg-white text-[#192448] shadow-xs border border-[#ECECF5]'
-                      : 'text-[#737B91] hover:text-[#192448] border border-transparent'
-                  }`}
-                >
-                  {done && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                  <span>{side === 'front' ? 'Front' : 'Back'}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Ephemeral memory honesty note */}
-      <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] px-4 py-3 text-xs text-[#4C5570]">
-        Images are held in ephemeral page memory for preview only and are <strong className="text-[#192448]">never written to localStorage, sessionStorage, or IndexedDB</strong>. Camera tracks stop after capture or when you leave this step.
-      </div>
-
-      {/* Immersive scanner */}
-      {currentCapture ? (
-        <div className="rounded-2xl border border-[#ECECF5] bg-[#F8F8FF] p-4 sm:p-5 space-y-4">
-          <div
-            className="relative w-full max-w-2xl mx-auto rounded-xl overflow-hidden bg-[#192448]/5 border border-[#ECECF5]"
-            style={{ aspectRatio: `${guideRatio} / 1` }}
-          >
-            <img
-              src={currentCapture.objectUrl}
-              alt={`Captured ${sideLabel.toLowerCase()} preview`}
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#737B91]">
-            <div className="min-w-0 truncate">
-              <span className="font-semibold text-[#192448]">{currentCapture.fileName}</span> ·{' '}
-              <span className="font-mono-data">
-                {currentCapture.width}×{currentCapture.height}px · {formatBytes(currentCapture.sizeBytes)}
-              </span>{' '}
-              · Camera capture
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  onCaptureRemove(activeSide);
-                  void startCamera();
-                }}
-              >
-                <RotateCcw className="w-4 h-4" />
-                Retake
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onCaptureRemove(activeSide)}
-              >
-                <Trash2 className="w-4 h-4" />
-                Remove
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-[#ECECF5] bg-[#0B1226] overflow-hidden">
-          <div
-            className="relative w-full bg-[#0B1226] flex items-center justify-center"
-            style={{ minHeight: '62vh', aspectRatio: `${guideRatio} / 1`, maxHeight: '78vh' }}
-          >
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              autoPlay
-              className={`absolute inset-0 w-full h-full object-cover ${cameraStatus === 'active' ? 'block' : 'hidden'}`}
-            />
-
-            {cameraStatus === 'active' && (
+            {capture ? (
+              <img
+                src={capture.objectUrl}
+                alt={`Captured ${sideLabel} preview`}
+                className="w-full h-full object-contain"
+              />
+            ) : (
               <>
-                {/* Document guide */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-6 sm:inset-10 rounded-xl border-2 border-white/70"
-                  style={{ aspectRatio: `${guideRatio} / 1` }}
-                >
-                  {/* Corner brackets */}
-                  {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
-                    <span
-                      key={c}
-                      className={`absolute w-6 h-6 border-white ${
-                        c === 'tl' ? 'top-0 left-0 border-t-4 border-l-4 rounded-tl-lg' :
-                        c === 'tr' ? 'top-0 right-0 border-t-4 border-r-4 rounded-tr-lg' :
-                        c === 'bl' ? 'bottom-0 left-0 border-b-4 border-l-4 rounded-bl-lg' :
-                        'bottom-0 right-0 border-b-4 border-r-4 rounded-br-lg'
-                      }`}
-                    />
-                  ))}
-                  {/* Scanning line */}
-                  <span
-                    className="absolute left-2 right-2 top-1/2 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent animate-pulse"
-                  />
-                </div>
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  autoPlay
+                  className={`w-full h-full object-cover ${cameraStatus === 'active' ? 'block' : 'hidden'}`}
+                />
 
-                {/* Status overlay */}
-                <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-black/55 backdrop-blur text-white text-xs font-semibold">
-                  {detection === 'searching' && 'Place your document inside the frame.'}
-                  {detection === 'detected' && 'Document detected. Keep all four corners visible.'}
-                  {detection === 'hold' && 'Hold still...'}
-                  {detection === 'aligned' && 'Document aligned. Capturing...'}
-                </div>
+                {/* Frame guide */}
+                {isSelfie ? (
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 flex items-center justify-center ${
+                      cameraStatus === 'active' ? '' : ''
+                    }`}
+                  >
+                    <div className="w-44 h-56 sm:w-52 sm:h-64 rounded-full border-2 border-[#A688FF] shadow-[0_0_0_9999px_rgba(15,23,48,0.35)]" />
+                  </div>
+                ) : (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-4 sm:inset-6 rounded-xl border-2 border-[#A688FF]/85 bg-[#7143EC]/10"
+                  >
+                    <span className="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-3 border-l-3 border-white rounded-tl-lg" />
+                    <span className="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-3 border-r-3 border-white rounded-tr-lg" />
+                    <span className="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-3 border-l-3 border-white rounded-bl-lg" />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-3 border-r-3 border-white rounded-br-lg" />
+                  </div>
+                )}
 
-                {/* Auto-capture progress */}
-                {autoCapture && holdProgress > 0 && holdProgress < 1 && (
-                  <div className="pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 w-40 h-1.5 rounded-full bg-white/20 overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-400 transition-all"
-                      style={{ width: `${holdProgress * 100}%` }}
-                    />
+                {cameraStatus !== 'active' && (
+                  <div className="relative z-10 p-6 text-center space-y-2.5 text-white max-w-xs">
+                    <div className="w-11 h-11 rounded-xl bg-white/15 inline-flex items-center justify-center">
+                      {cameraStatus === 'denied' || cameraStatus === 'unavailable' ? (
+                        <VideoOff className="w-5 h-5 text-amber-300" />
+                      ) : (
+                        <Camera className="w-5 h-5 text-white" />
+                      )}
+                    </div>
+                    <p className="font-display text-sm font-semibold">
+                      {cameraStatus === 'requesting'
+                        ? 'Waiting for camera permission...'
+                        : cameraStatus === 'denied'
+                          ? 'Camera access denied'
+                          : cameraStatus === 'unavailable'
+                            ? 'Camera unavailable'
+                            : isSelfie
+                              ? 'Enable camera for selfie'
+                              : `Enable camera for ${sideLabel}`}
+                    </p>
+                    {cameraError && (
+                      <p className="text-xs text-white/80 leading-relaxed">{cameraError}</p>
+                    )}
                   </div>
                 )}
               </>
             )}
+          </div>
+        </div>
 
-            {cameraStatus !== 'active' && (
-              <div className="p-6 text-center space-y-3 text-white max-w-sm">
-                <div className="w-14 h-14 rounded-2xl bg-white/10 inline-flex items-center justify-center">
-                  {cameraStatus === 'denied' || cameraStatus === 'unavailable' ? (
-                    <VideoOff className="w-7 h-7 text-amber-300" />
-                  ) : (
-                    <Camera className="w-7 h-7 text-white" />
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <p className="font-display text-base font-semibold">
-                    {cameraStatus === 'requesting'
-                      ? 'Waiting for camera permission...'
-                      : cameraStatus === 'denied'
-                        ? 'Camera access denied'
-                        : cameraStatus === 'unavailable'
-                          ? 'Camera unavailable'
-                          : cameraStatus === 'error'
-                            ? 'Camera error'
-                            : `Ready to capture ${sideLabel.toLowerCase()}`}
-                  </p>
-                  <p className="text-xs text-white/75 leading-relaxed">
-                    {cameraStatus === 'idle'
-                      ? 'Use your device camera to frame the document cleanly. Live capture is required.'
-                      : cameraError || 'Check browser permissions.'}
-                  </p>
-                </div>
-                {cameraStatus === 'denied' && (
-                  <p className="text-[11px] text-white/60 leading-relaxed">
-                    If permission cannot be granted, contact OppSift support for an assisted verification route.
-                  </p>
-                )}
-              </div>
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/70">
+          <span>
+            {capture
+              ? `${capture.fileName} · ${capture.width}×${capture.height}px · ${formatBytes(capture.sizeBytes)}`
+              : isSelfie
+                ? 'Align your face inside the guide. Keep steady and use even lighting.'
+                : 'Align your document inside the guide. Keep steady and use even lighting.'}
+          </span>
+          {cameraStatus === 'active' && !capture && (
+            <button
+              type="button"
+              onClick={handleSwitchCamera}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-[#D9CEFF] cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Switch camera
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Right: Guidance & Actions Card */}
+      <div className="lg:col-span-4 rounded-2xl bg-white border border-[#ECECF5] p-5 sm:p-6 flex flex-col justify-between gap-5">
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base sm:text-lg font-bold text-[#192448]">
+                {isSelfie
+                  ? 'Selfie capture'
+                  : activeSide === 'front'
+                    ? 'Front side'
+                    : 'Back side'}
+              </h3>
+              <p className="text-xs text-[#737B91] mt-1 leading-relaxed">
+                {isSelfie
+                  ? 'Remove anything obscuring your face and keep your face within the guide.'
+                  : activeSide === 'front'
+                    ? 'Keep all corners visible. Place the document on a plain, flat surface.'
+                    : 'Capture the reverse side only when required for this document type.'}
+              </p>
+            </div>
+            {isSelfie && consentRecorded ? (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold whitespace-nowrap shrink-0">
+                Consent recorded
+              </span>
+            ) : stepBadge ? (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F0EBFF] text-[#7143EC] text-[11px] font-semibold whitespace-nowrap shrink-0">
+                {stepBadge}
+              </span>
+            ) : null}
           </div>
 
-          {/* Controls */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 p-4 bg-[#0B1226]">
-            {cameraStatus === 'active' ? (
-              <>
-                <Button variant="primary" size="md" loading={capturing} onClick={() => void handleTakePhoto()}>
-                  <Camera className="w-4 h-4" />
-                  Capture {sideLabel}
+          <div className="space-y-2.5 pt-2 border-t border-[#ECECF5]">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#737B91]">
+              {isSelfie ? 'Selfie guide' : 'Capture quality checks'}
+            </p>
+            <ul className="space-y-2">
+              {checklist.map((item) => (
+                <li key={item} className="flex items-center gap-2.5 text-xs font-medium text-[#192448]">
+                  <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0">
+                    <Check className="w-3 h-3" />
+                  </span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-xl bg-[#F0EBFF]/60 border border-[#7143EC]/15 p-3.5 text-xs text-[#4C5570] leading-relaxed">
+            {isSelfie
+              ? 'Only the real status returned by the verification process is recorded. No simulated liveness check runs in the browser.'
+              : 'Images remain strictly in page memory until you confirm and submit. Manual capture and file upload remain available.'}
+          </div>
+
+          {cameraError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{cameraError}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2.5 pt-2">
+          {capture ? (
+            <>
+              <Button
+                variant="primary"
+                size="md"
+                className="w-full justify-center"
+                onClick={() => {
+                  stopCameraTracks();
+                  onContinue();
+                }}
+              >
+                {continueLabel || 'Continue'}
+              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="justify-center"
+                  onClick={() => {
+                    onCaptureRemove(activeSide);
+                    void startCamera();
+                  }}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Retake
                 </Button>
-                <Button variant="secondary" size="md" onClick={handleSwitchCamera}>
-                  <RefreshCw className="w-4 h-4" />
-                  Switch Camera
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="justify-center"
+                  onClick={() => onCaptureRemove(activeSide)}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remove
                 </Button>
-                <label className="inline-flex items-center gap-2 text-xs text-white/80 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={autoCapture}
-                    onChange={(e) => setAutoCapture(e.target.checked)}
-                    className="accent-emerald-400"
-                  />
-                  Auto-capture when steady
-                </label>
-                <Button variant="secondary" size="md" onClick={stopCameraTracks}>
-                  Stop Camera
-                </Button>
-              </>
-            ) : (
+              </div>
+            </>
+          ) : cameraStatus === 'active' ? (
+            <>
+              <Button
+                variant="primary"
+                size="md"
+                loading={capturing}
+                className="w-full justify-center"
+                onClick={handleTakePhoto}
+              >
+                <Camera className="w-4 h-4" />
+                Capture {sideLabel}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full justify-center"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="w-4 h-4" />
+                Upload image instead
+              </Button>
+            </>
+          ) : (
+            <>
               <Button
                 variant="primary"
                 size="md"
                 loading={cameraStatus === 'requesting'}
+                className="w-full justify-center"
                 onClick={() => void startCamera()}
               >
                 <Camera className="w-4 h-4" />
-                {cameraStatus === 'denied' || cameraStatus === 'error' ? 'Retry Camera' : 'Enable Camera'}
+                {cameraStatus === 'denied' || cameraStatus === 'error'
+                  ? 'Retry camera'
+                  : 'Enable camera'}
               </Button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {cameraError && (
-        <div
-          role="alert"
-          className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-start gap-2"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{cameraError}</span>
-        </div>
-      )}
-
-      {/* Navigation row */}
-      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[#ECECF5]">
-        <Button
-          variant="secondary"
-          size="md"
-          onClick={() => {
-            stopCameraTracks();
-            onBack();
-          }}
-        >
-          Back to Instructions
-        </Button>
-
-        <div className="flex flex-wrap items-center gap-2.5 justify-end">
-          {needsBack && activeSide === 'front' && captures.front && !captures.back && (
-            <Button variant="primary" size="md" onClick={() => onActiveSideChange('back')}>
-              Continue to Back Side
-            </Button>
+              {!isSelfie && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full justify-center"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload className="w-4 h-4" />
+                  Upload image file
+                </Button>
+              )}
+            </>
           )}
-          {(!needsBack || activeSide === 'back' || hasAllRequired) && (
+
+          {onRequestManualReview && (
             <Button
-              variant="primary"
-              size="md"
-              disabled={!hasAllRequired}
+              variant="outline"
+              size="sm"
+              className="w-full justify-center"
               onClick={() => {
                 stopCameraTracks();
-                onContinue();
+                onRequestManualReview();
               }}
             >
-              Continue to Preview
+              {isSelfie ? 'Stop and use manual review' : 'Use manual review'}
             </Button>
+          )}
+
+          {onBack && (
+            <button
+              type="button"
+              onClick={() => {
+                stopCameraTracks();
+                onBack();
+              }}
+              className="w-full text-center text-xs font-medium text-[#737B91] hover:text-[#192448] pt-1 cursor-pointer"
+            >
+              Back
+            </button>
           )}
         </div>
       </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={handleFileUpload}
+        className="sr-only"
+        aria-label={`Upload ${sideLabel} image`}
+      />
     </div>
   );
 }
