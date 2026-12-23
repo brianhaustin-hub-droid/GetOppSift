@@ -309,7 +309,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
   });
 
   app.get('/api/verification/architecture', (_req, res) => {
-    const providerName = process.env.IDENTITY_VERIFICATION_PROVIDER || 'Persona';
+    const providerName = process.env.IDENTITY_VERIFICATION_PROVIDER || 'oppsift_first_party';
     const configured = Boolean(process.env.IDENTITY_VERIFICATION_API_KEY);
     res.json({
       identityVerification: {

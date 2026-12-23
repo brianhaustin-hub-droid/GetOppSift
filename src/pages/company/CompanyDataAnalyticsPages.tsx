@@ -789,7 +789,11 @@ function DatasetFilesPanel({ datasetId, sessionToken }: { datasetId: string; ses
     );
     if (res.ok && res.data) {
       setFiles(res.data.files || []);
-      setConfigured(res.data.storage?.configured ?? true);
+      setConfigured(res.data.storage?.configured ?? false);
+    } else {
+      // Fail closed: when the files endpoint cannot confirm storage, show the
+      // honest unavailable state instead of upload controls.
+      setConfigured(false);
     }
     setLoading(false);
   }, [datasetId, sessionToken]);

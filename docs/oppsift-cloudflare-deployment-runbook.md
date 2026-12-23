@@ -16,22 +16,22 @@ Cloudflare is the only hosting platform for OppSift. There is no Render or Verce
 | Pipeline | `.github/workflows/deploy-cloudflare.yml` (single deployment workflow) |
 | Custom domains | `getoppsift.com` (canonical), `www.getoppsift.com` (301 redirect in `worker.ts`) |
 
-Branches: work stays on `feature/oppsift-persistent-backend`. `main` is not pushed or merged automatically.
+Branches: work stays on `feature/oppsift-persistent-backend` until the validated release is merged into `main`. Workflow `.github/workflows/deploy-cloudflare.yml` deploys feature-branch pushes to staging and `main` pushes to production, with manual dispatch for either target.
 
-## Current status (2026-12-23)
+## Current status (2026-12-23, reconciled identity verification release)
 
-- Staging Worker `oppsift-staging` is deployed: `https://oppsift-staging.brianm-haustin.workers.dev` (version `33f3b0ca-d95e-4921-a80c-d43e48cc503a`). Health check is green.
-- Production Worker `oppsift` is deployed: version `c796383d-f08f-4945-b668-72f44abca263` (2026-12-23, first-party verification centre update; earlier versions `c09f4c14`, `7facc404`). It serves `https://getoppsift.com` (Custom Domain attached, HTTPS valid). `/api/health` is green (`identityEvidenceConfigured: true`), and HTTP checks passed including `/contributor/verification`. It was deployed with local Wrangler, not the GitHub Actions workflow.
-- Staging Worker `oppsift-staging` is at version `3f45c398-5834-4aa0-bf59-b26325809e5a` (same first-party verification centre update) with `IDENTITY_VERIFICATION_PROVIDER=oppsift_first_party`.
-- Worker secrets set on both Workers (confirmed with `wrangler secret list`, bare values): `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `IDENTITY_EVIDENCE_ENCRYPTION_KEY`, `IDENTITY_DUPLICATE_HMAC_KEY`, `CONTACT_RATE_LIMIT_HMAC_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`. Not set: `EMAIL_REPLY_TO`, optional Persona keys, `OPPSIFT_TRUSTED_PLATFORM_OWNERS`, `SESSION_SIGNING_SECRET`. Staging has no `APP_URL` var.
+- Two implementations were reconciled: Google AI Studio `cb035d7` (`main`) and Freebuff `83818f8` (`feature/oppsift-persistent-backend`); merge commit `642aba3` preserved both sides. See `docs/identity-verification-architecture.md` for canonical components, routes, journeys, API inventory and test evidence.
+- Staging Worker `oppsift-staging` is deployed: `https://oppsift-staging.brianm-haustin.workers.dev` (reconciliation deploy version `2beaf133-77f1-4a9c-9143-89cec773605f`, from `642aba3`). Health check is green (`identityEvidenceConfigured: true`), all four verification routes return 200, and the served JS asset matches the local build.
+- Production Worker `oppsift` is deployed: version `a279c0fb-99cd-4987-92e6-88ed90dad25e` (from `642aba3`), serving `https://getoppsift.com` with valid HTTPS. `/api/health` is green, verification routes return 200, and the served bundle contains the consolidated UI with no legacy partner wording.
+- Worker secrets set on both Workers (confirmed with `wrangler secret list`, bare values): `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `IDENTITY_EVIDENCE_ENCRYPTION_KEY`, `IDENTITY_DUPLICATE_HMAC_KEY`, `CONTACT_RATE_LIMIT_HMAC_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`. Not set: `EMAIL_REPLY_TO`, optional Persona keys, `OPPSIFT_TRUSTED_PLATFORM_OWNERS`, `SESSION_SIGNING_SECRET`. Staging has no `APP_URL` var. `IDENTITY_VERIFICATION_PROVIDER=oppsift_first_party` is the default.
 - Supabase Auth Site URL is `https://getoppsift.com`. Redirect allowlist: `http://localhost:3000/**`, `https://getoppsift.com/**`, `https://www.getoppsift.com/**`, `https://oppsift-staging.brianm-haustin.workers.dev/**`, `https://oppsift.brianm-haustin.workers.dev/**`.
-- Open: `www.getoppsift.com` is not attached (no DNS). Add it as a Custom Domain in the Cloudflare dashboard (step 6). The API token cannot create it.
-- Open: Render is still live (`https://oppsift.onrender.com/api/health` returns 200). Do step 7 only after `www` works.
-- GitHub Actions workflow `.github/workflows/deploy-cloudflare.yml` on commit `ee9d94e` (run `51218885834`, push to `feature/oppsift-persistent-backend`): checkout, typecheck, unit tests (87 pass) and build passed. The step "Deploy staging Worker (oppsift-staging)" failed. The step "Deploy production Worker (oppsift)" was skipped. The failure log needs GitHub admin access, so the cause is not known yet.
-- Open: repo secrets and workflow deploy are not checked yet. Repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` may be missing or not accepted; `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` are referenced by the unit test step. The repo has no GitHub token for reading secret names or the failed log. Use GitHub Settings → Secrets and variables → Actions to add or check the secrets, then rerun the staging workflow.
-- Open: GitHub Actions production deploy was not run. After the staging deploy step passes, run the workflow with `deploy_target=production` and verify `https://getoppsift.com/api/health`.
-- Open: Google still shows old OppSift search text from the previous app. Verify the domain in Google Search Console, submit `https://getoppsift.com/sitemap.xml`, remove outdated URLs, and request re-indexing.
-- Not verified on deployed Workers: signed-in flows, upload, deletion, email, mobile viewport, Playwright suite (Chromium cannot start in this VM).
+- Staging verification passed against the deployed Worker with synthetic Supabase accounts (cleaned up after the run): `scripts/staging-identity-check.mjs` 23/23 API checks and `scripts/deployed-browser-check.mjs` 58/58 browser checks at 1440/1280/1024/390/360 px. Playwright `e2e/contributor-verification.spec.ts` passed 5/5 on chromium and 5/5 on mobile with virtual camera and device upload.
+- Single authoritative workflow: `.github/workflows/deploy-cloudflare.yml` (push feature → staging, push `main` → production, manual dispatch with `deploy_target`). It checks out the triggering commit, runs a preflight credentials check with explicit missing-secret annotations, typecheck, unit tests, build, direct `bunx wrangler deploy [--env staging]`, and smoke checks `/api/health` and `/contributor/verification`.
+- **GitHub Actions deployment is blocked by missing repository secrets.** Run `51242290384` on `642aba3` failed at preflight; check-run annotations name both missing secrets: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Earlier run `51218885834` had the same cause. Owner action: add both in GitHub → Settings → Secrets and variables → Actions, and confirm `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` exist there. Do not paste values into chat or files. Local Wrangler deployments succeeded, but automated deployment is NOT verified until the workflow passes after the secrets are added.
+- Playwright GitHub Actions runs on `642aba3`: demo-mode `51242290388` passed the contributor verification spec on chromium and mobile and failed only the unrelated `company-datasets.spec.ts` detail-page storage notice (pre-existing; fixed in `DatasetFilesPanel` to fail closed); live Supabase `51242290436` passed.
+- External GitHub integrations observed on commits: a failed `Workers Builds: oppsift` check and a `Vercel Preview Comments` check. These are not repo workflows. Disable the Vercel integration and the Cloudflare Workers Builds Git integration so the reviewed GitHub Actions workflow is the only deploy path.
+- Open owner actions: attach `www.getoppsift.com` as a Custom Domain (step 6), delete the Render service after cutover (step 7), add the two missing GitHub secrets, disable external deploy integrations, and verify the Google Search Console stale-index cleanup.
+- Not verified: physical Android/iOS camera hardware (Chromium virtual camera and synthetic upload passed; field test remains a separate roadmap milestone). OCR, issuer-signature verification, ePassport NFC and biometric liveness remain gated/unimplemented.
 
 ## 2. One-time Cloudflare setup (owner, secure dashboard)
 
@@ -82,7 +82,7 @@ bun run build
 bunx wrangler deploy --env staging
 ```
 
-After the first deploy, Wrangler prints the staging URL (`https://oppsift-staging.<subdomain>.workers.dev`). Add it as the staging `APP_URL` var if absolute links are needed. Same-host CORS works without it.
+Wrangler prints the staging URL (`https://oppsift-staging.brianm-haustin.workers.dev`). Add it as the staging `APP_URL` var if absolute links are needed. Same-host CORS works without it.
 
 ## 5. Acceptance tests on the staging Worker
 
@@ -102,12 +102,14 @@ Run browser checks against the staging URL (synthetic data only):
 
 ```sh
 E2E_BASE_URL=$BASE bunx playwright test e2e/smoke.spec.ts
+set -a; . ./.env.local; set +a; BASE=$BASE bunx node scripts/staging-identity-check.mjs
+set -a; . ./.env.local; set +a; DEPLOYED_BASE_URL=$BASE bunx node scripts/deployed-browser-check.mjs
 ```
 
 ## 6. Deploy production and cut over the domain
 
 1. Confirm the staging Worker passed the checks. Identify the tested commit SHA.
-2. Workflow dispatch → `production` (deploys production Worker `oppsift` from that commit). No automatic production deploy on push.
+2. Merge the validated release PR into `main` (or use workflow dispatch → `production`). A push to `main` runs the workflow and deploys production Worker `oppsift` from that exact commit; confirm the served asset hash before cutover.
 3. Cloudflare dashboard → Workers & Pages → `oppsift` → Settings → Domains & Routes → Add → Custom Domain:
    - `getoppsift.com`
    - `www.getoppsift.com`
