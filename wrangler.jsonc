@@ -22,6 +22,10 @@
   "observability": {
     "enabled": true
   },
+  // Hourly run of the identity retention cleanup and 24-hour SLA checks.
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
   "vars": {
     "NODE_ENV": "production",
     "OPPSIFT_PLATFORM_ENV": "production",
@@ -35,6 +39,9 @@
     // hostname (same-host CORS works without it).
     "staging": {
       "name": "oppsift-staging",
+      "triggers": {
+        "crons": ["0 * * * *"]
+      },
       "vars": {
         "NODE_ENV": "production",
         "OPPSIFT_PLATFORM_ENV": "production",

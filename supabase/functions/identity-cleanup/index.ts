@@ -1,9 +1,30 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const aBytes = enc.encode(a);
+  const bBytes = enc.encode(b);
+  if (aBytes.length !== bBytes.length) return false;
+  let diff = 0;
+  for (let i = 0; i < aBytes.length; i += 1) diff |= aBytes[i] ^ bBytes[i];
+  return diff === 0;
+}
+
 Deno.serve(async (req) => {
-  const secret = Deno.env.get('IDENTITY_CLEANUP_SECRET');
-  if (secret && req.headers.get('x-identity-cleanup-secret') !== secret) {
-    return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+  // Fail closed: the cleanup endpoint stays unavailable until the secret is configured.
+  const secret = (Deno.env.get('IDENTITY_CLEANUP_SECRET') || '').trim();
+  if (!secret) {
+    return new Response(JSON.stringify({ ok: false, error: 'cleanup_secret_not_configured' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  const provided = req.headers.get('x-identity-cleanup-secret') || '';
+  if (!timingSafeEqual(provided, secret)) {
+    return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 
   const url = Deno.env.get('SUPABASE_URL');

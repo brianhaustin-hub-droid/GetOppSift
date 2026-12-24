@@ -6,12 +6,11 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
-  Upload,
   VideoOff,
 } from 'lucide-react';
 import { Button } from '../buttons/Button';
 
-export type DocumentSide = 'front' | 'back' | 'selfie';
+export type DocumentSide = 'front' | 'back';
 export type DocumentKind = 'passport' | 'national_id' | 'drivers_license';
 
 export interface EphemeralCapture {
@@ -22,7 +21,7 @@ export interface EphemeralCapture {
   sizeBytes: number;
   width: number;
   height: number;
-  source: 'camera' | 'upload';
+  source: 'camera';
   capturedAt: string;
 }
 
@@ -34,9 +33,6 @@ type CameraStatus =
   | 'unavailable'
   | 'error';
 
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-
 export function requiresBackSide(docType: DocumentKind): boolean {
   return docType === 'national_id' || docType === 'drivers_license';
 }
@@ -47,21 +43,10 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function measureImage(url: string): Promise<{ width: number; height: number }> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    img.onerror = () => resolve({ width: 0, height: 0 });
-    img.src = url;
-  });
-}
-
 interface VerificationCameraStepProps {
-  mode?: 'document' | 'selfie';
   docType: DocumentKind;
   activeSide: DocumentSide;
   stepBadge?: string;
-  consentRecorded?: boolean;
   capture?: EphemeralCapture;
   onCaptureSave: (capture: EphemeralCapture) => void;
   onCaptureRemove: (side: DocumentSide) => void;
@@ -72,11 +57,9 @@ interface VerificationCameraStepProps {
 }
 
 export function VerificationCameraStep({
-  mode = 'document',
   docType,
   activeSide,
   stepBadge,
-  consentRecorded = false,
   capture,
   onCaptureSave,
   onCaptureRemove,
@@ -85,28 +68,17 @@ export function VerificationCameraStep({
   continueLabel,
   onRequestManualReview,
 }: VerificationCameraStepProps) {
-  const isSelfie = mode === 'selfie' || activeSide === 'selfie';
-  const sideLabel = isSelfie
-    ? 'selfie'
-    : activeSide === 'front'
-      ? 'front side'
-      : 'back side';
+  const sideLabel = activeSide === 'front' ? 'front side' : 'back side';
 
-  const frameAspectClass = isSelfie
-    ? 'aspect-[4/3] max-w-md'
-    : docType === 'passport'
-      ? 'aspect-[1.42/1] max-w-lg'
-      : 'aspect-[1.586/1] max-w-lg';
+  const frameAspectClass =
+    docType === 'passport' ? 'aspect-[1.42/1] max-w-lg' : 'aspect-[1.586/1] max-w-lg';
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('idle');
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>(
-    isSelfie ? 'user' : 'environment',
-  );
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [capturing, setCapturing] = useState(false);
@@ -130,10 +102,10 @@ export function VerificationCameraStep({
   }, []);
 
   useEffect(() => {
-    setFacingMode(isSelfie ? 'user' : 'environment');
+    setFacingMode('environment');
     stopCameraTracks();
     setCameraError(null);
-  }, [activeSide, isSelfie, stopCameraTracks]);
+  }, [activeSide, stopCameraTracks]);
 
   useEffect(() => {
     const handleVisibility = () => {
@@ -154,7 +126,7 @@ export function VerificationCameraStep({
         !navigator.mediaDevices.getUserMedia
       ) {
         setCameraStatus('unavailable');
-        setCameraError('Camera access is not supported in this browser. Upload a photo instead.');
+        setCameraError('Camera access is not supported in this browser. Use manual review, or open OppSift on a device with a camera.');
         return;
       }
 
@@ -192,13 +164,13 @@ export function VerificationCameraStep({
         const name = err instanceof DOMException ? err.name : '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
           setCameraStatus('denied');
-          setCameraError('Camera permission denied. Allow camera access or upload an image file.');
+          setCameraError('Camera permission denied. Allow camera access in your browser settings, then retry.');
         } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
           setCameraStatus('unavailable');
-          setCameraError('No camera detected on this device. Upload an image file or request manual review.');
+          setCameraError('No camera was found on this device. Retry, or use manual review.');
         } else {
           setCameraStatus('error');
-          setCameraError('Could not start the camera stream. Retry or upload an image file.');
+          setCameraError('The camera stream could not start. Retry, or use manual review.');
         }
       }
     },
@@ -228,14 +200,17 @@ export function VerificationCameraStep({
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      if (!ctx) {
+        setCapturing(false);
+        return;
+      }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
       canvas.toBlob(
         (blob) => {
           setCapturing(false);
           if (!blob) {
-            setCameraError('Failed to capture image frame. Please try again.');
+            setCameraError('The image frame could not be captured. Please try again.');
             return;
           }
           const objectUrl = URL.createObjectURL(blob);
@@ -257,56 +232,16 @@ export function VerificationCameraStep({
       );
     } catch {
       setCapturing(false);
-      setCameraError('Failed to capture image frame.');
+      setCameraError('The image frame could not be captured.');
     }
   }, [activeSide, onCaptureSave, stopCameraTracks]);
 
-  const handleFileUpload = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-
-      if (!ALLOWED_MIME_TYPES.has(file.type)) {
-        setCameraError('Upload a JPEG, PNG, or WebP image file.');
-        return;
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setCameraError('File exceeds 10 MB limit. Choose a smaller image.');
-        return;
-      }
-
-      setCameraError(null);
-      stopCameraTracks();
-      const objectUrl = URL.createObjectURL(file);
-      const dims = await measureImage(objectUrl);
-      onCaptureSave({
-        side: activeSide,
-        objectUrl,
-        fileName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
-        width: dims.width,
-        height: dims.height,
-        source: 'upload',
-        capturedAt: new Date().toISOString(),
-      });
-    },
-    [activeSide, onCaptureSave, stopCameraTracks],
-  );
-
-  const checklist = isSelfie
-    ? [
-        'Face a light source',
-        'Keep your full face visible',
-        'Follow only active method prompts',
-      ]
-    : [
-        'Avoid glare and reflections',
-        'Keep text and photo in focus',
-        'Do not crop document edges',
-        'Hold your device steady',
-      ];
+  const checklist = [
+    'Avoid glare and reflections',
+    'Keep text and photo in focus',
+    'Do not crop document edges',
+    'Hold your device steady',
+  ];
 
   const badgeText =
     cameraStatus === 'active'
@@ -317,11 +252,13 @@ export function VerificationCameraStep({
           ? 'PERMISSION DENIED'
           : cameraStatus === 'unavailable'
             ? 'CAMERA UNAVAILABLE'
-            : 'CAMERA READY';
+            : cameraStatus === 'error'
+              ? 'CAMERA ERROR'
+              : 'CAMERA READY';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-      {/* Left: Dark Live Camera Preview Frame (matches PDF Screens 5, 6, 10) */}
+      {/* Left: Dark Live Camera Preview Frame */}
       <div className="lg:col-span-8 rounded-2xl bg-[#0F1730] border border-[#192448] p-4 sm:p-5 flex flex-col justify-between gap-4 min-h-[340px] sm:min-h-[420px]">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold tracking-wider uppercase text-white/70">
@@ -331,7 +268,7 @@ export function VerificationCameraStep({
             className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ${
               cameraStatus === 'active' || capture
                 ? 'bg-emerald-50 text-emerald-700'
-                : cameraStatus === 'denied' || cameraStatus === 'unavailable'
+                : cameraStatus === 'denied' || cameraStatus === 'unavailable' || cameraStatus === 'error'
                   ? 'bg-amber-50 text-amber-800'
                   : 'bg-white/15 text-white'
             }`}
@@ -363,31 +300,20 @@ export function VerificationCameraStep({
                 />
 
                 {/* Frame guide */}
-                {isSelfie ? (
-                  <div
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute inset-0 flex items-center justify-center ${
-                      cameraStatus === 'active' ? '' : ''
-                    }`}
-                  >
-                    <div className="w-44 h-56 sm:w-52 sm:h-64 rounded-full border-2 border-[#A688FF] shadow-[0_0_0_9999px_rgba(15,23,48,0.35)]" />
-                  </div>
-                ) : (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-4 sm:inset-6 rounded-xl border-2 border-[#A688FF]/85 bg-[#7143EC]/10"
-                  >
-                    <span className="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-3 border-l-3 border-white rounded-tl-lg" />
-                    <span className="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-3 border-r-3 border-white rounded-tr-lg" />
-                    <span className="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-3 border-l-3 border-white rounded-bl-lg" />
-                    <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-3 border-r-3 border-white rounded-br-lg" />
-                  </div>
-                )}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-4 sm:inset-6 rounded-xl border-2 border-[#A688FF]/85 bg-[#7143EC]/10"
+                >
+                  <span className="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-3 border-l-3 border-white rounded-tl-lg" />
+                  <span className="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-3 border-r-3 border-white rounded-tr-lg" />
+                  <span className="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-3 border-l-3 border-white rounded-bl-lg" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-3 border-r-3 border-white rounded-br-lg" />
+                </div>
 
                 {cameraStatus !== 'active' && (
                   <div className="relative z-10 p-6 text-center space-y-2.5 text-white max-w-xs">
                     <div className="w-11 h-11 rounded-xl bg-white/15 inline-flex items-center justify-center">
-                      {cameraStatus === 'denied' || cameraStatus === 'unavailable' ? (
+                      {cameraStatus === 'denied' || cameraStatus === 'unavailable' || cameraStatus === 'error' ? (
                         <VideoOff className="w-5 h-5 text-amber-300" />
                       ) : (
                         <Camera className="w-5 h-5 text-white" />
@@ -400,8 +326,8 @@ export function VerificationCameraStep({
                           ? 'Camera access denied'
                           : cameraStatus === 'unavailable'
                             ? 'Camera unavailable'
-                            : isSelfie
-                              ? 'Enable camera for selfie'
+                            : cameraStatus === 'error'
+                              ? 'Camera could not start'
                               : `Enable camera for ${sideLabel}`}
                     </p>
                     {cameraError && (
@@ -418,9 +344,7 @@ export function VerificationCameraStep({
           <span>
             {capture
               ? `${capture.fileName} · ${capture.width}×${capture.height}px · ${formatBytes(capture.sizeBytes)}`
-              : isSelfie
-                ? 'Align your face inside the guide. Keep steady and use even lighting.'
-                : 'Align your document inside the guide. Keep steady and use even lighting.'}
+              : 'Align your document inside the guide. Keep steady and use even lighting.'}
           </span>
           {cameraStatus === 'active' && !capture && (
             <button
@@ -441,25 +365,15 @@ export function VerificationCameraStep({
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-base sm:text-lg font-bold text-[#192448]">
-                {isSelfie
-                  ? 'Selfie capture'
-                  : activeSide === 'front'
-                    ? 'Front side'
-                    : 'Back side'}
+                {activeSide === 'front' ? 'Front side' : 'Back side'}
               </h3>
               <p className="text-xs text-[#737B91] mt-1 leading-relaxed">
-                {isSelfie
-                  ? 'Remove anything obscuring your face and keep your face within the guide.'
-                  : activeSide === 'front'
-                    ? 'Keep all corners visible. Place the document on a plain, flat surface.'
-                    : 'Capture the reverse side only when required for this document type.'}
+                {activeSide === 'front'
+                  ? 'Keep all corners visible. Place the document on a plain, flat surface.'
+                  : 'Capture the reverse side only when required for this document type.'}
               </p>
             </div>
-            {isSelfie && consentRecorded ? (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold whitespace-nowrap shrink-0">
-                Consent recorded
-              </span>
-            ) : stepBadge ? (
+            {stepBadge ? (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F0EBFF] text-[#7143EC] text-[11px] font-semibold whitespace-nowrap shrink-0">
                 {stepBadge}
               </span>
@@ -468,7 +382,7 @@ export function VerificationCameraStep({
 
           <div className="space-y-2.5 pt-2 border-t border-[#ECECF5]">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#737B91]">
-              {isSelfie ? 'Selfie guide' : 'Capture quality checks'}
+              Capture quality checks
             </p>
             <ul className="space-y-2">
               {checklist.map((item) => (
@@ -483,9 +397,8 @@ export function VerificationCameraStep({
           </div>
 
           <div className="rounded-xl bg-[#F0EBFF]/60 border border-[#7143EC]/15 p-3.5 text-xs text-[#4C5570] leading-relaxed">
-            {isSelfie
-              ? 'Only the real status returned by the verification process is recorded. No simulated liveness check runs in the browser.'
-              : 'Images remain strictly in page memory until you confirm and submit. Manual capture and file upload remain available.'}
+            Live camera capture only. Images stay in page memory until you confirm and submit,
+            and are never written to browser storage.
           </div>
 
           {cameraError && (
@@ -538,53 +451,29 @@ export function VerificationCameraStep({
               </div>
             </>
           ) : cameraStatus === 'active' ? (
-            <>
-              <Button
-                variant="primary"
-                size="md"
-                loading={capturing}
-                className="w-full justify-center"
-                onClick={handleTakePhoto}
-              >
-                <Camera className="w-4 h-4" />
-                Capture {sideLabel}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full justify-center"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload className="w-4 h-4" />
-                Upload image instead
-              </Button>
-            </>
+            <Button
+              variant="primary"
+              size="md"
+              loading={capturing}
+              className="w-full justify-center"
+              onClick={handleTakePhoto}
+            >
+              <Camera className="w-4 h-4" />
+              Capture {sideLabel}
+            </Button>
           ) : (
-            <>
-              <Button
-                variant="primary"
-                size="md"
-                loading={cameraStatus === 'requesting'}
-                className="w-full justify-center"
-                onClick={() => void startCamera()}
-              >
-                <Camera className="w-4 h-4" />
-                {cameraStatus === 'denied' || cameraStatus === 'error'
-                  ? 'Retry camera'
-                  : 'Enable camera'}
-              </Button>
-              {!isSelfie && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="w-full justify-center"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload className="w-4 h-4" />
-                  Upload image file
-                </Button>
-              )}
-            </>
+            <Button
+              variant="primary"
+              size="md"
+              loading={cameraStatus === 'requesting'}
+              className="w-full justify-center"
+              onClick={() => void startCamera()}
+            >
+              <Camera className="w-4 h-4" />
+              {cameraStatus === 'denied' || cameraStatus === 'error' || cameraStatus === 'unavailable'
+                ? 'Retry camera'
+                : 'Enable camera'}
+            </Button>
           )}
 
           {onRequestManualReview && (
@@ -597,7 +486,7 @@ export function VerificationCameraStep({
                 onRequestManualReview();
               }}
             >
-              {isSelfie ? 'Stop and use manual review' : 'Use manual review'}
+              Use manual review
             </Button>
           )}
 
@@ -615,15 +504,6 @@ export function VerificationCameraStep({
           )}
         </div>
       </div>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        onChange={handleFileUpload}
-        className="sr-only"
-        aria-label={`Upload ${sideLabel} image`}
-      />
     </div>
   );
 }

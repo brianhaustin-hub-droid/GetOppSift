@@ -263,7 +263,7 @@ test.describe('Contributor Verification Centre (consolidated first-party identit
     await expect(page.getByText(/Information submitted/i).first()).toBeVisible();
   });
 
-  test('device-upload fallback captures a synthetic JPEG/PNG and shows preview before upload', async ({
+  test('camera step has no file upload fallback and offers manual review instead', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -280,12 +280,9 @@ test.describe('Contributor Verification Centre (consolidated first-party identit
     await page.getByRole('button', { name: /continue to instructions/i }).click();
     await expect(page.getByText(/Capture guidelines/i)).toBeVisible();
     await page.getByRole('button', { name: /continue to capture/i }).click();
-    const fileInput = page.locator('input[type="file"]');
-    await expect(fileInput).toBeAttached();
-    await fileInput.setInputFiles(FIXTURE_ID);
-    await expect(page.getByAltText(/captured front side preview/i)).toBeVisible();
-    await expect(page.getByText(/File upload/i).first()).toBeVisible();
-    await expect(page.getByText(/never written to localStorage, sessionStorage, or IndexedDB/i)).toBeVisible();
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await expect(page.getByText(/Live camera capture only/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /use manual review/i })).toBeVisible();
   });
 
   test('unauthenticated visitor cannot open contributor identity or data centre routes', async ({ page }) => {

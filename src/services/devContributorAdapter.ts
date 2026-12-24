@@ -111,7 +111,7 @@ export function createProductionBoundaryAdapter(uid = '', email = ''): Contribut
       getIdentityCaseContext: async () => ok({ case: null, encryptionAvailable: false }),
       createIdentityCase: async (countryCode, documentType) => ok({ id: 'dev-case', userId: profile.uid, accountType: 'contributor', countryCode, documentType, documentProfileId: null, status: 'not_started', assuranceLevel: 'none', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), decisionDueAt: new Date(Date.now() + 24*60*60*1000).toISOString(), decisionOutcome: null }),
       submitIdentityExtracted: async (caseId, extracted, corrected) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'data_extracted', assuranceLevel: 'extraction', riskOutcome: null, extractedFields: extracted, correctedFields: corrected, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), decisionDueAt: new Date(Date.now() + 24*60*60*1000).toISOString(), decisionOutcome: null }),
-      recordIdentityStructural: async (caseId, mrzValid) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), decisionDueAt: new Date(Date.now() + 24*60*60*1000).toISOString(), decisionOutcome: null }),
+      recordIdentityStructural: async (caseId) => ok({ id: caseId, userId: profile.uid, accountType: 'contributor', countryCode: 'GB', documentType: 'passport', documentProfileId: null, status: 'structural_validated', assuranceLevel: 'structural', riskOutcome: null, extractedFields: {}, correctedFields: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), decisionDueAt: new Date(Date.now() + 24*60*60*1000).toISOString(), decisionOutcome: null }),
       getIdentityRegistry: async () => ok({ countries: [], profiles: [], supportLevels: {} }),
       listIdentityDeletions: async () => ok([]),
       uploadIdentityEvidence: async () => unconfigured('Evidence upload is unavailable in preview mode.'),
@@ -805,7 +805,7 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
         }
         return unconfigured('Verification case is not available in preview mode.');
       },
-      recordIdentityStructural: async (caseId, mrzValid) => {
+      recordIdentityStructural: async (caseId) => {
         const now = new Date().toISOString();
         if (identityCase && identityCase.id === caseId) {
           identityCase = { ...identityCase, status: 'structural_validated', assuranceLevel: 'structural', updatedAt: now };

@@ -151,17 +151,18 @@ export function createProductionBoundaryAdapter(
         });
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to create case.');
       },
-      submitIdentityExtracted: async (caseId, extracted, corrected, mrzValid, nameConsistent, imageQualitySufficient) => {
+      submitIdentityExtracted: async (caseId, extracted, corrected) => {
+        // Check results are computed on the server; only the entered fields are sent.
         const res = await api<{ case: IdentityVerificationCase }>(token, `/api/v1/contributor/verification/identity/case/${caseId}/extracted`, {
           method: 'POST',
-          body: { extracted, corrected, mrzValid, nameConsistent, imageQualitySufficient },
+          body: { extracted, corrected },
         });
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to submit extracted data.');
       },
-      recordIdentityStructural: async (caseId, mrzValid) => {
+      recordIdentityStructural: async (caseId) => {
         const res = await api<{ case: IdentityVerificationCase }>(token, `/api/v1/contributor/verification/identity/case/${caseId}/structural`, {
           method: 'POST',
-          body: { mrzValid },
+          body: {},
         });
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to record structural validation.');
       },

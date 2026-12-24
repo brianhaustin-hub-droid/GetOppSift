@@ -15,6 +15,7 @@
 
 import { httpServerHandler } from 'cloudflare:node';
 import { createOppSiftApiApp } from './server/oppsiftApp';
+import { runIdentityScheduler } from './server/services/identityVerificationService';
 
 interface AssetsBinding {
   fetch(request: Request): Promise<Response>;
@@ -43,6 +44,19 @@ function wantsHtml(request: Request): boolean {
 }
 
 export default {
+  // Cron trigger (see wrangler.jsonc): expired evidence cleanup and identity SLA checks.
+  async scheduled(controller: { cron: string; scheduledTime: number }, _env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      runIdentityScheduler()
+        .then((result) => {
+          console.log(JSON.stringify({ level: 'info', job: 'identity_scheduler', cron: controller.cron, ...result }));
+        })
+        .catch((error) => {
+          console.error('Identity scheduler failed:', error instanceof Error ? error.message : 'unknown error');
+        }),
+    );
+  },
+
   async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 

@@ -2399,11 +2399,9 @@ export function createPersistentSupabaseRouter() {
     const body = req.body as Record<string, unknown>;
     const extracted = (body?.extracted && typeof body.extracted === 'object') ? body.extracted as Record<string, unknown> : {};
     const corrected = (body?.corrected && typeof body.corrected === 'object') ? body.corrected as Record<string, unknown> : {};
-    const mrzValid = typeof body?.mrzValid === 'boolean' ? body.mrzValid : undefined;
-    const nameConsistent = typeof body?.nameConsistent === 'boolean' ? body.nameConsistent : undefined;
-    const imageQualitySufficient = typeof body?.imageQualitySufficient === 'boolean' ? body.imageQualitySufficient : undefined;
+    // Check results are computed on the server. Client-supplied flags are ignored.
     try {
-      const c = await submitExtracted(req.params.caseId, req.auth!.uid, extracted, corrected, mrzValid, nameConsistent, imageQualitySufficient);
+      const c = await submitExtracted(req.params.caseId, req.auth!.uid, extracted, corrected);
       res.json({ ok: true, requestId: req.requestId, case: c });
     } catch (error) {
       sendError(req, res, error);
@@ -2411,10 +2409,9 @@ export function createPersistentSupabaseRouter() {
   });
 
   router.post('/contributor/verification/identity/case/:caseId/structural', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const body = req.body as Record<string, unknown>;
-    const mrzValid = Boolean(body?.mrzValid);
     try {
-      const c = await recordStructuralValidation(req.params.caseId, req.auth!.uid, mrzValid);
+      // MRZ validity is recomputed on the server from the stored extracted fields.
+      const c = await recordStructuralValidation(req.params.caseId, req.auth!.uid);
       res.json({ ok: true, requestId: req.requestId, case: c });
     } catch (error) {
       sendError(req, res, error);

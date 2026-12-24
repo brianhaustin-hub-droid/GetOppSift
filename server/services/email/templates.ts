@@ -164,6 +164,14 @@ export function identityDecisionEmail(params: { outcome: 'approved' | 'correctio
   return { subject: title, html, text };
 }
 
+export function identityOverdueAdminEmail(params: { title: string; summary: string; detail: string; caseReferences: string[] }): EmailContent {
+  const subject = `${params.title} · OppSift`;
+  const refs = params.caseReferences.slice(0, 20).join(', ');
+  const html = layout(params.title, `<p>${escapeHtml(params.summary)}</p><p>${escapeHtml(params.detail)}</p><p>Cases: <strong>${escapeHtml(refs)}</strong></p>`, { label: 'Open identity review queue', url: `${(process.env.APP_URL || 'https://getoppsift.com').replace(/\/$/, '')}/admin/identity` });
+  const text = `${params.title}\n\n${params.summary}\n\n${params.detail}\n\nCases: ${refs}`;
+  return { subject, html, text };
+}
+
 export function supportAcknowledgementEmail(params: { referenceId: string; topic: string }): EmailContent {
   const subject = `We received your OppSift enquiry (${params.referenceId})`;
   const body = `<p>Thank you for contacting OppSift. Your enquiry has been recorded under reference <strong>${escapeHtml(params.referenceId)}</strong>.</p><p>A representative will follow up using the email address you provided.</p>`;

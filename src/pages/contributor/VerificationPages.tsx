@@ -17,7 +17,6 @@ import {
   ScanFace,
   ShieldCheck,
   Trash2,
-  UserCheck,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button, LinkButton } from '../../components/buttons/Button';
@@ -67,8 +66,6 @@ type IdentityFlowStep =
   | 'capture_back'
   | 'preview'
   | 'details'
-  | 'selfie_consent'
-  | 'selfie_capture'
   | 'submit'
   | 'status';
 
@@ -441,7 +438,7 @@ export function IdentityVerificationPage() {
   // Form state
   const [countryCode, setCountryCode] = useState<string>('GB');
   const [docType, setDocType] = useState<DocumentKind>('national_id');
-  const [captures, setCaptures] = useState<Partial<Record<'front' | 'back' | 'selfie', EphemeralCapture>>>({});
+  const [captures, setCaptures] = useState<Partial<Record<'front' | 'back', EphemeralCapture>>>({});
   const [details, setDetails] = useState<IdentityDetailsDraft>({
     fullName: profile?.displayName || '',
     documentNumber: '',
@@ -451,8 +448,6 @@ export function IdentityVerificationPage() {
     expiryDate: '',
   });
   const [showDocNumber, setShowDocNumber] = useState(false);
-  const [verificationMethod, setVerificationMethod] = useState<'selfie' | 'manual'>('selfie');
-  const [biometricConsent, setBiometricConsent] = useState(false);
   const [accuracyConfirmed, setAccuracyConfirmed] = useState(false);
 
   const capturesRef = useRef(captures);
@@ -552,7 +547,7 @@ export function IdentityVerificationPage() {
     });
   }, []);
 
-  const handleCaptureRemove = useCallback((side: 'front' | 'back' | 'selfie') => {
+  const handleCaptureRemove = useCallback((side: 'front' | 'back') => {
     setCaptures((prev) => {
       const old = prev[side];
       if (old?.objectUrl) URL.revokeObjectURL(old.objectUrl);
@@ -598,8 +593,6 @@ export function IdentityVerificationPage() {
             issuingCountry: details.issuingCountry.trim(),
             dateOfIssue: details.dateOfIssue.trim(),
             expiryDate: details.expiryDate.trim(),
-            verificationMethod,
-            biometricConsentRecorded: verificationMethod === 'selfie' ? biometricConsent : false,
           },
           {
             fullName: details.fullName.trim(),
@@ -615,7 +608,7 @@ export function IdentityVerificationPage() {
         }
 
         // Upload captured evidence only when backend upload is available (never fake success)
-        for (const side of ['front', 'back', 'selfie'] as const) {
+        for (const side of ['front', 'back'] as const) {
           const cap = captures[side];
           if (!cap) continue;
           const b64 = await blobUrlToBase64(cap.objectUrl);
@@ -689,16 +682,6 @@ export function IdentityVerificationPage() {
       subtitle: 'Review and correct extracted information before continuing.',
       crumb: 'Confirm your identity details',
       stage: 3,
-    },
-    selfie_consent: {
-      title: 'Choose your verification method',
-      subtitle: 'A non-biometric alternative must remain visible and usable.',
-      crumb: 'Choose your verification method',
-    },
-    selfie_capture: {
-      title: 'Complete the selfie step',
-      subtitle: 'Only run this step after explicit consent and where the configured method supports it.',
-      crumb: 'Complete the selfie step',
     },
     submit: {
       title: 'Review and submit',
@@ -1125,10 +1108,7 @@ export function IdentityVerificationPage() {
                       variant="outline"
                       size="sm"
                       className="w-full justify-center"
-                      onClick={() => {
-                        setVerificationMethod('manual');
-                        setStep('submit');
-                      }}
+                      onClick={() => setStep('submit')}
                     >
                       Request manual review
                     </Button>
@@ -1146,7 +1126,6 @@ export function IdentityVerificationPage() {
           {/* SCREEN 5: Front Document Capture */}
           {step === 'capture_front' && (
             <VerificationCameraStep
-              mode="document"
               docType={docType}
               activeSide="front"
               stepBadge={needsBack ? 'Step 1 of 2' : 'Step 1 of 1'}
@@ -1156,17 +1135,13 @@ export function IdentityVerificationPage() {
               onBack={() => setStep('document_select')}
               onContinue={() => setStep(needsBack ? 'capture_back' : 'preview')}
               continueLabel={needsBack ? 'Continue to back side' : 'Review document images'}
-              onRequestManualReview={() => {
-                setVerificationMethod('manual');
-                setStep('details');
-              }}
+              onRequestManualReview={() => setStep('details')}
             />
           )}
 
           {/* SCREEN 6: Back Document Capture */}
           {step === 'capture_back' && (
             <VerificationCameraStep
-              mode="document"
               docType={docType}
               activeSide="back"
               stepBadge="Step 2 of 2"
@@ -1176,10 +1151,7 @@ export function IdentityVerificationPage() {
               onBack={() => setStep('capture_front')}
               onContinue={() => setStep('preview')}
               continueLabel="Review document images"
-              onRequestManualReview={() => {
-                setVerificationMethod('manual');
-                setStep('details');
-              }}
+              onRequestManualReview={() => setStep('details')}
             />
           )}
 
@@ -1376,7 +1348,7 @@ export function IdentityVerificationPage() {
                   <Button variant="secondary" size="sm" onClick={() => setStep('preview')}>
                     Back
                   </Button>
-                  <Button variant="primary" size="md" onClick={() => setStep('selfie_consent')}>
+                  <Button variant="primary" size="md" onClick={() => setStep('submit')}>
                     Save and continue
                   </Button>
                 </div>
@@ -1409,155 +1381,6 @@ export function IdentityVerificationPage() {
             </div>
           )}
 
-          {/* SCREEN 9: Selfie Consent & Method Selection */}
-          {step === 'selfie_consent' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <section className="lg:col-span-8 rounded-2xl bg-white border border-[#ECECF5] p-6 sm:p-7 space-y-5">
-                <div className="space-y-1.5">
-                  <h2 className="font-display text-lg font-bold text-[#192448]">
-                    Choose how you would like to continue
-                  </h2>
-                  <p className="text-sm text-[#737B91] leading-relaxed">
-                    Some verification paths may request a selfie comparison. Read the explanation and give explicit consent before the camera starts.
-                  </p>
-                </div>
-
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setVerificationMethod('selfie')}
-                    className={`w-full text-left rounded-2xl border p-4 flex items-center justify-between gap-4 cursor-pointer transition-all ${
-                      verificationMethod === 'selfie'
-                        ? 'bg-[#F8F8FF] border-[#7143EC] shadow-[0_0_0_1px_rgba(113,67,236,0.25)]'
-                        : 'bg-white border-[#ECECF5] hover:border-[#3B63F5]/40'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <span className="w-10 h-10 rounded-xl bg-[#F0EBFF] text-[#7143EC] inline-flex items-center justify-center shrink-0">
-                        <ScanFace className="w-5 h-5" />
-                      </span>
-                      <div>
-                        <div className="text-sm font-bold text-[#192448]">
-                          Continue with selfie check
-                        </div>
-                        <p className="text-xs text-[#737B91]">
-                          Guided capture where supported and required by verification policy.
-                        </p>
-                      </div>
-                    </div>
-                    <StatusTag label="Consent required" tone="warning" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setVerificationMethod('manual')}
-                    className={`w-full text-left rounded-2xl border p-4 flex items-center justify-between gap-4 cursor-pointer transition-all ${
-                      verificationMethod === 'manual'
-                        ? 'bg-[#F8F8FF] border-[#7143EC] shadow-[0_0_0_1px_rgba(113,67,236,0.25)]'
-                        : 'bg-white border-[#ECECF5] hover:border-[#3B63F5]/40'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <span className="w-10 h-10 rounded-xl bg-[#F0EBFF] text-[#7143EC] inline-flex items-center justify-center shrink-0">
-                        <UserCheck className="w-5 h-5" />
-                      </span>
-                      <div>
-                        <div className="text-sm font-bold text-[#192448]">
-                          Request non-biometric review
-                        </div>
-                        <p className="text-xs text-[#737B91]">
-                          Ask a trained reviewer to assess evidence without selfie comparison.
-                        </p>
-                      </div>
-                    </div>
-                    <StatusTag label="Alternative path" tone="success" />
-                  </button>
-                </div>
-
-                {verificationMethod === 'selfie' && (
-                  <label className="flex items-start gap-2.5 text-xs text-[#4C5570] cursor-pointer pt-1">
-                    <input
-                      type="checkbox"
-                      checked={biometricConsent}
-                      onChange={(e) => setBiometricConsent(e.target.checked)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      I have read the biometric processing explanation and explicitly consent to this selfie step.
-                    </span>
-                  </label>
-                )}
-
-                <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <Button
-                    variant="primary"
-                    size="md"
-                    disabled={verificationMethod === 'selfie' && !biometricConsent}
-                    onClick={() =>
-                      setStep(verificationMethod === 'selfie' ? 'selfie_capture' : 'submit')
-                    }
-                  >
-                    {verificationMethod === 'selfie'
-                      ? 'Continue with selfie check'
-                      : 'Continue to review'}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="md"
-                    onClick={() => {
-                      setVerificationMethod('manual');
-                      setStep('submit');
-                    }}
-                  >
-                    Use manual review
-                  </Button>
-                </div>
-              </section>
-
-              <aside className="lg:col-span-4 rounded-2xl bg-white border border-[#ECECF5] p-6 space-y-5">
-                <h3 className="font-display text-base font-bold text-[#192448]">
-                  Your choices matter
-                </h3>
-                <ul className="space-y-3 text-xs font-medium text-[#192448]">
-                  {[
-                    'Consent is specific to this step',
-                    'You can choose an alternative route',
-                    'Access to biometric evidence is restricted',
-                    'Retention rules appear in Identity & Privacy',
-                  ].map((item) => (
-                    <li key={item} className="flex items-center gap-2.5">
-                      <CheckDot done />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900">
-                  Do not describe simple face landmarks or timed prompts as spoof-proof liveness.
-                </div>
-              </aside>
-            </div>
-          )}
-
-          {/* SCREEN 10: Selfie Capture */}
-          {step === 'selfie_capture' && (
-            <VerificationCameraStep
-              mode="selfie"
-              docType={docType}
-              activeSide="selfie"
-              consentRecorded={biometricConsent}
-              capture={captures.selfie}
-              onCaptureSave={handleCaptureSave}
-              onCaptureRemove={handleCaptureRemove}
-              onBack={() => setStep('selfie_consent')}
-              onContinue={() => setStep('submit')}
-              continueLabel="Continue to final review"
-              onRequestManualReview={() => {
-                setVerificationMethod('manual');
-                setStep('submit');
-              }}
-            />
-          )}
-
           {/* SCREEN 11: Review & Submit */}
           {step === 'submit' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1577,7 +1400,7 @@ export function IdentityVerificationPage() {
                       title: 'Document images',
                       detail:
                         capturedDocCount > 0
-                          ? `${capturedDocCount} file${capturedDocCount === 1 ? '' : 's'} reviewed (${selectedCountry.name} · ${DOCUMENT_OPTIONS.find((d) => d.id === docType)?.title})`
+                          ? `${capturedDocCount} image${capturedDocCount === 1 ? '' : 's'} reviewed (${selectedCountry.name} · ${DOCUMENT_OPTIONS.find((d) => d.id === docType)?.title})`
                           : `${selectedCountry.name} · ${DOCUMENT_OPTIONS.find((d) => d.id === docType)?.title} (manual review route)`,
                     },
                     {
@@ -1587,13 +1410,8 @@ export function IdentityVerificationPage() {
                         : 'No extracted fields entered',
                     },
                     {
-                      title: 'Selfie step',
-                      detail:
-                        verificationMethod === 'selfie'
-                          ? captures.selfie
-                            ? 'Selfie captured with explicit consent'
-                            : 'Consent recorded'
-                          : 'Non-biometric manual review requested',
+                      title: 'Review route',
+                      detail: 'Checks run where supported; a trained reviewer makes the final decision.',
                     },
                   ].map((item) => (
                     <div key={item.title} className="flex items-start gap-3 py-3.5 first:pt-1 last:pb-1">
@@ -1634,7 +1452,7 @@ export function IdentityVerificationPage() {
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <Button variant="secondary" size="sm" onClick={() => setStep('selfie_consent')}>
+                  <Button variant="secondary" size="sm" onClick={() => setStep('details')}>
                     Back
                   </Button>
                   <Button

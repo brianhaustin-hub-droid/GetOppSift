@@ -97,6 +97,23 @@ interface RateBucket {
 }
 
 const rateBuckets = new Map<string, RateBucket>();
+const MAX_RATE_BUCKETS = 10_000;
+let lastRatePruneAt = 0;
+
+// Remove expired buckets and cap memory use so the map cannot grow without bound.
+function pruneRateBuckets(now: number) {
+  if (now - lastRatePruneAt < 60_000 && rateBuckets.size < MAX_RATE_BUCKETS) return;
+  lastRatePruneAt = now;
+  for (const [bucketKey, bucketValue] of rateBuckets) {
+    if (now > bucketValue.resetAt) rateBuckets.delete(bucketKey);
+  }
+  // Map iteration order is insertion order, so this drops the oldest entries first.
+  while (rateBuckets.size >= MAX_RATE_BUCKETS) {
+    const oldest = rateBuckets.keys().next().value;
+    if (oldest === undefined) break;
+    rateBuckets.delete(oldest);
+  }
+}
 
 export function createRateLimiter(options: {
   windowMs: number;
@@ -107,6 +124,7 @@ export function createRateLimiter(options: {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const key = `${options.keyPrefix}:${ip}`;
     const now = Date.now();
+    pruneRateBuckets(now);
     const bucket = rateBuckets.get(key);
 
     if (!bucket || now > bucket.resetAt) {
