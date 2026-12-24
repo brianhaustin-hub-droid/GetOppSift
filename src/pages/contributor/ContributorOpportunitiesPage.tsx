@@ -13,6 +13,7 @@ import { ContributorShell } from '../../components/contributor/ContributorShell'
 import { StatusTag } from '../../components/contributor/StatusTag';
 import { ErrorState, LoadingState } from '../../components/feedback/FeedbackStates';
 import { useContributorSession } from '../../hooks/useContributorSession';
+import { countryFilterLabel } from '../../data/contributorConstants';
 import { Opportunity, OpportunityFilterState } from '../../types/opportunity';
 import {
   formatCompensationModel,
@@ -181,7 +182,7 @@ export function ContributorOpportunitiesPage() {
               <option value="">All Eligible Countries</option>
               {countries.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {countryFilterLabel(c)}
                 </option>
               ))}
             </select>

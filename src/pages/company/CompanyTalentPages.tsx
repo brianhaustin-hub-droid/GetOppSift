@@ -24,6 +24,7 @@ import {
   ContributorMatchCandidate,
 } from '../../types/platformExtended';
 import { formatInternationalDate } from '../../utils/formatters';
+import { countryFilterLabel } from '../../data/contributorConstants';
 
 const AVAILABILITY_LABELS: Record<string, string> = {
   available_now: 'Available now',
@@ -365,7 +366,7 @@ export function CompanyTalentDiscoveryPage({ savedOnly = false }: { savedOnly?: 
             <option value="">All countries</option>
             {filterOptions.countries.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {countryFilterLabel(c)}
               </option>
             ))}
           </select>

@@ -15,6 +15,7 @@ import { usePlatformSession } from '../../hooks/usePlatformSession';
 import { useToast } from '../../hooks/useToast';
 import { platformApiFetch } from '../../services/platformApi';
 import { formatInternationalDate } from '../../utils/formatters';
+import { countryFilterLabel } from '../../data/contributorConstants';
 
 interface AdminIdentityCase {
   id: string;
@@ -603,7 +604,7 @@ export function AdminIdentityVerificationPage() {
               <option value="">All countries</option>
               {countries.map((code) => (
                 <option key={code} value={code}>
-                  {code}
+                  {countryFilterLabel(code)}
                 </option>
               ))}
             </select>

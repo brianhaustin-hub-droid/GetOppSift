@@ -25,6 +25,7 @@ import {
   ServiceResult,
 } from './contributorContracts';
 import { fetchPublishedOpportunities } from './opportunitiesService';
+import { INTERNATIONAL_COUNTRIES } from '../data/contributorConstants';
 import { platformApiFetch } from './platformApi';
 
 function ok<T>(data: T): ServiceResult<T> {
@@ -814,12 +815,13 @@ export function createDevPreviewAdapter(sessionToken?: string | null): Contribut
       },
       getIdentityRegistry: async () =>
         ok({
-          countries: [
-            { code: 'GB', name: 'United Kingdom', alpha3: 'GBR', documents: [], supportLevel: 2 },
-            { code: 'US', name: 'United States', alpha3: 'USA', documents: [], supportLevel: 2 },
-            { code: 'KE', name: 'Kenya', alpha3: 'KEN', documents: [], supportLevel: 2 },
-            { code: 'IN', name: 'India', alpha3: 'IND', documents: [], supportLevel: 0 },
-          ],
+          countries: INTERNATIONAL_COUNTRIES.map((c) => ({
+            code: c.code,
+            name: c.name,
+            alpha3: '',
+            documents: [],
+            supportLevel: c.code === 'GB' || c.code === 'US' || c.code === 'KE' ? 2 : 0,
+          })),
           profiles: [
             {
               profileId: 'universal-passport-icao-v1',

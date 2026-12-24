@@ -255,3 +255,13 @@ export function countryFlag(code: string): string {
   const base = 0x1f1e6 - 65;
   return String.fromCodePoint(base + cc.charCodeAt(0), base + cc.charCodeAt(1));
 }
+
+export function countryFilterLabel(value: string): string {
+  const v = String(value || '').trim();
+  if (!v) return '';
+  const match = INTERNATIONAL_COUNTRIES.find(
+    (c) => c.code === v.toUpperCase() || c.name.toLowerCase() === v.toLowerCase(),
+  );
+  if (match) return `${countryFlag(match.code)} ${match.name}`;
+  return /^[A-Za-z]{2}$/.test(v) ? countryFlag(v) : v;
+}
