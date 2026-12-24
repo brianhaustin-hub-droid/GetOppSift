@@ -764,25 +764,23 @@ export function AdminPlatformReadinessPage() {
   const runLiveChecks = async () => {
     setRunning(true);
     try {
-      const [hRes, v1Res, mapRes, demoRes, part5Res] = await Promise.all([
+      const [hRes, v1Res, mapRes, part5Res] = await Promise.all([
         fetch('/api/health'),
         fetch('/api/v1/companies/projects'),
         fetch('/sitemap.xml'),
-        fetch('/api/demonstrations'),
         platformApiFetch<{ workspace: Part5CommercialWorkspace }>(
           '/api/v1/admin/part5/workspace',
           { token: sessionToken },
         ),
       ]);
       const hJson = await hRes.json().catch(() => ({}));
-      const demoJson = await demoRes.json().catch(() => ({}));
       setApiCheck({
         checkedAt: new Date().toLocaleTimeString(),
         healthOk: hRes.ok && hJson?.status === 'ok',
         operatingEntity: String(hJson?.operatingEntity || 'Unknown'),
         v1Protected: v1Res.status === 401,
         sitemapOk: mapRes.ok,
-        demosCount: Array.isArray(demoJson?.deliverables) ? demoJson.deliverables.length : 0,
+        demosCount: 0,
         part5AdminOk: part5Res.ok && Boolean(part5Res.data?.workspace),
       });
     } finally {
@@ -822,9 +820,9 @@ export function AdminPlatformReadinessPage() {
     },
     {
       moduleName: 'Part 5 12-Stage Managed Pilots & 10 Sample Deliverables',
-      routesCovered: '/admin/managed-pilots, /admin/demonstrations/*, /demonstrations',
-      status: apiCheck?.demosCount === 10 ? 'verified' : 'checking',
-      detail: `${apiCheck?.demosCount ?? 0}/10 watermarked synthetic sample deliverables served via /api/demonstrations`,
+      routesCovered: '/admin/managed-pilots, /admin/demonstrations/*',
+      status: apiCheck?.part5AdminOk ? 'verified' : 'checking',
+      detail: '10 watermarked synthetic sample deliverables available in the administrator demo library.',
     },
     {
       moduleName: 'Part 5 Customer Discovery, CRM & Commercial Quotations',

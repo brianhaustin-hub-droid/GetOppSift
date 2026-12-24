@@ -154,9 +154,6 @@ export function SolutionsPage({ section = 'overview' }: { section?: SolutionsSec
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5 shrink-0">
-              <LinkButton to="/demonstrations" variant="primary" size="md">
-                Inspect Sample Deliverables
-              </LinkButton>
               <LinkButton to="/product-tour/company" variant="secondary" size="md">
                 Preview Company Workspace
               </LinkButton>

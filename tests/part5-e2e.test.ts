@@ -52,25 +52,13 @@ describe('OppSift Part 5 — End-to-End QA & Commercial Validation Suite', () =>
     assert.equal(health.status, 200);
     assert.equal(health.data.operatingEntity, 'Orvantis Group LLC');
 
-    const demos = await jsonReq('/api/demonstrations');
-    assert.equal(demos.status, 200);
-    assert.equal(demos.data.deliverables.length, 10);
-    assert.equal(
-      demos.data.syntheticPilot.bannerLabel,
-      'OPPSIFT DEMONSTRATION PROJECT — NOT A REAL CUSTOMER ENGAGEMENT',
-    );
-    assert.equal(
-      demos.data.deliverables[0].watermark,
-      'OPPSIFT DEMONSTRATION MATERIAL — SYNTHETIC DATA',
-    );
-    // Must never leak admin financials or CRM data
-    assert.equal(demos.data.financialScenarios, undefined);
-    assert.equal(demos.data.crmOpportunities, undefined);
+    const removedDemoRes = await fetch(`${baseUrl}/api/demonstrations`);
+    assert.equal(removedDemoRes.status, 404);
 
     const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
     assert.equal(sitemapRes.status, 200);
     const xml = await sitemapRes.text();
-    assert.ok(xml.includes('/demonstrations'));
+    assert.ok(!xml.includes('/demonstrations'));
     assert.ok(xml.includes('/trust/quality'));
 
     const badContact = await jsonReq('/api/contact', {

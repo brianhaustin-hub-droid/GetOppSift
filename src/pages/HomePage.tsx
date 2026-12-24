@@ -734,8 +734,8 @@ export function HomePage() {
               <span className="oppsift-gradient-text">human-verified AI?</span>
             </h2>
             <p className="text-base text-[#737B91] max-w-xl mx-auto mb-8">
-              Explore live interactive workflow demonstrations, request a managed AI pilot, or
-              register your domain expertise on OppSift.
+              Explore the interactive Product Tour, request a managed AI pilot, or register your
+              domain expertise on OppSift.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3.5">
               <LinkButton to="/solutions" variant="primary" size="lg">

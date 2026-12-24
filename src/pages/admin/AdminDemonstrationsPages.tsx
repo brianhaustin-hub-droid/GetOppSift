@@ -86,12 +86,6 @@ export function AdminDemonstrationsPage({
       subtitle="Clearly watermarked demonstration artifacts illustrating dataset structure, QA consensus metrics, and delivery packaging without fabricating customer logos or live revenue."
       actions={
         <div className="flex flex-wrap gap-2 print:hidden">
-          <Link
-            to="/demonstrations"
-            className="px-3.5 py-2 rounded-xl border border-[#ECECF5] bg-white text-xs font-semibold text-[#192448] hover:bg-[#F8F8FF]"
-          >
-            View Public /demonstrations Page
-          </Link>
           <Button variant="secondary" size="sm" onClick={() => window.print()}>
             <Printer className="w-3.5 h-3.5" />
             Print / Export

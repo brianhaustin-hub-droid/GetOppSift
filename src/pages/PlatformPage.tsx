@@ -193,8 +193,8 @@ export function PlatformPage() {
               <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">
                 <div className="font-bold text-[#7143EC]">Synthetic Demonstration Material</div>
                 <p className="text-[#475577]">
-                  12-stage pilot walkthrough and 10 sample JSONL/CSV/QA deliverables available at{' '}
-                  <code>/demonstrations</code>, clearly watermarked as synthetic data.
+                  12-stage pilot walkthrough and 10 sample JSONL/CSV/QA deliverables available in the
+                  administrator demo library, clearly watermarked as synthetic data.
                 </p>
               </div>
               <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">
@@ -227,8 +227,8 @@ export function PlatformPage() {
               <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">
                 <div className="font-bold text-[#7143EC]">Synthetic Demonstration Material</div>
                 <p className="text-[#475577]">
-                  12-stage pilot walkthrough and 10 sample JSONL/CSV/QA deliverables available at{' '}
-                  <code>/demonstrations</code>, clearly watermarked as synthetic data.
+                  12-stage pilot walkthrough and 10 sample JSONL/CSV/QA deliverables available in the
+                  administrator demo library, clearly watermarked as synthetic data.
                 </p>
               </div>
               <div className="rounded-2xl bg-white border border-[#ECECF5] p-4 space-y-1">

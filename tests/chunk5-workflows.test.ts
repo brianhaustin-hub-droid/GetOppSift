@@ -611,9 +611,7 @@ describe('Part 7 Chunk 5 — remaining persistent workflows (live, opt-in)', { s
     assert.ok(demoReset.json.workspace.managedPilots.some((p: any) => p.isSyntheticDemo));
     assert.ok(demoReset.json.workspace.sampleDeliverables.length >= 10);
     assert.ok(demoReset.json.workspace.sampleDeliverables.every((d: any) => String(d.watermark).includes('SYNTHETIC')));
-    const publicDemo = await api(null, '/api/demonstrations');
-    assert.equal(publicDemo.status, 200);
-    assert.ok(String(publicDemo.json.banner).includes('SYNTHETIC'));
-    assert.ok(publicDemo.json.syntheticPilot.bannerLabel.includes('NOT A REAL CUSTOMER'));
+    const removedPublicDemo = await api(null, '/api/demonstrations');
+    assert.equal(removedPublicDemo.status, 404);
   });
 });

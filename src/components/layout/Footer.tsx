@@ -35,11 +35,6 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link to="/demonstrations" className="hover:text-[#3B63F5] transition-colors">
-                  Sample Deliverables
-                </Link>
-              </li>
-              <li>
                 <Link to="/how-it-works" className="hover:text-[#3B63F5] transition-colors">
                   How It Works
                 </Link>

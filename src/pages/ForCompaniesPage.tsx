@@ -29,9 +29,6 @@ export function ForCompaniesPage() {
                   Build Your AI Team
                   <ArrowRight className="w-4 h-4" />
                 </LinkButton>
-                <LinkButton to="/demonstrations" variant="secondary" size="md">
-                  Sample Deliverables
-                </LinkButton>
                 <LinkButton to="/request-pilot" variant="ghost" size="md">
                   Request Managed Pilot
                 </LinkButton>

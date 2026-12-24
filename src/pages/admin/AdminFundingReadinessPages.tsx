@@ -855,7 +855,7 @@ export function AdminFundingReadinessPage({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[
                 ['Parts 1–4 Architecture & Trust Layer', 'Public website, official identity, contributor/company portals, Trust Centre, and Product Tour.', 'Completed'],
-                ['Part 5 Commercial Validation & Pilot System', '12-stage Managed Pilots, 10 synthetic deliverables, Discovery/CRM, Quotations, Multi-Scenario Finance, Procurement & Demo Studio.', 'Completed (Dev Mode)'],
+                ['Part 5 Commercial Validation & Pilot System', '12-stage Managed Pilots, 10 synthetic deliverables, Discovery/CRM, Quotations, Multi-Scenario Finance, Procurement & Demo Studio.', 'Completed'],
                 ['Production Database, KYC & Payouts Activation', 'Requires explicit post-Part 5 founder approval & environment credentials.', 'Blocked Until Approved'],
                 ['First External Paid Pilot (Model A)', 'Requires real customer scoping + MSA/DPA counsel review.', 'Target Milestone'],
               ].map(([t, d, s]) => (

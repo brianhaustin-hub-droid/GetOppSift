@@ -109,7 +109,6 @@ import {
   AdminManagedPilotsPage,
   AdminPlatformReadinessPage,
 } from './pages/admin/AdminPilotAndReadinessPages';
-import { PublicDemonstrationsPage } from './pages/PublicDemonstrationsPage';
 import { AdminDemonstrationsPage } from './pages/admin/AdminDemonstrationsPages';
 import {
   AdminCrmPage,
@@ -188,8 +187,6 @@ export default function App() {
                   path="/product-tour/quality"
                   element={<ProductTourPage initialTab="quality" />}
                 />
-                <Route path="/demonstrations" element={<PublicDemonstrationsPage />} />
-                <Route path="/demonstrations" element={<PublicDemonstrationsPage />} />
 
                 {/* Trust and Quality Centre */}
                 <Route path="/trust" element={<TrustCentrePage section="overview" />} />

@@ -2,13 +2,11 @@ import express from 'express';
 import { createApiV1Router } from './api/v1/router';
 import { apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
 import { jsonBodyParser } from './middleware/jsonBody';
-import { getPart5CommercialStore } from './repositories/part5CommercialStore';
 import { getSupabaseConfigStatus } from './config/supabase';
 import { getPublicAppUrl, isPreviewAuthEnabled } from './env';
 import { Opportunity } from '../src/types/opportunity';
 import { getSupabaseAdminClient } from './config/supabase';
 import { mapOpportunityRow } from './repositories/supabasePlatformRepository';
-import { getPublicDemonstrations } from './repositories/supabasePart5Repository';
 import { createContactSubmission } from './repositories/supabaseContactRepository';
 import { consumeContactRateLimit } from './repositories/supabaseRateLimitRepository';
 import { isSupabaseConfigured } from './config/supabase';
@@ -60,62 +58,6 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     });
   });
 
-  // Public synthetic demonstrations (strictly excludes any private admin/CRM/financial data)
-  app.get('/api/demonstrations', async (_req, res) => {
-    let syntheticPilot: Record<string, unknown> | null = null;
-    let deliverables: unknown[] | null = null;
-    try {
-      const persistent = getSupabaseAdminClient() ? await getPublicDemonstrations() : null;
-      if (persistent) {
-        const p = persistent.syntheticPilot;
-        syntheticPilot = {
-          id: p.id,
-          bannerLabel: p.bannerLabel,
-          title: p.title,
-          useCaseCategory: p.useCaseCategory,
-          modality: p.modality,
-          targetTaskCount: p.targetTaskCount,
-          completedTaskCount: p.completedTaskCount,
-          qaMode: p.qaMode,
-          reviewerAgreementPct: p.reviewerAgreementPct,
-          revisionCount: p.revisionCount,
-          deliverableFormat: p.deliverableFormat,
-          closeoutSummary: p.closeoutSummary,
-        };
-        deliverables = persistent.deliverables;
-      }
-    } catch {
-      // Fall back to the built-in synthetic demonstration catalogue.
-    }
-    if (!syntheticPilot || !deliverables) {
-      const part5 = getPart5CommercialStore();
-      const fallbackPilot = part5.managedPilots.find((p) => p.isSyntheticDemo) || null;
-      syntheticPilot = fallbackPilot
-        ? {
-            id: fallbackPilot.id,
-            bannerLabel: fallbackPilot.bannerLabel,
-            title: fallbackPilot.title,
-            useCaseCategory: fallbackPilot.useCaseCategory,
-            modality: fallbackPilot.modality,
-            targetTaskCount: fallbackPilot.targetTaskCount,
-            completedTaskCount: fallbackPilot.completedTaskCount,
-            qaMode: fallbackPilot.qaMode,
-            reviewerAgreementPct: fallbackPilot.reviewerAgreementPct,
-            revisionCount: fallbackPilot.revisionCount,
-            deliverableFormat: fallbackPilot.deliverableFormat,
-            closeoutSummary: fallbackPilot.closeoutSummary,
-          }
-        : null;
-      deliverables = part5.sampleDeliverables;
-    }
-    res.json({
-      ok: true,
-      banner: 'OPPSIFT DEMONSTRATION MATERIAL — SYNTHETIC DATA',
-      syntheticPilot,
-      deliverables,
-    });
-  });
-
   app.get('/api/opportunities', async (req, res) => {
     let persistentOpportunities: Opportunity[] = [];
     const admin = getSupabaseAdminClient();
@@ -123,8 +65,9 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       const { data, error } = await admin
         .from('opportunities')
         .select('*')
-        .eq('publication_status', 'published');
-      if (!error && data && data.length > 0) {
+        .eq('publication_status', 'published')
+        .eq('is_synthetic', false);
+      if (!error && data) {
         persistentOpportunities = data.map((row) => mapOpportunityRow(row as Record<string, unknown>));
       }
     }
@@ -143,7 +86,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     const page = Math.max(1, Number(req.query.page || 1) || 1);
     const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize || 12) || 12));
 
-    const sourceCatalog = persistentOpportunities.length > 0 ? persistentOpportunities : sharedCatalog;
+    const sourceCatalog = persistentOpportunities;
     const publishedOnly = sourceCatalog.filter((item) => item.publicationStatus === 'published');
 
     const filtered = publishedOnly.filter((item) => {
@@ -220,11 +163,9 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
         .select('*')
         .eq('slug', slug)
         .eq('publication_status', 'published')
+        .eq('is_synthetic', false)
         .maybeSingle();
       if (!error && data) match = mapOpportunityRow(data as Record<string, unknown>);
-    }
-    if (!match) {
-      match = sharedCatalog.find((item) => item.slug === slug && item.publicationStatus === 'published');
     }
     if (!match) {
       res.status(404).json({ error: 'Opportunity not found.' });
@@ -374,7 +315,6 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       '/product-tour/company',
       '/product-tour/assessment',
       '/product-tour/quality',
-      '/demonstrations',
       '/trust',
       '/trust/quality',
       '/trust/security',
