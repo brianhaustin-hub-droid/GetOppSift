@@ -387,20 +387,12 @@ export async function updateContributorProfile(
   });
 }
 
-export async function getPortfolio(uid: string, user: {
-  displayName: string;
-  email: string;
-  countryCode?: string;
-}): Promise<ContributorPortfolio> {
-  await getOrCreateContributorProfile({ uid, ...user });
-  const admin = adminClient();
-  const { data: row, error } = await admin
-    .from('contributor_profiles')
-    .select('*')
-    .eq('user_id', uid)
-    .single<Row>();
-  if (error) throw error;
-  const skills = await listSkills(uid);
+function mapPortfolioRow(
+  uid: string,
+  row: Row,
+  user: { displayName: string; email: string; countryCode?: string },
+  skills: Row[],
+): ContributorPortfolio {
   const prefs = obj<Record<string, unknown>>(row.work_preferences, {});
   const inputs = obj<Partial<ContributorPortfolio>>(prefs.portfolio, {});
   const profile = mapContributorProfile(uid, row, user.email, skills);
@@ -449,6 +441,23 @@ export async function getPortfolio(uid: string, user: {
     isPreviewRecord: false,
   };
   return base;
+}
+
+export async function getPortfolio(uid: string, user: {
+  displayName: string;
+  email: string;
+  countryCode?: string;
+}): Promise<ContributorPortfolio> {
+  await getOrCreateContributorProfile({ uid, ...user });
+  const admin = adminClient();
+  const { data: row, error } = await admin
+    .from('contributor_profiles')
+    .select('*')
+    .eq('user_id', uid)
+    .single<Row>();
+  if (error) throw error;
+  const skills = await listSkills(uid);
+  return mapPortfolioRow(uid, row, user, skills);
 }
 
 export async function updatePortfolio(
@@ -3680,19 +3689,29 @@ export async function listOpportunities(publishedOnly = false): Promise<Opportun
 // Admin reads
 
 export async function listAllPortfolios(): Promise<ContributorPortfolio[]> {
-  const { data, error } = await adminClient()
-    .from('contributor_profiles')
-    .select('*')
-    .order('updated_at', { ascending: false });
-  if (error) throw error;
-  const out: ContributorPortfolio[] = [];
-  for (const row of (data || []) as Row[]) {
-    out.push(await getPortfolio(String(row.user_id), {
+  const admin = adminClient();
+  // Batch reads so the admin list does not issue per-profile queries and exhaust
+  // Worker subrequest limits as the contributor base grows.
+  const [profilesRes, skillsRes] = await Promise.all([
+    admin.from('contributor_profiles').select('*').order('updated_at', { ascending: false }),
+    admin.from('contributor_skills').select('*').order('created_at', { ascending: true }),
+  ]);
+  if (profilesRes.error) throw profilesRes.error;
+  if (skillsRes.error) throw skillsRes.error;
+  const skillsByUser = new Map<string, Row[]>();
+  for (const skill of (skillsRes.data || []) as Row[]) {
+    const id = String(skill.user_id);
+    const list = skillsByUser.get(id) || [];
+    list.push(skill);
+    skillsByUser.set(id, list);
+  }
+  return ((profilesRes.data || []) as Row[]).map((row) => {
+    const uid = String(row.user_id);
+    return mapPortfolioRow(uid, row, {
       displayName: String(row.full_name || 'OppSift Contributor'),
       email: '',
-    }));
-  }
-  return out;
+    }, skillsByUser.get(uid) || []);
+  });
 }
 
 export async function listAllOrganizations(): Promise<CompanyOrganization[]> {

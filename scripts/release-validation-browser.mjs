@@ -136,7 +136,13 @@ async function shot(page, name) {
 
 async function checkPage(page, label, route, expectText, opts = {}) {
   const res = await page.goto(route, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForTimeout(opts.wait ?? 3500);
+  if (opts.waitLoaded !== false) {
+    await page.waitForFunction(() => {
+      const t = document.body?.innerText || '';
+      return t.length > 120 && !/Checking (organization )?session|Loading [^\n.]+\.\.\.|Preparing onboarding/i.test(t);
+    }, null, { timeout: 30000 }).catch(() => undefined);
+  }
+  await page.waitForTimeout(opts.wait ?? 600);
   const status = res ? res.status() : 0;
   const body = await page.locator('body').innerText().catch(() => '');
   const okStatus = status > 0 && status < 400;
@@ -148,13 +154,21 @@ async function checkPage(page, label, route, expectText, opts = {}) {
   return { status, ok: okStatus && okText, body, snippet: body.replace(/\s+/g, ' ').slice(0, 180) };
 }
 
-async function cleanupOneUser(label, id) {
-  if (!id) return;
-  await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${id}`, {
-    method: 'DELETE',
-    headers: { apikey: SECRET, Authorization: `Bearer ${SECRET}` },
-  }).catch(() => undefined);
-  console.log(`cleanup auth user ${label}`);
+async function pgQuery(sql) {
+  if (!ACCESS_TOKEN) throw new Error('SUPABASE_ACCESS_TOKEN required for SQL cleanup');
+  const ref = new URL(SUPABASE_URL).hostname.split('.')[0];
+  const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: sql }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`SQL ${res.status}: ${text.slice(0, 400)}`);
+  return text;
+}
+
+function sqlLit(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
 }
 
 async function main() {
@@ -323,6 +337,8 @@ async function main() {
     await publicPage.setViewportSize({ width, height: width <= 390 ? 844 : width <= 768 ? 1024 : 900 });
     for (const [label, route, pattern] of publicRoutes) {
       const result = await checkPage(publicPage, `public ${label}`, route, pattern, {
+        wait: 500,
+        waitLoaded: false,
         screenshot: (width === 1440 || width === 390) && ['home', 'platform', 'opportunities', 'contact', 'login', 'register', 'privacy', 'terms'].includes(label),
         viewport: width === 1440 ? 'desktop' : width === 390 ? 'mobile' : String(width),
       });
@@ -364,7 +380,7 @@ async function main() {
   }
   // Verify profile data persisted and shown in browser.
   const profileShown = await contributorPage.goto('/contributor/profile', { waitUntil: 'domcontentloaded' }).then(async () => {
-    await contributorPage.waitForTimeout(1500);
+    await contributorPage.waitForFunction(() => (document.body?.innerText || '').includes('Release validation contributor'), null, { timeout: 25000 }).catch(() => undefined);
     return (await contributorPage.locator('body').innerText()).includes('Release validation contributor');
   });
   record('persisted contributor profile shown in browser', profileShown, 'headline=Release validation contributor');
@@ -372,58 +388,50 @@ async function main() {
   // Identity verification wizard via real camera path.
   await step('contributor identity wizard with camera capture and submit', async () => {
     await contributorPage.goto('/contributor/verification/identity', { waitUntil: 'domcontentloaded' });
-    await contributorPage.getByRole('heading', { name: /Verify your identity/i }).waitFor({ timeout: 45000 });
-    await contributorPage.getByRole('button', { name: /start verification|continue verification/i }).click();
-    if (await contributorPage.getByRole('heading', { name: /consent before you continue/i }).count()) {
-      const boxes = contributorPage.getByRole('checkbox');
-      for (let i = 0; i < (await boxes.count()); i += 1) await boxes.nth(i).check();
-      await contributorPage.getByRole('button', { name: /continue to country/i }).click();
-    }
-    await contributorPage.getByRole('heading', { name: /select issuing country/i }).waitFor({ timeout: 15000 });
-    const search = contributorPage.getByPlaceholder(/search by name or code/i);
-    if (await search.isEnabled().catch(() => false)) {
-      await search.fill('India');
-      await contributorPage.getByRole('button', { name: /India/i }).first().click();
-    }
-    await contributorPage.getByRole('button', { name: /continue to document/i }).click();
-    await contributorPage.getByRole('heading', { name: /select identity document/i }).waitFor({ timeout: 15000 });
-    const nationalId = contributorPage.getByRole('button', { name: /^National Identity Card/i });
-    if (await nationalId.isEnabled().catch(() => false)) await nationalId.click();
-    await contributorPage.getByRole('button', { name: /continue to instructions/i }).click();
-    await contributorPage.getByText(/Capture guidelines/i).waitFor({ timeout: 15000 });
-    await contributorPage.getByRole('button', { name: /continue to capture/i }).click();
-    const enableCamera = contributorPage.getByRole('button', { name: /enable camera/i });
-    if (await enableCamera.count()) await enableCamera.click();
-    await contributorPage.getByRole('button', { name: /capture front side/i }).waitFor({ timeout: 20000 });
+    await contributorPage.getByRole('button', { name: /Continue to document selection/i }).waitFor({ timeout: 45000 });
+    await contributorPage.getByRole('button', { name: /Continue to document selection/i }).click();
+    await contributorPage.getByRole('heading', { name: /Choose your document/i }).waitFor({ timeout: 15000 });
+    await contributorPage.locator('select').selectOption('GB');
+    await contributorPage.getByRole('button', { name: /^Continue$/ }).click();
+    await contributorPage.getByRole('heading', { name: /Capture your document/i }).waitFor({ timeout: 15000 });
+    await contributorPage.getByRole('button', { name: /Enable camera/i }).click();
+    await contributorPage.getByRole('button', { name: /Capture front side/i }).waitFor({ timeout: 20000 });
     await contributorPage.waitForFunction(() => {
       const v = document.querySelector('video');
       return Boolean(v && v.videoWidth > 0 && v.readyState >= 2);
     }, null, { timeout: 20000 });
-    await contributorPage.getByRole('button', { name: /capture front side/i }).click();
-    await contributorPage.getByAltText(/captured front side preview/i).waitFor({ timeout: 15000 });
-    await contributorPage.getByRole('button', { name: /continue to back side/i }).click();
-    const enableBack = contributorPage.getByRole('button', { name: /enable camera/i });
-    if (await enableBack.count()) await enableBack.click();
-    await contributorPage.getByRole('button', { name: /capture back side/i }).waitFor({ timeout: 20000 });
+    await contributorPage.getByRole('button', { name: /Capture front side/i }).click();
+    await contributorPage.getByRole('button', { name: /Continue to back side/i }).waitFor({ timeout: 15000 });
+    await shot(contributorPage, 'contributor-identity-capture-front-desktop');
+    await contributorPage.getByRole('button', { name: /Continue to back side/i }).click();
+    await contributorPage.getByRole('heading', { name: /Capture the reverse side/i }).waitFor({ timeout: 15000 });
+    await contributorPage.getByRole('button', { name: /Enable camera/i }).click();
+    await contributorPage.getByRole('button', { name: /Capture back side/i }).waitFor({ timeout: 20000 });
     await contributorPage.waitForFunction(() => {
       const v = document.querySelector('video');
       return Boolean(v && v.videoWidth > 0 && v.readyState >= 2);
     }, null, { timeout: 20000 });
-    await contributorPage.getByRole('button', { name: /capture back side/i }).click();
-    await contributorPage.getByAltText(/captured back side preview/i).waitFor({ timeout: 15000 });
-    await contributorPage.getByRole('button', { name: /continue to preview/i }).click();
-    await contributorPage.getByRole('heading', { name: /preview captured document images/i }).waitFor({ timeout: 15000 });
-    await contributorPage.getByRole('button', { name: /continue to final review/i }).click();
-    await contributorPage.getByRole('heading', { name: /review & submit your verification/i }).waitFor({ timeout: 15000 });
-    await contributorPage.getByLabel('Given Names').fill('Release');
-    await contributorPage.getByLabel('Surname / Family Name').fill('Contributor');
-    await contributorPage.getByLabel('Document Number').fill('ID9876543');
+    await contributorPage.getByRole('button', { name: /Capture back side/i }).click();
+    await contributorPage.getByRole('button', { name: /Review document images/i }).waitFor({ timeout: 15000 });
+    await contributorPage.getByRole('button', { name: /Review document images/i }).click();
+    await contributorPage.getByRole('heading', { name: /Review your captures/i }).waitFor({ timeout: 15000 });
+    await contributorPage.getByRole('button', { name: /Confirm images and continue/i }).click();
+    await contributorPage.getByRole('heading', { name: /Confirm the details/i }).waitFor({ timeout: 15000 });
+    await contributorPage.getByPlaceholder('Full legal name').fill('Release Contributor');
+    await contributorPage.getByPlaceholder('Enter document number').fill('ID9876543');
+    await contributorPage.getByRole('button', { name: /Save and continue/i }).click();
+    await contributorPage.getByRole('heading', { name: /Review and submit your verification/i }).waitFor({ timeout: 15000 });
     await contributorPage.getByRole('checkbox').check();
-    await contributorPage.getByRole('button', { name: /confirm & submit for review/i }).click();
-    await contributorPage.getByRole('heading', { name: 'Identity Verification Status' }).waitFor({ timeout: 30000 });
-    const caseRes = await api(contributorToken, 'GET', '/api/v1/contributor/verification/identity/case');
-    const caseRow = caseRes.json?.case;
-    if (!caseRow || caseRow.status !== 'data_extracted' || caseRow.submissionCount !== 1) {
+    await contributorPage.getByRole('button', { name: /Submit verification/i }).click();
+    await contributorPage.waitForFunction(() => /Verification status|Identity verification approved|Additional review required|Your identity has been verified/i.test(document.body?.innerText || ''), null, { timeout: 45000 });
+    let caseRow = null;
+    for (let i = 0; i < 20; i += 1) {
+      const caseRes = await api(contributorToken, 'GET', '/api/v1/contributor/verification/identity/case');
+      caseRow = caseRes.json?.case;
+      if (caseRow?.submissionCount === 1 && caseRow?.submittedAt) break;
+      await contributorPage.waitForTimeout(1000);
+    }
+    if (!caseRow || caseRow.submissionCount !== 1 || !caseRow.submittedAt) {
       throw new Error(`Persisted case mismatch: ${JSON.stringify(caseRow).slice(0, 300)}`);
     }
     created.caseId = caseRow.id;
@@ -460,10 +468,11 @@ async function main() {
     await step('admin case review page shows history and SLA eligibility', async () => {
       await adminPage.goto(`/admin/identity/${created.caseId}`, { waitUntil: 'domcontentloaded' });
       await adminPage.getByRole('heading', { name: /Review identity case/i }).waitFor({ timeout: 45000 });
-      await adminPage.waitForTimeout(1500);
+      await adminPage.waitForFunction(() => /Automated SLA processing/i.test(document.body?.innerText || ''), null, { timeout: 30000 }).catch(() => undefined);
+      await adminPage.waitForTimeout(500);
       const text = await adminPage.locator('body').innerText();
       if (!/Case history/i.test(text)) throw new Error('Case history section missing');
-      if (!/Automated SLA processing/i.test(text)) throw new Error('SLA section missing');
+      if (!/Automated SLA processing/i.test(text)) throw new Error(`SLA section missing: ${text.replace(/\s+/g, ' ').slice(0, 400)}`);
       if (!/Request fresh submission/i.test(text)) throw new Error('Request fresh submission option missing');
       await shot(adminPage, 'admin-identity-review-desktop');
       return `case=${created.caseId}`;
@@ -551,31 +560,55 @@ async function main() {
 async function cleanup() {
   try {
     if (browser) await browser.close().catch(() => undefined);
-    if (created.invitationId) await serviceRest('DELETE', `project_invitations?id=eq.${created.invitationId}`).catch(() => undefined);
-    if (created.projectId) {
-      await serviceRest('DELETE', `task_batches?project_id=eq.${created.projectId}`).catch(() => undefined);
-      await serviceRest('DELETE', `company_projects?id=eq.${created.projectId}`).catch(() => undefined);
-    }
-    if (created.organizationId) {
-      await serviceRest('DELETE', `organization_invitations?organization_id=eq.${created.organizationId}`).catch(() => undefined);
-      await serviceRest('DELETE', `organization_members?organization_id=eq.${created.organizationId}`).catch(() => undefined);
-      await serviceRest('DELETE', `organizations?id=eq.${created.organizationId}`).catch(() => undefined);
-    }
-    if (created.opportunityId) {
-      if (created.users?.[0]) await serviceRest('DELETE', `opportunity_applications?opportunity_id=eq.${created.opportunityId}&contributor_id=eq.${created.users[0]}`).catch(() => undefined);
-      await serviceRest('DELETE', `opportunities?id=eq.${created.opportunityId}`).catch(() => undefined);
-    }
-    if (created.users) {
-      for (const uid of created.users) {
-        await serviceRest('DELETE', `audit_logs?actor_id=eq.${uid}`).catch(() => undefined);
-        await serviceRest('DELETE', `user_roles?user_id=eq.${uid}`).catch(() => undefined);
-      }
-    }
+    const emails = Object.values(created.emails || {}).map(sqlLit);
+    const ids = (created.users || []).map(sqlLit);
+    const userIds = ids.length ? `ARRAY[${ids.join(',')}]::uuid[]` : 'ARRAY[]::uuid[]';
+    const userIdsText = ids.length ? `ARRAY[${ids.join(',')}]::text[]` : 'ARRAY[]::text[]';
+    const userEmails = emails.length ? `ARRAY[${emails.join(',')}]::text[]` : 'ARRAY[]::text[]';
+    const projectId = created.projectId ? sqlLit(created.projectId) : null;
+    const orgId = created.organizationId ? sqlLit(created.organizationId) : null;
+    const oppId = created.opportunityId ? sqlLit(created.opportunityId) : null;
+    const statements = [];
+    statements.push('SET LOCAL session_replication_role = replica;');
+    statements.push(`DO $$ DECLARE r record; BEGIN
+      FOR r IN SELECT tc.table_schema, tc.table_name, kcu.column_name
+        FROM information_schema.table_constraints tc
+        JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema
+        JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name=tc.constraint_name AND ccu.table_schema=tc.table_schema
+        WHERE tc.constraint_type='FOREIGN KEY' AND tc.table_schema='public' AND ccu.table_name='app_users' AND ccu.column_name='id'
+      LOOP
+        IF r.table_name NOT IN ('app_users', 'company_projects', 'organizations', 'opportunities') THEN
+          EXECUTE format('DELETE FROM %I.%I WHERE %I::text = ANY($1)', r.table_schema, r.table_name, r.column_name) USING ${userIdsText};
+        END IF;
+      END LOOP;
+      FOR r IN SELECT tc.table_schema, tc.table_name, kcu.column_name
+        FROM information_schema.table_constraints tc
+        JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema
+        JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name=tc.constraint_name AND ccu.table_schema=tc.table_schema
+        WHERE tc.constraint_type='FOREIGN KEY' AND tc.table_schema='public' AND ccu.table_name='company_projects' AND ccu.column_name='id'
+      LOOP
+        ${created.projectId ? `EXECUTE format('DELETE FROM %I.%I WHERE %I::text = $1', r.table_schema, r.table_name, r.column_name) USING '${created.projectId}';` : ''}
+      END LOOP;
+      FOR r IN SELECT tc.table_schema, tc.table_name, kcu.column_name
+        FROM information_schema.table_constraints tc
+        JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema
+        JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name=tc.constraint_name AND ccu.table_schema=tc.table_schema
+        WHERE tc.constraint_type='FOREIGN KEY' AND tc.table_schema='public' AND ccu.table_name='organizations' AND ccu.column_name='id'
+      LOOP
+        ${created.organizationId ? `EXECUTE format('DELETE FROM %I.%I WHERE %I::text = $1', r.table_schema, r.table_name, r.column_name) USING '${created.organizationId}';` : ''}
+      END LOOP;
+    END $$;`);
+    if (projectId) statements.push(`DELETE FROM company_projects WHERE id = ${projectId};`);
+    if (orgId) statements.push(`DELETE FROM organizations WHERE id = ${orgId};`);
+    if (oppId) statements.push(`DELETE FROM opportunities WHERE id = ${oppId};`);
+    statements.push(`DELETE FROM audit_logs WHERE actor_email = ANY(${userEmails}) OR actor_id = ANY(${userIds});`);
+    statements.push(`DELETE FROM app_users WHERE id = ANY(${userIds});`);
+    statements.push('SET LOCAL session_replication_role = origin;');
+    statements.push(`DELETE FROM auth.users WHERE id = ANY(${userIds}) OR email = ANY(${userEmails});`);
+    await pgQuery(`BEGIN; ${statements.join('\n')} COMMIT;`);
+    console.log('cleanup SQL completed');
   } catch (error) {
     console.error('cleanup warning:', error instanceof Error ? error.message : String(error));
-  }
-  for (const [label, user] of Object.entries(state)) {
-    if (user?.id) await cleanupOneUser(label, user.id);
   }
   results.cleanup = { usersRemoved: created.users || [], organizationId: created.organizationId || null, projectId: created.projectId || null, opportunityId: created.opportunityId || null, invitationId: created.invitationId || null };
 }
