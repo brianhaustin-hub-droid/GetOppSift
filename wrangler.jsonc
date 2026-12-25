@@ -31,7 +31,9 @@
     "OPPSIFT_PLATFORM_ENV": "production",
     "APP_URL": "https://getoppsift.com",
     "SUPABASE_URL": "https://yelrofltqtqopilosxqt.supabase.co",
-    "IDENTITY_VERIFICATION_PROVIDER": "oppsift_first_party"
+    "IDENTITY_VERIFICATION_PROVIDER": "oppsift_first_party",
+    // SLA processing stays paused until account classification and processors are verified.
+    "IDENTITY_SLA_PAUSED": "true"
   },
   "env": {
     // Staging Worker. Deployed from the feature branch by the GitHub Actions
@@ -44,9 +46,9 @@
       },
       "vars": {
         "NODE_ENV": "production",
-        "OPPSIFT_PLATFORM_ENV": "production",
-        "SUPABASE_URL": "https://yelrofltqtqopilosxqt.supabase.co",
-        "IDENTITY_VERIFICATION_PROVIDER": "oppsift_first_party"
+        "OPPSIFT_PLATFORM_ENV": "staging",
+        "IDENTITY_VERIFICATION_PROVIDER": "oppsift_first_party",
+        "IDENTITY_SLA_PAUSED": "true"
       }
     }
   }

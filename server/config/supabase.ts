@@ -33,6 +33,25 @@ export interface SupabaseConfigStatus {
   invalidKeys: SupabaseConfigProblem[];
 }
 
+const PRODUCTION_SUPABASE_PROJECT_REF = 'yelrofltqtqopilosxqt';
+
+/** Staging must never silently use the production Supabase project. */
+export function isStagingEnvironment(): boolean {
+  const raw = (process.env.OPPSIFT_PLATFORM_ENV || process.env.OPPSIFT_DEPLOY_ENV || process.env.WORKER_ENV || '')
+    .trim()
+    .toLowerCase();
+  return raw === 'staging';
+}
+
+export function pointsToProductionSupabase(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === `${PRODUCTION_SUPABASE_PROJECT_REF}.supabase.co`;
+  } catch {
+    return false;
+  }
+}
+
 const REQUIRED_KEYS = [
   'SUPABASE_URL',
   'SUPABASE_PUBLISHABLE_KEY',
@@ -174,6 +193,12 @@ export function getSupabaseConfigStatus(): SupabaseConfigStatus {
 
   validateSupabaseUrl(cfg.url, invalidKeys);
   if (!cfg.url) missingKeys.push('SUPABASE_URL');
+  if (isStagingEnvironment() && cfg.url && pointsToProductionSupabase(cfg.url)) {
+    invalidKeys.push({
+      key: 'SUPABASE_URL',
+      message: 'Staging must not use the production Supabase project (fail closed).',
+    });
+  }
 
   validateKey(
     cfg.publishableKey,

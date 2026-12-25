@@ -6,7 +6,7 @@ import { getPublicAppUrl } from '../env';
 import { assessRisk } from './identity/riskEngine';
 import { createDeletionReceipt, DELETABLE_CATEGORIES } from './identity/deletion';
 import { isEncryptionAvailable, encryptBuffer } from './identity/encryption';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getCountry, getProfilesForCountry, supportLevelFor, COUNTRIES, DOCUMENT_PROFILES, SUPPORT_LEVEL_LABEL } from './identity/countries';
 import { parseMrz, validateMrz, type MrzFields, type MrzValidation } from './identity/mrz';
 import { compareNames } from './identity/nameNormalization';
@@ -34,6 +34,31 @@ const ALLOWED_DOCUMENT_TYPE_SET = new Set<string>(ALLOWED_DOCUMENT_TYPES);
 const TERMINAL_STATUSES = new Set(['verified', 'failed']);
 const SUBMITTED_STATUSES = ['data_extracted', 'structural_validated', 'integrity_checked', 'manual_review_required'];
 const SLA_WARNING_WINDOW_MS = 4 * 60 * 60 * 1000;
+const REVIEW_PERIOD_MS = 24 * 60 * 60 * 1000;
+const SLA_UNPAUSED_VALUES = new Set(['false', '0', 'off', 'no']);
+
+/**
+ * Production control: IDENTITY_SLA_PAUSED.
+ * Safe default: paused unless explicitly set to a false-like value.
+ * Only approaching-deadline and overdue processing are paused; evidence cleanup always runs.
+ */
+export function isIdentitySlaPaused(): boolean {
+  const raw = (process.env.IDENTITY_SLA_PAUSED ?? '').trim().toLowerCase();
+  return !SLA_UNPAUSED_VALUES.has(raw);
+}
+
+/** Review deadline starts when a submission succeeds, not when a draft is created. */
+export function computeReviewDeadline(submittedAt: Date = new Date()): string {
+  return new Date(submittedAt.getTime() + REVIEW_PERIOD_MS).toISOString();
+}
+
+/** Deterministic, uniquely scoped admin email idempotency key (well under 256 chars). */
+export function adminAlertIdempotencyKey(title: string, caseIds: string[]): string {
+  const digest = createHash('sha256')
+    .update(`${title}\n${[...caseIds].sort().join(',')}`)
+    .digest('hex');
+  return `identity-admin:${digest}`;
+}
 
 export interface IdentityCase {
   id: string;
@@ -217,7 +242,8 @@ export async function createCase(
       status: 'not_started',
       assurance_level: 'none',
       consent_reference: consentReference || null,
-      decision_due_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      submitted_at: null,
+      decision_due_at: null,
     })
     .select('*')
     .single();
@@ -303,6 +329,14 @@ export async function submitExtracted(
     imageQualitySufficient: undefined,
   });
 
+  // A successful submission starts (or restarts, after correction) the 24-hour review period.
+  const submittedAt = new Date();
+  const submittedIso = submittedAt.toISOString();
+  const priorSubmissions = Number((row as any).submission_count || 0);
+  const submissionEventType = priorSubmissions > 0 || String(row.decision_outcome || '') === 'correction_required'
+    ? 'resubmitted'
+    : 'submitted';
+
   const { data, error } = await c
     .from('identity_verification_cases')
     .update({
@@ -313,13 +347,30 @@ export async function submitExtracted(
       status: 'data_extracted',
       assurance_level: 'extraction',
       risk_outcome: risk.outcome,
-      updated_at: new Date().toISOString(),
+      submitted_at: submittedIso,
+      decision_due_at: computeReviewDeadline(submittedAt),
+      sla_warned_at: null,
+      submission_count: priorSubmissions + 1,
+      updated_at: submittedIso,
     })
     .eq('id', caseId)
     .eq('user_id', userId)
     .select('*')
     .single();
   if (error || !data) throw httpError(error?.message || 'update_failed', 500, 'update_failed');
+
+  // Preserve submission history (best effort; the submission itself is already persisted).
+  try {
+    const { error: eventError } = await c.from('identity_submission_events').insert({
+      case_id: caseId,
+      user_id: userId,
+      event_type: submissionEventType,
+      submitted_at: submittedIso,
+    });
+    if (eventError) console.error('Identity submission event persist failed:', eventError.message);
+  } catch (eventFailure) {
+    console.error('Identity submission event persist failed:', eventFailure instanceof Error ? eventFailure.message : 'unknown error');
+  }
 
   // Persist signals. Replace earlier signals for this case so retries do not duplicate rows.
   const { error: clearError } = await c.from('identity_verification_signals').delete().eq('case_id', caseId);
@@ -564,15 +615,17 @@ async function listAdminContacts(c: ReturnType<typeof admin>): Promise<Array<{ i
 async function alertAdmins(c: ReturnType<typeof admin>, title: string, summary: string, detail: string, caseIds: string[]): Promise<void> {
   try {
     const admins = await listAdminContacts(c);
+    const eventKey = adminAlertIdempotencyKey(title, caseIds);
     for (const adminUser of admins) {
-      const { error } = await c.from('notifications').insert({
+      const { error } = await c.from('notifications').upsert({
         recipient_user_id: adminUser.id,
         category: 'verification',
         title,
         summary,
         detail,
         action_href: '/admin/identity',
-      });
+        event_key: eventKey,
+      }, { onConflict: 'recipient_user_id,event_key', ignoreDuplicates: true });
       if (error) console.error('Identity admin notification failed:', error.message);
       if (adminUser.email && isEmailConfigured()) {
         try {
@@ -582,7 +635,7 @@ async function alertAdmins(c: ReturnType<typeof admin>, title: string, summary: 
             subject: content.subject,
             html: content.html,
             text: content.text,
-            idempotencyKey: `identity-admin:${title}:${caseIds.join(',')}`,
+            idempotencyKey: eventKey,
           });
         } catch (emailError) {
           console.error('Identity admin email failed:', emailError instanceof Error ? emailError.message : 'unknown error');
@@ -594,99 +647,86 @@ async function alertAdmins(c: ReturnType<typeof admin>, title: string, summary: 
   }
 }
 
-/** Flags submitted cases that are close to the 24-hour deadline. Runs once per case. */
-export async function processApproachingDeadlines(): Promise<{ warned: number }> {
+/** Flags submitted cases that are close to the 24-hour deadline. DB-level eligibility, batched, idempotent. */
+export async function processApproachingDeadlines(): Promise<{ warned: number; paused?: boolean }> {
+  if (isIdentitySlaPaused()) {
+    console.log(JSON.stringify({ level: 'info', job: 'identity_sla_approaching', skipped: true, reason: 'identity_sla_paused' }));
+    return { warned: 0, paused: true };
+  }
   const c = admin();
   const now = new Date();
   const nowIso = now.toISOString();
   const windowEnd = new Date(now.getTime() + SLA_WARNING_WINDOW_MS).toISOString();
-  const { data, error } = await c
-    .from('identity_verification_cases')
-    .select('id, decision_due_at, sla_warned_at, decision_outcome')
-    .in('status', SUBMITTED_STATUSES)
-    .is('final_decision_at', null)
-    .is('sla_warned_at', null)
-    .gt('decision_due_at', nowIso)
-    .lt('decision_due_at', windowEnd);
-  if (error) throw httpError(error.message, 500, 'sla_warning_load_failed');
-
-  const dueIds: string[] = [];
-  for (const row of data || []) {
-    // Cases waiting for the contributor to correct details are not reviewer delays.
-    if (row.decision_outcome === 'correction_required') continue;
-    const { error: updateError } = await c
-      .from('identity_verification_cases')
-      .update({ sla_warned_at: nowIso, updated_at: nowIso })
-      .eq('id', row.id)
-      .is('sla_warned_at', null);
-    if (updateError) {
-      console.error('Identity SLA warning update failed:', updateError.message);
-      continue;
-    }
-    dueIds.push(String(row.id));
-  }
-  if (dueIds.length > 0) {
+  // Eligibility (active, non-synthetic, NULL-safe, rechecked during update) is enforced in SQL.
+  const { data, error } = await c.rpc('process_identity_approaching_cases', {
+    p_now: nowIso,
+    p_window_end: windowEnd,
+  });
+  if (error) throw httpError(error.message, 500, 'sla_warning_update_failed');
+  const warnedIds = (Array.isArray(data) ? data : []).map((r: any) => String(r.id));
+  if (warnedIds.length > 0) {
     await alertAdmins(
       c,
       'Identity cases due within 4 hours',
-      `${dueIds.length} case(s) approach the 24-hour decision deadline`,
+      `${warnedIds.length} case(s) approach the 24-hour decision deadline`,
       'Open the identity review queue and decide these cases before the deadline.',
-      dueIds,
+      warnedIds,
     );
   }
-  return { warned: dueIds.length };
+  return { warned: warnedIds.length };
 }
 
-/** Escalates submitted cases that passed the 24-hour deadline. Runs once per case. */
-export async function processOverdueCases(): Promise<{ processed: number }> {
+/** Escalates submitted cases that passed the 24-hour deadline. DB-level eligibility, batched, idempotent, NULL-safe. */
+export async function processOverdueCases(): Promise<{ processed: number; paused?: boolean }> {
+  if (isIdentitySlaPaused()) {
+    console.log(JSON.stringify({ level: 'info', job: 'identity_sla_overdue', skipped: true, reason: 'identity_sla_paused' }));
+    return { processed: 0, paused: true };
+  }
   const c = admin();
-  const now = new Date().toISOString();
-  const { data, error } = await c
-    .from('identity_verification_cases')
-    .select('id, user_id, decision_outcome')
-    .in('status', SUBMITTED_STATUSES)
-    .is('final_decision_at', null)
-    .lt('decision_due_at', now);
-  if (error) throw httpError(error.message, 500, 'overdue_load_failed');
+  const nowIso = new Date().toISOString();
+  // DB-level eligibility: active non-synthetic accounts, NULL-safe outcome check, rechecked during update.
+  const { data, error } = await c.rpc('process_identity_overdue_cases', { p_now: nowIso });
+  if (error) throw httpError(error.message, 500, 'overdue_update_failed');
+  const updatedRows = (Array.isArray(data) ? data : []) as Array<{ id: string; user_id: string }>;
+  if (updatedRows.length === 0) return { processed: 0 };
 
-  const overdueIds: string[] = [];
-  for (const row of data || []) {
-    if (row.decision_outcome === 'overdue' || row.decision_outcome === 'correction_required') continue;
-    const { error: updateError } = await c
-      .from('identity_verification_cases')
-      .update({
-        status: 'manual_review_required',
-        assurance_level: 'reviewed',
-        decision_outcome: 'overdue',
-        updated_at: now,
-      })
-      .eq('id', row.id)
-      .neq('decision_outcome', 'overdue');
-    if (updateError) {
-      console.error('Identity overdue update failed:', updateError.message);
-      continue;
+  const updatedIds = updatedRows.map((r) => String(r.id));
+  const notificationRows = updatedRows.map((r) => ({
+    recipient_user_id: String(r.user_id),
+    category: 'verification',
+    title: 'Your identity submission is undergoing additional review.',
+    summary: `Case ${r.id} · review delayed`,
+    detail: 'We were unable to complete review within 24 hours. Your case is preserved and prioritised.',
+    action_href: '/contributor/verification',
+    event_key: `identity-overdue:${r.id}`,
+  }));
+
+  // Idempotent at the database level: unique (recipient_user_id, event_key).
+  const { error: notifyError } = await c
+    .from('notifications')
+    .upsert(notificationRows, { onConflict: 'recipient_user_id,event_key', ignoreDuplicates: true });
+  if (notifyError) {
+    console.error('Identity overdue notification batch failed:', notifyError.message);
+    for (const row of notificationRows) {
+      try {
+        const { error } = await c
+          .from('notifications')
+          .upsert(row, { onConflict: 'recipient_user_id,event_key', ignoreDuplicates: true });
+        if (error) console.error('Identity overdue notification failed:', error.message);
+      } catch (perCaseError) {
+        console.error('Identity overdue notification failed:', perCaseError instanceof Error ? perCaseError.message : 'unknown error');
+      }
     }
-    overdueIds.push(String(row.id));
-    const { error: notifyError } = await c.from('notifications').insert({
-      recipient_user_id: row.user_id,
-      category: 'verification',
-      title: 'Your identity submission is undergoing additional review.',
-      summary: `Case ${row.id} · review delayed`,
-      detail: 'We were unable to complete review within 24 hours. Your case is preserved and prioritised.',
-      action_href: '/contributor/verification',
-    });
-    if (notifyError) console.error('Identity overdue notification failed:', notifyError.message);
   }
-  if (overdueIds.length > 0) {
-    await alertAdmins(
-      c,
-      'Identity cases overdue for decision',
-      `${overdueIds.length} case(s) passed the 24-hour decision deadline`,
-      'Escalate these overdue identity cases and record a decision as soon as possible.',
-      overdueIds,
-    );
-  }
-  return { processed: overdueIds.length };
+
+  await alertAdmins(
+    c,
+    'Identity cases overdue for decision',
+    `${updatedIds.length} case(s) passed the 24-hour decision deadline`,
+    'Escalate these overdue identity cases and record a decision as soon as possible.',
+    updatedIds,
+  );
+  return { processed: updatedIds.length };
 }
 
 /**
@@ -695,17 +735,27 @@ export async function processOverdueCases(): Promise<{ processed: number }> {
  */
 export async function runIdentityScheduler(): Promise<{
   cleanup: { deletedRecords: number; deletedObjects: number; failedRecords: number } | { error: string };
-  warnings: { warned: number } | { error: string };
-  overdue: { processed: number } | { error: string };
+  warnings: { warned: number } | { skipped: true; reason: string } | { error: string };
+  overdue: { processed: number } | { skipped: true; reason: string } | { error: string };
+  slaPaused: boolean;
 }> {
   const toError = (error: unknown) => ({ error: error instanceof Error ? error.message : 'unknown_error' });
+  const slaPaused = isIdentitySlaPaused();
   let cleanup: any;
   let warnings: any;
   let overdue: any;
+  // Evidence retention cleanup always runs, even while SLA processing is paused.
   try { cleanup = await cleanupExpiredEvidence(); } catch (error) { cleanup = toError(error); }
-  try { warnings = await processApproachingDeadlines(); } catch (error) { warnings = toError(error); }
-  try { overdue = await processOverdueCases(); } catch (error) { overdue = toError(error); }
-  return { cleanup, warnings, overdue };
+  if (slaPaused) {
+    warnings = { skipped: true, reason: 'identity_sla_paused' };
+    overdue = { skipped: true, reason: 'identity_sla_paused' };
+    console.log(JSON.stringify({ level: 'info', job: 'identity_scheduler', slaPaused: true, message: 'SLA processing paused; evidence cleanup ran' }));
+  } else {
+    try { warnings = await processApproachingDeadlines(); } catch (error) { warnings = toError(error); }
+    try { overdue = await processOverdueCases(); } catch (error) { overdue = toError(error); }
+    console.log(JSON.stringify({ level: 'info', job: 'identity_scheduler', slaPaused: false }));
+  }
+  return { cleanup, warnings, overdue, slaPaused };
 }
 
 export async function uploadEvidence(

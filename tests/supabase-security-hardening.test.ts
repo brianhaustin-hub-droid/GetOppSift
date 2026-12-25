@@ -242,6 +242,7 @@ describe('OppSift Part 6.2 — Supabase security hardening', () => {
       '202612210017_identity_verification.sql',
       '202612230018_identity_verification_sla.sql',
       '202612240019_identity_verification_hardening.sql',
+      '202612250020_production_readiness.sql',
     ]);
   });
 

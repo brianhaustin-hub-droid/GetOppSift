@@ -1817,6 +1817,7 @@ export async function listNotifications(uid: string): Promise<NotificationItem[]
     .from('notifications')
     .select('*')
     .eq('recipient_user_id', uid)
+    .is('superseded_at', null)
     .order('created_at', { ascending: false });
   if (error) throw error;
   return ((data || []) as Row[]).map((r) => ({
