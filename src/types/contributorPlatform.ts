@@ -132,6 +132,10 @@ export interface IdentityVerificationCase {
   consentReference?: string | null;
   decisionDueAt?: string | null;
   decisionOutcome?: string | null;
+  submittedAt?: string | null;
+  finalDecisionAt?: string | null;
+  slaWarnedAt?: string | null;
+  submissionCount?: number;
   createdAt: string;
   updatedAt: string;
 }

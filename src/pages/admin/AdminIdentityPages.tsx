@@ -29,6 +29,63 @@ interface AdminIdentityCase {
   assignedReviewer?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  submittedAt?: string | null;
+  decisionDueAt?: string | null;
+  decisionOutcome?: string | null;
+  finalDecisionAt?: string | null;
+  slaWarnedAt?: string | null;
+  submissionCount?: number;
+}
+
+interface AdminIdentityDecision {
+  id?: string;
+  decision?: string;
+  reason_code?: string | null;
+  notes?: string | null;
+  created_at?: string;
+}
+
+interface AdminIdentitySubmissionEvent {
+  id?: string;
+  event_type?: string;
+  submitted_at?: string;
+  submission_count?: number | null;
+}
+
+interface AdminIdentitySla {
+  approachingEligible: boolean;
+  overdueEligible: boolean;
+  approachingReasons: string[];
+  overdueReasons: string[];
+  reasons: string[];
+}
+
+function slaReasonLabel(reason: string): string {
+  switch (reason) {
+    case 'account_not_active':
+      return 'Account is not active.';
+    case 'account_synthetic':
+      return 'Account is marked synthetic.';
+    case 'final_status_reached':
+    case 'final_decision_recorded':
+      return 'Case already has a final decision.';
+    case 'status_not_eligible':
+      return 'Case status is outside the eligible review states.';
+    case 'correction_required':
+      return 'Awaiting contributor resubmission after a correction request.';
+    case 'already_overdue':
+      return 'Already escalated as overdue for this submission cycle.';
+    case 'missing_submitted_at':
+      return 'No trustworthy submission timestamp on record.';
+    case 'missing_decision_due_at':
+      return 'No decision due date on record.';
+    case 'deadline_not_submission_based':
+      return 'Deadline is not 24 hours after the recorded submission.';
+    case 'approaching_warning_already_sent':
+      return 'Approaching-deadline warning already sent for this cycle.';
+    default:
+      return reason.replace(/_/g, ' ');
+  }
 }
 
 interface AdminIdentitySignal {
@@ -93,7 +150,7 @@ function formatStatusLabel(status: string): string {
   }
 }
 
-function computeSla(isoTimestamp?: string, status?: string): {
+function computeSla(submittedAt?: string | null, decisionDueAt?: string | null, status?: string): {
   label: string;
   dueLabel: string;
   state: 'closed' | 'ok' | 'due_soon' | 'overdue' | 'unknown';
@@ -101,14 +158,15 @@ function computeSla(isoTimestamp?: string, status?: string): {
   if (status === 'verified' || status === 'approved' || status === 'rejected' || status === 'failed') {
     return { label: 'Closed', dueLabel: '—', state: 'closed' };
   }
-  if (!isoTimestamp) {
-    return { label: '—', dueLabel: 'No submission timestamp', state: 'unknown' };
+  if (!submittedAt) {
+    return { label: 'Excluded', dueLabel: 'No trustworthy submission timestamp', state: 'unknown' };
   }
-  const submittedMs = Date.parse(isoTimestamp);
+  const submittedMs = Date.parse(submittedAt);
   if (Number.isNaN(submittedMs)) {
-    return { label: '—', dueLabel: 'Invalid timestamp', state: 'unknown' };
+    return { label: 'Excluded', dueLabel: 'Invalid submission timestamp', state: 'unknown' };
   }
-  const dueMs = submittedMs + SLA_HOURS * 60 * 60 * 1000;
+  const recordedDueMs = decisionDueAt ? Date.parse(decisionDueAt) : Number.NaN;
+  const dueMs = Number.isNaN(recordedDueMs) ? submittedMs + SLA_HOURS * 60 * 60 * 1000 : recordedDueMs;
   const remainingMs = dueMs - Date.now();
   const dueLabel = `Due ${formatInternationalDate(new Date(dueMs).toISOString())}`;
 
@@ -144,6 +202,9 @@ export function AdminIdentityVerificationPage() {
   const [receipts, setReceipts] = useState<any[]>([]);
   const [selected, setSelected] = useState<AdminIdentityCase | null>(null);
   const [signals, setSignals] = useState<AdminIdentitySignal[]>([]);
+  const [decisions, setDecisions] = useState<AdminIdentityDecision[]>([]);
+  const [submissionEvents, setSubmissionEvents] = useState<AdminIdentitySubmissionEvent[]>([]);
+  const [slaDetail, setSlaDetail] = useState<AdminIdentitySla | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   // Queue filters (Screen 17)
@@ -186,6 +247,9 @@ export function AdminIdentityVerificationPage() {
     if (!caseId) {
       setSelected(null);
       setSignals([]);
+      setDecisions([]);
+      setSubmissionEvents([]);
+      setSlaDetail(null);
       return;
     }
     const existing = cases.find((x) => x.id === caseId) || null;
@@ -193,12 +257,21 @@ export function AdminIdentityVerificationPage() {
     setDetailLoading(true);
     setReasonNotes('');
     setNotesError(null);
-    platformApiFetch<{ case: AdminIdentityCase; signals: AdminIdentitySignal[] }>(
+    platformApiFetch<{
+      case: AdminIdentityCase;
+      signals: AdminIdentitySignal[];
+      decisions?: AdminIdentityDecision[];
+      submissionEvents?: AdminIdentitySubmissionEvent[];
+      sla?: AdminIdentitySla | null;
+    }>(
       `/api/v1/admin/identity/cases/${caseId}`,
       { token: sessionToken },
     ).then((r) => {
       if (r.data?.case) setSelected(r.data.case);
       setSignals(r.data?.signals || []);
+      setDecisions(r.data?.decisions || []);
+      setSubmissionEvents(r.data?.submissionEvents || []);
+      setSlaDetail(r.data?.sla || null);
       setDetailLoading(false);
     });
   }, [caseId, cases, sessionToken]);
@@ -217,7 +290,7 @@ export function AdminIdentityVerificationPage() {
     let overdue = 0;
     let manual = 0;
     for (const c of cases) {
-      const sla = computeSla(c.createdAt, c.status);
+      const sla = computeSla(c.submittedAt, c.decisionDueAt, c.status);
       if (sla.state !== 'closed') open += 1;
       if (sla.state === 'due_soon') dueSoon += 1;
       if (sla.state === 'overdue') overdue += 1;
@@ -308,7 +381,7 @@ export function AdminIdentityVerificationPage() {
       );
     }
 
-    const sla = computeSla(selected.createdAt, selected.status);
+    const sla = computeSla(selected.submittedAt, selected.decisionDueAt, selected.status);
     const displaySignals =
       signals.length > 0
         ? signals
@@ -355,9 +428,9 @@ export function AdminIdentityVerificationPage() {
                 </h2>
                 <p className="text-xs text-[#737B91]">
                   Case <span className="font-mono-data">{maskCaseId(selected.id)}</span>
-                  {selected.createdAt
-                    ? ` · Submitted ${formatInternationalDate(selected.createdAt)}`
-                    : ''}
+                  {selected.submittedAt
+                    ? ` · Submitted ${formatInternationalDate(selected.submittedAt)}`
+                    : ' · No submission timestamp'}
                 </p>
               </div>
               <StatusTag
@@ -385,6 +458,69 @@ export function AdminIdentityVerificationPage() {
                 </span>
                 <span className="text-xs text-[#737B91]">{sla.dueLabel}</span>
               </div>
+            </div>
+
+            {/* Automated SLA eligibility and reasons */}
+            {slaDetail && (
+              <div className="rounded-xl border border-[#ECECF5] bg-[#F8F8FF] p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#737B91]">
+                    Automated SLA processing
+                  </span>
+                  <StatusTag
+                    label={slaDetail.approachingEligible || slaDetail.overdueEligible ? 'Eligible' : 'Excluded'}
+                    tone={slaDetail.approachingEligible || slaDetail.overdueEligible ? 'success' : 'warning'}
+                  />
+                </div>
+                <div className="text-xs text-[#4C5570]">
+                  Approaching-deadline warning: {slaDetail.approachingEligible ? 'eligible' : 'excluded'}.
+                  {' '}Overdue escalation: {slaDetail.overdueEligible ? 'eligible' : 'excluded'}.
+                </div>
+                {slaDetail.reasons.length > 0 && (
+                  <ul className="list-disc pl-5 text-xs text-[#4C5570] space-y-1">
+                    {slaDetail.reasons.map((reason) => (
+                      <li key={reason}>{slaReasonLabel(reason)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {/* Case history: submissions and reviewer decisions */}
+            <div className="space-y-3">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#737B91]">
+                Case history
+              </h3>
+              {submissionEvents.length === 0 && decisions.length === 0 ? (
+                <p className="text-xs text-[#737B91]">No submission events or reviewer decisions recorded yet.</p>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {submissionEvents.map((ev, idx) => (
+                    <div key={ev.id || idx} className="rounded-lg border border-[#ECECF5] bg-white px-3 py-2 flex flex-wrap justify-between gap-2">
+                      <span className="font-semibold text-[#192448]">
+                        {ev.event_type === 'resubmitted' ? 'Resubmission' : 'Submission'}
+                        {ev.submission_count ? ` · cycle ${ev.submission_count}` : ''}
+                      </span>
+                      <span className="text-[#737B91]">
+                        {ev.submitted_at ? formatInternationalDate(ev.submitted_at) : '—'}
+                      </span>
+                    </div>
+                  ))}
+                  {decisions.map((d, idx) => (
+                    <div key={d.id || idx} className="rounded-lg border border-[#ECECF5] bg-white px-3 py-2 space-y-1">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <span className="font-semibold text-[#192448]">
+                          Reviewer decision: {(d.decision || '').replace(/_/g, ' ')}
+                        </span>
+                        <span className="text-[#737B91]">
+                          {d.created_at ? formatInternationalDate(d.created_at) : '—'}
+                        </span>
+                      </div>
+                      {d.notes && <p className="text-[#4C5570]">{d.notes}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Evidence & Checks */}
@@ -451,8 +587,8 @@ export function AdminIdentityVerificationPage() {
                 [
                   {
                     id: 'request_info',
-                    title: 'Request more information',
-                    note: 'Ask for a specific necessary item.',
+                    title: 'Request fresh submission (correction required)',
+                    note: 'Reopens the review period after the contributor resubmits.',
                   },
                   {
                     id: 'approve',
@@ -648,7 +784,7 @@ export function AdminIdentityVerificationPage() {
                 </thead>
                 <tbody className="divide-y divide-[#ECECF5] text-xs">
                   {filtered.map((c) => {
-                    const sla = computeSla(c.createdAt, c.status);
+                    const sla = computeSla(c.submittedAt, c.decisionDueAt, c.status);
                     return (
                       <tr key={c.id} className="hover:bg-[#F8F8FF]/60 transition-colors">
                         <td className="py-3.5 pr-4 font-semibold text-[#192448] truncate max-w-[160px]">
@@ -658,7 +794,7 @@ export function AdminIdentityVerificationPage() {
                           {c.countryCode} · {c.documentType.replace(/_/g, ' ')}
                         </td>
                         <td className="py-3.5 pr-4 text-[#737B91]">
-                          {c.createdAt ? formatInternationalDate(c.createdAt) : '—'}
+                          {c.submittedAt ? formatInternationalDate(c.submittedAt) : 'Not submitted'}
                         </td>
                         <td className="py-3.5 pr-4">
                           <StatusTag

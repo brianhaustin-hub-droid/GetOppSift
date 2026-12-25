@@ -26,6 +26,8 @@ import {
   createCase,
   getCase,
   getCaseById,
+  getIdentitySlaEligibility,
+  listSubmissionEvents,
   listEvidenceForCase,
   listAdminEvidenceForCase,
   listReviewerDecisions,
@@ -2544,6 +2546,8 @@ export function createPersistentSupabaseRouter() {
         signals: await getSignalsForCase(req.params.caseId),
         evidence: await listAdminEvidenceForCase(req.params.caseId),
         decisions: await listReviewerDecisions(req.params.caseId),
+        submissionEvents: await listSubmissionEvents(req.params.caseId),
+        sla: await getIdentitySlaEligibility(req.params.caseId),
       });
     } catch (error) {
       sendError(req, res, error);

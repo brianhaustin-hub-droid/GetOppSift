@@ -92,8 +92,20 @@ export interface IdentityCase {
   consentReference: string | null;
   decisionDueAt: string | null;
   decisionOutcome: string | null;
+  submittedAt: string | null;
+  finalDecisionAt: string | null;
+  slaWarnedAt: string | null;
+  submissionCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface IdentitySlaEligibility {
+  approachingEligible: boolean;
+  overdueEligible: boolean;
+  approachingReasons: string[];
+  overdueReasons: string[];
+  reasons: string[];
 }
 
 function mapCase(row: any): IdentityCase {
@@ -112,9 +124,92 @@ function mapCase(row: any): IdentityCase {
     consentReference: row.consent_reference ? String(row.consent_reference) : null,
     decisionDueAt: row.decision_due_at ? String(row.decision_due_at) : null,
     decisionOutcome: row.decision_outcome ? String(row.decision_outcome) : null,
+    submittedAt: row.submitted_at ? String(row.submitted_at) : null,
+    finalDecisionAt: row.final_decision_at ? String(row.final_decision_at) : null,
+    slaWarnedAt: row.sla_warned_at ? String(row.sla_warned_at) : null,
+    submissionCount: Number(row.submission_count || 0),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
+}
+
+const IDENTITY_REVIEW_STATUSES = new Set(['data_extracted', 'structural_validated', 'integrity_checked', 'manual_review_required']);
+const REVIEW_PERIOD_FOR_SLA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Explains whether a case can enter automated SLA processing and why not.
+ * Mirrors the database RPC rules: active non-synthetic account, real submitted_at,
+ * matching 24-hour deadline, eligible review state, no final decision, not
+ * correction_required, and not already overdue.
+ */
+export function evaluateIdentitySlaEligibility(
+  caseRow: Record<string, any>,
+  account: { account_status?: string | null; is_synthetic?: boolean | null } | null | undefined,
+): IdentitySlaEligibility {
+  const reasons: string[] = [];
+  const status = String(caseRow.status || '');
+  const outcome = caseRow.decision_outcome ? String(caseRow.decision_outcome) : null;
+  const submittedAt = caseRow.submitted_at ? new Date(String(caseRow.submitted_at)) : null;
+  const dueAt = caseRow.decision_due_at ? new Date(String(caseRow.decision_due_at)) : null;
+  const validSubmittedAt = submittedAt && !Number.isNaN(submittedAt.getTime()) ? submittedAt : null;
+  const validDueAt = dueAt && !Number.isNaN(dueAt.getTime()) ? dueAt : null;
+
+  if (!account || String(account.account_status || '') !== 'active') reasons.push('account_not_active');
+  if (account && Boolean(account.is_synthetic)) reasons.push('account_synthetic');
+  if (!IDENTITY_REVIEW_STATUSES.has(status)) {
+    if (status === 'verified' || status === 'failed') reasons.push('final_status_reached');
+    else reasons.push('status_not_eligible');
+  }
+  if (caseRow.final_decision_at) reasons.push('final_decision_recorded');
+  if (outcome === 'correction_required') reasons.push('correction_required');
+  if (outcome === 'overdue') reasons.push('already_overdue');
+  if (!validSubmittedAt) reasons.push('missing_submitted_at');
+  if (!validDueAt) reasons.push('missing_decision_due_at');
+  if (validSubmittedAt && validDueAt && validDueAt.getTime() !== validSubmittedAt.getTime() + REVIEW_PERIOD_FOR_SLA_MS) {
+    reasons.push('deadline_not_submission_based');
+  }
+
+  // A sent approaching warning only blocks another approaching warning; overdue can still escalate.
+  const approachingReasons = [...reasons];
+  if (caseRow.sla_warned_at) approachingReasons.push('approaching_warning_already_sent');
+  const overdueReasons = [...reasons];
+  const reasonsUnion = Array.from(new Set([...approachingReasons, ...overdueReasons]));
+  return {
+    approachingEligible: approachingReasons.length === 0,
+    overdueEligible: overdueReasons.length === 0,
+    approachingReasons,
+    overdueReasons,
+    reasons: reasonsUnion,
+  };
+}
+
+export async function getIdentitySlaEligibility(caseId: string): Promise<IdentitySlaEligibility | null> {
+  const c = admin();
+  const { data: caseRow, error } = await c
+    .from('identity_verification_cases')
+    .select('*')
+    .eq('id', caseId)
+    .maybeSingle();
+  if (error) throw httpError(error.message, 500, 'case_get_failed');
+  if (!caseRow) return null;
+  const { data: account, error: accountError } = await c
+    .from('app_users')
+    .select('account_status, is_synthetic')
+    .eq('id', (caseRow as any).user_id)
+    .maybeSingle();
+  if (accountError) throw httpError(accountError.message, 500, 'account_get_failed');
+  return evaluateIdentitySlaEligibility(caseRow as Record<string, any>, (account || null) as any);
+}
+
+export async function listSubmissionEvents(caseId: string): Promise<any[]> {
+  const c = admin();
+  const { data, error } = await c
+    .from('identity_submission_events')
+    .select('*')
+    .eq('case_id', caseId)
+    .order('submitted_at', { ascending: true });
+  if (error) throw httpError(error.message, 500, 'submission_events_get_failed');
+  return data || [];
 }
 
 /**

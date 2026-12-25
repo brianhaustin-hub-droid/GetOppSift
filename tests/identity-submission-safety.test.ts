@@ -5,6 +5,7 @@ import { afterEach, describe, it } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import {
   adminAlertEmailIdempotencyKey,
+  evaluateIdentitySlaEligibility,
   runIdentityScheduler,
   overdueNotificationEventKey,
 } from '../server/services/identityVerificationService';
@@ -725,6 +726,56 @@ describe('identity scheduler while SLA is paused', () => {
     assert.equal(approachingCalls, 0);
     assert.deepEqual(result.cleanup, { error: 'storage unavailable' });
     assert.equal(result.slaPaused, true);
+  });
+});
+
+describe('admin SLA exclusion explanations', () => {
+  const activeAccount = { account_status: 'active', is_synthetic: false };
+  const validCase = {
+    status: 'data_extracted',
+    decision_outcome: null,
+    final_decision_at: null,
+    submitted_at: '2026-12-24T09:00:00.000Z',
+    decision_due_at: '2026-12-25T09:00:00.000Z',
+    sla_warned_at: null,
+  };
+
+  it('explains a legacy case with no trustworthy submission timestamp', () => {
+    const result = evaluateIdentitySlaEligibility(
+      { ...validCase, status: 'manual_review_required', submitted_at: null, decision_outcome: 'overdue', decision_due_at: '2026-12-24T09:00:00.000Z' },
+      activeAccount,
+    );
+    assert.equal(result.approachingEligible, false);
+    assert.equal(result.overdueEligible, false);
+    assert.ok(result.reasons.includes('missing_submitted_at'));
+    assert.ok(result.reasons.includes('already_overdue'));
+  });
+
+  it('flags creation-based or mismatched deadlines', () => {
+    const result = evaluateIdentitySlaEligibility(
+      { ...validCase, decision_due_at: '2026-12-24T15:00:00.000Z' },
+      activeAccount,
+    );
+    assert.ok(result.reasons.includes('deadline_not_submission_based'));
+  });
+
+  it('flags inactive and synthetic accounts and correction states', () => {
+    assert.ok(evaluateIdentitySlaEligibility(validCase, { account_status: 'suspended', is_synthetic: false }).reasons.includes('account_not_active'));
+    assert.ok(evaluateIdentitySlaEligibility(validCase, { account_status: 'active', is_synthetic: true }).reasons.includes('account_synthetic'));
+    assert.ok(evaluateIdentitySlaEligibility({ ...validCase, decision_outcome: 'correction_required' }, activeAccount).reasons.includes('correction_required'));
+    assert.ok(evaluateIdentitySlaEligibility({ ...validCase, status: 'verified', final_decision_at: '2026-12-25T09:00:00.000Z' }, activeAccount).reasons.includes('final_decision_recorded'));
+  });
+
+  it('separates approaching warning from overdue eligibility', () => {
+    const fresh = evaluateIdentitySlaEligibility(validCase, activeAccount);
+    assert.equal(fresh.approachingEligible, true);
+    assert.equal(fresh.overdueEligible, true);
+    const warned = evaluateIdentitySlaEligibility({ ...validCase, sla_warned_at: '2026-12-25T07:00:00.000Z' }, activeAccount);
+    assert.equal(warned.approachingEligible, false);
+    assert.equal(warned.overdueEligible, true);
+    const overdue = evaluateIdentitySlaEligibility({ ...validCase, decision_outcome: 'overdue' }, activeAccount);
+    assert.equal(overdue.overdueEligible, false);
+    assert.ok(overdue.overdueReasons.includes('already_overdue'));
   });
 });
 
