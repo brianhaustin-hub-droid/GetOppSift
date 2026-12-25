@@ -59,9 +59,13 @@ export function EcosystemMarquee() {
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 text-center">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 text-center space-y-1.5">
         <p className="text-xs font-bold tracking-wide uppercase text-[#192448]">
-          These brands trust us and of course they do
+          Organizations across the AI ecosystem
+        </p>
+        <p className="text-[11px] leading-relaxed text-[#737B91]">
+          Logos are shown for ecosystem context only. Their presence does not imply partnership,
+          endorsement, or a customer relationship with OppSift.
         </p>
       </div>
     </section>
