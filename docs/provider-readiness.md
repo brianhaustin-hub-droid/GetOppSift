@@ -12,16 +12,23 @@
 - Code path: server/config/email.ts and server/services/email.
 - Required server env vars: RESEND_API_KEY (or EMAIL_PROVIDER_API_KEY), EMAIL_FROM_ADDRESS.
 - Optional: EMAIL_REPLY_TO.
-- Provider acceptance is not inbox delivery. Owner actions:
-  1. Add and verify the sending domain in Resend.
-  2. Publish SPF, DKIM and DMARC DNS records.
-  3. Set RESEND_API_KEY and EMAIL_FROM_ADDRESS as Worker secrets.
-  4. Run password-reset, email-verification and contact-form tests to a real inbox.
-  5. Confirm DMARC policy and delivery in an inbox, not only provider acceptance.
+- Supabase Auth SMTP now uses the Resend API key as the SMTP password (fixed 2026-12-25). Sender: no-reply@auth.getoppsift.com.
+- Provider acceptance is not inbox delivery. Status: SMTP credentials corrected; sending domain NOT verified in Resend; no SPF/DKIM/DMARC records published.
+- Real delivery test result: Resend HTTP API accepted a message to the account owner address using onboarding@resend.dev (id 01a2ae2f-5254-7451-b822-1398b6fb70e8). Sending from no-reply@auth.getoppsift.com returns 403 "domain is not verified". Supabase Auth password-reset returns 500 "Error sending recovery email" until the domain is verified.
+- Owner actions:
+  1. Log in to Resend (account owner: brianarmand3@gmail.com).
+  2. Add domain auth.getoppsift.com (or getoppsift.com) at https://resend.com/domains.
+  3. Copy the exact DNS records Resend shows (DKIM, SPF, and any MX) — do not invent values.
+  4. Add those records in Cloudflare DNS for getoppsift.com (the current Cloudflare API token lacks DNS edit permission; use the Cloudflare dashboard or a token with DNS edit).
+  5. Add a DMARC TXT record at _dmarc.auth.getoppsift.com (or _dmarc.getoppsift.com): v=DMARC1; p=quarantine; rua=mailto:dmarc@getoppsift.com (adjust reporting address as desired).
+  6. Wait for Resend to mark the domain Verified.
+  7. Re-run password-reset, email-verification, and contact-form tests to a real inbox and confirm receipt.
+  8. Confirm DMARC alignment and delivery in an inbox, not only provider acceptance.
 
 ## Identity verification
 
 - OppSift uses first-party identity verification only (oppsift_first_party).
+- Foundation added 2026-12-25: server/config/identity.ts and server/services/identity/externalProvider.ts define the external provider contract (request/response/webhook) with a disabled provider. External verification remains disabled; health reports externalIdentityConfigured: false and /api/verification/architecture reports externalEnabled: false.
 - Implemented: document capture, OCR/structural checks, manual review, LinkedIn profile URL review, privacy/data centre.
 - Not implemented: third-party document verification, issuer signature, NFC, biometric liveness, cryptographic authentication.
 - Raw evidence upload requires IDENTITY_EVIDENCE_ENCRYPTION_KEY and a private storage bucket.
@@ -31,8 +38,9 @@
 
 - Internal ledger and admin review are implemented.
 - Backend blocks marking a payout as paid without verified provider confirmation.
-- Required for real payouts: STRIPE_SECRET_KEY or equivalent, PAYOUT_WEBHOOK_SECRET, payout account onboarding, webhook verification, reconciliation and audit.
-- Until then, payout execution remains disabled and payout status stays pending.
+- Foundation added 2026-12-25: server/config/payments.ts, server/services/payments/provider.ts (provider-neutral interface + disabled provider), and HMAC-verified webhook endpoints at /api/webhooks/payments and /api/webhooks/identity (return 503 until configured). Idempotency and signature verification (timing-safe) are scaffolded.
+- Required for real payouts: STRIPE_SECRET_KEY (or equivalent), STRIPE_WEBHOOK_SECRET/PAYOUT_WEBHOOK_SECRET, payout account onboarding, verified webhook, reconciliation and audit.
+- Until then, payout execution remains disabled and payout status stays pending. Health endpoint reports paymentConfigured: false.
 
 ## SEO and search
 

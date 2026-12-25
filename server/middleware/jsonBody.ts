@@ -51,12 +51,14 @@ export function jsonBodyParser(): RequestHandler {
       const raw = Buffer.concat(chunks).toString('utf8').trim();
       if (!raw) {
         req.body = {};
+        (req as any).rawBody = '';
         next();
         return;
       }
       try {
         const parsed: unknown = JSON.parse(raw);
         req.body = parsed;
+        (req as any).rawBody = raw;
         next();
       } catch {
         res.status(400).json({

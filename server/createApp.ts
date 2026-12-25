@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import { createApiV1Router } from './api/v1/router';
 import { apiErrorHandler, corsPolicyMiddleware, requestContextMiddleware } from './middleware/security';
 import { jsonBodyParser } from './middleware/jsonBody';
@@ -11,6 +12,8 @@ import { createContactSubmission } from './repositories/supabaseContactRepositor
 import { consumeContactRateLimit } from './repositories/supabaseRateLimitRepository';
 import { isSupabaseConfigured } from './config/supabase';
 import { isEmailConfigured } from './config/email';
+import { isPaymentConfigured } from './config/payments';
+import { isExternalIdentityProviderConfigured } from './config/identity';
 import { isStorageConfigured } from './services/storage';
 import { encryptionAvailable } from './services/identityVerificationService';
 
@@ -54,6 +57,8 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       supabaseRequiredKeys: supabaseStatus.requiredKeys,
       supabaseMissingKeys: supabaseStatus.missingKeys,
       emailConfigured: isEmailConfigured(),
+      paymentConfigured: isPaymentConfigured(),
+      externalIdentityConfigured: isExternalIdentityProviderConfigured(),
       storageConfigured: isStorageConfigured(),
       identityEvidenceConfigured: encryptionAvailable() && isStorageConfigured(),
     });
@@ -250,6 +255,64 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     }
   });
 
+  // Foundation-only webhook endpoints. Real providers are disabled until configured.
+  const paymentWebhookSeen = new Set<string>();
+  const identityWebhookSeen = new Set<string>();
+
+  function verifyHmac(rawBody: string, signature: string, secret: string): boolean {
+    if (!secret || !signature) return false;
+    try {
+      const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+      const provided = signature.replace(/^sha256=/i, '').trim().toLowerCase();
+      if (expected.length !== provided.length) return false;
+      return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
+    } catch {
+      return false;
+    }
+  }
+
+  app.post('/api/webhooks/payments', (req, res) => {
+    const secret = (process.env.PAYOUT_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+    if (!secret) {
+      res.status(503).json({ ok: false, error: { code: 'payment_provider_unconfigured', message: 'Payment webhook is disabled until a provider is configured.' } });
+      return;
+    }
+    const rawBody = typeof (req as any).rawBody === 'string' ? (req as any).rawBody : JSON.stringify(req.body || {});
+    const signature = String(req.headers['x-webhook-signature'] || req.headers['stripe-signature'] || '');
+    if (!verifyHmac(rawBody, signature, secret)) {
+      res.status(401).json({ ok: false, error: { code: 'invalid_signature', message: 'Webhook signature verification failed.' } });
+      return;
+    }
+    const idempotencyKey = String((req.body as any)?.id || (req.body as any)?.eventId || req.headers['idempotency-key'] || '');
+    if (idempotencyKey && paymentWebhookSeen.has(idempotencyKey)) {
+      res.status(200).json({ ok: true, duplicate: true });
+      return;
+    }
+    if (idempotencyKey) paymentWebhookSeen.add(idempotencyKey);
+    res.status(200).json({ ok: true, received: true });
+  });
+
+  app.post('/api/webhooks/identity', (req, res) => {
+    const secret = (process.env.IDENTITY_WEBHOOK_SECRET || '').trim();
+    if (!secret) {
+      res.status(503).json({ ok: false, error: { code: 'identity_provider_unconfigured', message: 'External identity webhook is disabled until a provider is configured.' } });
+      return;
+    }
+    const rawBody = typeof (req as any).rawBody === 'string' ? (req as any).rawBody : JSON.stringify(req.body || {});
+    const signature = String(req.headers['x-webhook-signature'] || '');
+    if (!verifyHmac(rawBody, signature, secret)) {
+      res.status(401).json({ ok: false, error: { code: 'invalid_signature', message: 'Webhook signature verification failed.' } });
+      return;
+    }
+    const idempotencyKey = String((req.body as any)?.providerCaseId || req.headers['idempotency-key'] || '');
+    if (idempotencyKey && identityWebhookSeen.has(idempotencyKey)) {
+      res.status(200).json({ ok: true, duplicate: true });
+      return;
+    }
+    if (idempotencyKey) identityWebhookSeen.add(idempotencyKey);
+    res.status(200).json({ ok: true, received: true });
+  });
+
   app.get('/api/verification/architecture', (_req, res) => {
     const providerName = process.env.IDENTITY_VERIFICATION_PROVIDER || 'oppsift_first_party';
     const configured = Boolean(process.env.IDENTITY_VERIFICATION_API_KEY);
@@ -257,6 +320,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       identityVerification: {
         providerName,
         configured,
+        externalEnabled: false,
         supportedDocumentTypes: ['passport', 'national_id', 'drivers_license'],
         requiresServerSession: true,
         storesRawDocumentsInFirestore: false,
