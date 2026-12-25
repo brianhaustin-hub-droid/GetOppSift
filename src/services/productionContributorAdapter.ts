@@ -151,11 +151,11 @@ export function createProductionBoundaryAdapter(
         });
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to create case.');
       },
-      submitIdentityExtracted: async (caseId, extracted, corrected) => {
+      submitIdentityExtracted: async (caseId, extracted, corrected, idempotencyKey) => {
         // Check results are computed on the server; only the entered fields are sent.
         const res = await api<{ case: IdentityVerificationCase }>(token, `/api/v1/contributor/verification/identity/case/${caseId}/extracted`, {
           method: 'POST',
-          body: { extracted, corrected },
+          body: { extracted, corrected, ...(idempotencyKey ? { idempotencyKey } : {}) },
         });
         return res.ok && res.data ? ok(res.data.case) : fail(res.error?.message || 'Unable to submit extracted data.');
       },

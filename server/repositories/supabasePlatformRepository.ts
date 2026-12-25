@@ -1834,11 +1834,41 @@ export async function listNotifications(uid: string): Promise<NotificationItem[]
 
 export async function markNotificationRead(uid: string, id?: string): Promise<NotificationItem[]> {
   const admin = adminClient();
-  let query = admin.from('notifications').update({ read: true }).eq('recipient_user_id', uid);
+  // Superseded duplicates are not part of the user view.
+  let query = admin
+    .from('notifications')
+    .update({ read: true })
+    .eq('recipient_user_id', uid)
+    .is('superseded_at', null);
   if (id) query = query.eq('id', id);
   const { error } = await query;
   if (error) throw error;
   return listNotifications(uid);
+}
+
+/** Administrative history: includes superseded duplicates, newest first. */
+export async function listNotificationsForAdmin(userId?: string): Promise<Array<Record<string, unknown>>> {
+  let query = adminClient()
+    .from('notifications')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (userId) query = query.eq('recipient_user_id', userId);
+  const { data, error } = await query;
+  if (error) throw error;
+  return ((data || []) as Row[]).map((r) => ({
+    id: String(r.id),
+    recipientUserId: r.recipient_user_id ? String(r.recipient_user_id) : null,
+    category: String(r.category || ''),
+    title: String(r.title || ''),
+    summary: String(r.summary || ''),
+    read: Boolean(r.read),
+    createdAt: iso(r.created_at),
+    eventKey: r.event_key ? String(r.event_key) : null,
+    supersededAt: isoOrNull(r.superseded_at),
+    supersededBy: r.superseded_by ? String(r.superseded_by) : null,
+    supersededReason: r.superseded_reason ? String(r.superseded_reason) : null,
+  }));
 }
 
 export async function listSupportTickets(uid: string): Promise<SupportTicket[]> {
@@ -3238,6 +3268,7 @@ export async function listOrganizationNotifications(orgId: string): Promise<Comp
     .from('notifications')
     .select('*')
     .eq('recipient_organization_id', orgId)
+    .is('superseded_at', null)
     .order('created_at', { ascending: false });
   if (error) throw error;
   return ((data || []) as Row[]).map(mapCompanyNotification);

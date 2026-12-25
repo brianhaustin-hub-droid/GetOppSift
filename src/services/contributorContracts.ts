@@ -58,7 +58,7 @@ export interface VerificationService {
   getIdentityCase(): Promise<ServiceResult<IdentityVerificationCase | null>>;
   getIdentityCaseContext(): Promise<ServiceResult<{ case: IdentityVerificationCase | null; encryptionAvailable: boolean }>>;
   createIdentityCase(countryCode: string, documentType: string, consentReference?: string): Promise<ServiceResult<IdentityVerificationCase>>;
-  submitIdentityExtracted(caseId: string, extracted: Record<string, unknown>, corrected: Record<string, unknown>): Promise<ServiceResult<IdentityVerificationCase>>;
+  submitIdentityExtracted(caseId: string, extracted: Record<string, unknown>, corrected: Record<string, unknown>, idempotencyKey?: string): Promise<ServiceResult<IdentityVerificationCase>>;
   recordIdentityStructural(caseId: string): Promise<ServiceResult<IdentityVerificationCase>>;
   getIdentityRegistry(): Promise<ServiceResult<{ countries: any[]; profiles: any[]; supportLevels: Record<string, string> }>>;
   listIdentityDeletions(): Promise<ServiceResult<any[]>>;

@@ -1,0 +1,24 @@
+-- Rollback for the reversible notification duplicate cleanup.
+-- Clears all three supersede columns together so the historical rows return to
+-- their original visible state. Records are never deleted.
+--
+-- Run only with explicit approval. Verify the expected count before committing.
+--
+-- begin;
+-- select count(*) as marked_rows
+--   from public.notifications
+--  where superseded_reason = 'duplicate_older_run_retained_latest';
+--
+-- update public.notifications
+--    set superseded_at = null,
+--        superseded_by = null,
+--        superseded_reason = null
+--  where superseded_reason = 'duplicate_older_run_retained_latest';
+--
+-- select count(*) as remaining_marked_rows
+--   from public.notifications
+--  where superseded_at is not null
+--     or superseded_by is not null
+--     or superseded_reason is not null;
+--
+-- commit;

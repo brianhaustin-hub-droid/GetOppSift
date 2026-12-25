@@ -453,6 +453,20 @@ export function IdentityVerificationPage() {
   const capturesRef = useRef(captures);
   capturesRef.current = captures;
 
+  // One durable idempotency key per submission attempt. A double click or retry
+  // reuses the key until the case state changes after a successful submission.
+  const submissionKeyRef = useRef<{ signature: string; key: string } | null>(null);
+  function submissionKeyFor(targetCase: IdentityVerificationCase): string {
+    const signature = `${targetCase.id}:${targetCase.status}:${targetCase.decisionOutcome || ''}:${targetCase.updatedAt}`;
+    if (!submissionKeyRef.current || submissionKeyRef.current.signature !== signature) {
+      const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `sub-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      submissionKeyRef.current = { signature, key };
+    }
+    return submissionKeyRef.current.key;
+  }
+
   useEffect(() => {
     return () => {
       Object.values(capturesRef.current).forEach((cap) => {
@@ -602,8 +616,15 @@ export function IdentityVerificationPage() {
             dateOfIssue: details.dateOfIssue.trim(),
             expiryDate: details.expiryDate.trim(),
           },
+          submissionKeyFor(targetCase),
         );
-        if (extractedRes.ok && extractedRes.data) {
+        if (!extractedRes.ok) {
+          if (!extractedRes.requiresBackendConnection) {
+            setSubmitError(extractedRes.error?.message || 'Unable to submit identity data.');
+            setSubmitting(false);
+            return;
+          }
+        } else if (extractedRes.data) {
           setActiveCase(extractedRes.data);
         }
 

@@ -100,6 +100,7 @@ import {
   listDisputes,
   listEarnings,
   listNotifications,
+  listNotificationsForAdmin,
   listOpportunities,
   listOpportunityApplications,
   listOrganizationMembers,
@@ -2399,9 +2400,17 @@ export function createPersistentSupabaseRouter() {
     const body = req.body as Record<string, unknown>;
     const extracted = (body?.extracted && typeof body.extracted === 'object') ? body.extracted as Record<string, unknown> : {};
     const corrected = (body?.corrected && typeof body.corrected === 'object') ? body.corrected as Record<string, unknown> : {};
+    // Durable idempotency key: header or body. The server enforces replay safety.
+    const headerKey = typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'].trim() : '';
+    const bodyKey = typeof body?.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+    const idempotencyKey = headerKey || bodyKey;
+    if (idempotencyKey.length > 200) {
+      res.status(400).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_idempotency_key', message: 'Idempotency key is too long.' } });
+      return;
+    }
     // Check results are computed on the server. Client-supplied flags are ignored.
     try {
-      const c = await submitExtracted(req.params.caseId, req.auth!.uid, extracted, corrected);
+      const c = await submitExtracted(req.params.caseId, req.auth!.uid, extracted, corrected, idempotencyKey || undefined);
       res.json({ ok: true, requestId: req.requestId, case: c });
     } catch (error) {
       sendError(req, res, error);
@@ -2544,6 +2553,20 @@ export function createPersistentSupabaseRouter() {
   router.get('/admin/identity/deletions', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
     try {
       res.json({ ok: true, requestId: req.requestId, receipts: await listDeletionReceipts() });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  // Administrative notification history includes superseded (duplicate) rows.
+  router.get('/admin/notifications', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const userId = typeof req.query.userId === 'string' ? req.query.userId.trim() : undefined;
+      res.json({
+        ok: true,
+        requestId: req.requestId,
+        notifications: await listNotificationsForAdmin(userId || undefined),
+      });
     } catch (error) {
       sendError(req, res, error);
     }
