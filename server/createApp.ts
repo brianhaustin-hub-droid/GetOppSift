@@ -305,7 +305,7 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
     res.json({ valid: true, normalizedUrl, statusOnSubmit: 'pending_review' });
   });
 
-  app.get('/sitemap.xml', (req, res) => {
+  app.get('/sitemap.xml', async (req, res) => {
     const baseUrl =
       getPublicAppUrl() || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
     const staticPaths = [
@@ -355,9 +355,27 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
       '/privacy',
       '/terms',
     ];
-    const dynamicOppPaths = sharedCatalog
+    const sharedOppPaths = sharedCatalog
       .filter((o) => o.publicationStatus === 'published')
       .map((o) => `/opportunities/${o.slug}`);
+
+    // Include real published opportunities from Supabase in production.
+    let supabaseOppPaths: string[] = [];
+    const admin = getSupabaseAdminClient();
+    if (admin) {
+      const { data, error } = await admin
+        .from('opportunities')
+        .select('slug')
+        .eq('publication_status', 'published')
+        .eq('is_synthetic', false);
+      if (!error && Array.isArray(data)) {
+        supabaseOppPaths = data
+          .map((row) => (typeof row?.slug === 'string' ? row.slug.trim() : ''))
+          .filter(Boolean)
+          .map((slug) => `/opportunities/${slug}`);
+      }
+    }
+    const dynamicOppPaths = Array.from(new Set([...sharedOppPaths, ...supabaseOppPaths]));
 
     const urls = [...staticPaths, ...dynamicOppPaths]
       .map((p) => `<url><loc>${baseUrl.replace(/\/$/, '')}${p}</loc></url>`)
