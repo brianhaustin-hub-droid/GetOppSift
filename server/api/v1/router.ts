@@ -1897,6 +1897,7 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
       const reviewId = `rev-${crypto.randomBytes(4).toString('hex')}`;
       const review = {
         id: reviewId,
+        taskId: req.params.taskId,
         projectId: String(task.projectId),
         projectTitle: String(project?.title || 'Company Project'),
         taskTitle: String(task.title || 'Assigned Task'),
@@ -2432,6 +2433,29 @@ export function createApiV1Router(sharedOpportunitiesCatalog: Opportunity[]) {
         reviewerUid: req.auth!.uid,
       };
       store.qaReviewsById.set(review.id, updated);
+
+      // Keep the contributor assignment in sync with the QA decision so the
+      // contributor can resubmit after a revision request or see approval.
+      if (review.taskId) {
+        const assignmentKey = `${review.taskId}:${review.contributorUid}`;
+        const existingAssignment = store.companyTaskAssignments.get(assignmentKey);
+        if (existingAssignment) {
+          const assignmentStatus =
+            parsed.data.status === 'approved'
+              ? 'approved'
+              : parsed.data.status === 'revision_requested'
+                ? 'revision_required'
+                : parsed.data.status === 'rejected'
+                  ? 'revision_required'
+                  : 'awaiting_review';
+          store.companyTaskAssignments.set(assignmentKey, {
+            ...existingAssignment,
+            status: assignmentStatus,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+
       pushCompanyNotification(store, project.organizationId, {
         category: 'quality',
         title: `Submission marked ${parsed.data.status.replace(/_/g, ' ')}`,

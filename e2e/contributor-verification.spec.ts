@@ -89,7 +89,7 @@ test.describe('Contributor Verification Centre (consolidated first-party identit
 
     // 1. Verification Centre presents exactly three separate tracks.
     await spaNavigate(page, '/contributor/verification');
-    await expect(page.getByRole('heading', { name: 'Verification Centre', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Verification', exact: true })).toBeVisible();
     await expect(page.getByTestId('verification-identity-card')).toContainText('OppSift Identity Verification');
     await expect(page.getByTestId('verification-linkedin-card')).toContainText('LinkedIn Profile Verification');
     await expect(page.getByTestId('verification-data-centre-card')).toContainText('Identity Data Centre');

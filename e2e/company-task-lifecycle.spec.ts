@@ -90,7 +90,8 @@ test.describe.serial('company task lifecycle (demo mode)', () => {
     await enterPreview(page, 'contributor');
     await expect(page).toHaveURL(/\/contributor\/workspace\/practice-task-ranking/);
 
-    await expect(page.getByRole('button', { name: /submit task/i })).toBeVisible();
+    await page.getByRole('button', { name: /accept task/i }).click();
+    await expect(page.getByRole('button', { name: /submit task/i })).toBeEnabled();
     await page.getByRole('button', { name: /submit task/i }).click();
     await expect(page.getByText(/submit task for review/i)).toBeVisible();
     await page.getByRole('button', { name: /confirm submission/i }).click();
