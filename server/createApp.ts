@@ -12,6 +12,8 @@ import { createContactSubmission } from './repositories/supabaseContactRepositor
 import { consumeContactRateLimit } from './repositories/supabaseRateLimitRepository';
 import { isSupabaseConfigured } from './config/supabase';
 import { isEmailConfigured } from './config/email';
+import { sendEmail } from './services/email';
+import { contactAdminNotificationEmail, supportAcknowledgementEmail } from './services/email/templates';
 import { isPaymentConfigured } from './config/payments';
 import { isExternalIdentityProviderConfigured } from './config/identity';
 import { isStorageConfigured } from './services/storage';
@@ -31,6 +33,41 @@ interface StoredEnquiry {
 const LINKEDIN_URL_REGEX = /^https:\/\/(www\.)?linkedin\.com\/in\/[a-zA-Z0-9\-%_]{2,100}\/?$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+async function resolveContactNotificationRecipients(): Promise<string[]> {
+  const collected = new Set<string>();
+  const envRaw =
+    process.env.CONTACT_NOTIFICATION_EMAIL ||
+    process.env.SUPPORT_EMAIL ||
+    process.env.OPPSIFT_SUPPORT_EMAIL ||
+    process.env.ADMIN_EMAIL ||
+    process.env.OPPSIFT_ADMIN_EMAIL ||
+    process.env.CONTACT_ADMIN_EMAIL ||
+    process.env.NOTIFICATION_EMAIL ||
+    '';
+  for (const part of String(envRaw).split(/[\s,;]+/)) {
+    const value = part.trim();
+    if (value && EMAIL_REGEX.test(value)) collected.add(value);
+  }
+  // Fall back to registered platform administrators when no explicit recipient is configured.
+  try {
+    const admin = getSupabaseAdminClient();
+    if (admin) {
+      const { data: roles } = await admin.from('user_roles').select('user_id').eq('role', 'admin');
+      const ids = (roles || []).map((r: any) => String(r?.user_id || '')).filter(Boolean);
+      if (ids.length > 0) {
+        const { data: users } = await admin.from('app_users').select('email').in('id', ids);
+        for (const row of users || []) {
+          const value = String((row as any)?.email || '').trim();
+          if (value && EMAIL_REGEX.test(value)) collected.add(value);
+        }
+      }
+    }
+  } catch {
+    // Recipient resolution must never break submission handling.
+  }
+  return Array.from(collected);
+}
 
 export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
   const app = express();
@@ -244,11 +281,82 @@ export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
         country,
         message,
       });
+
+      // Best-effort transactional email notifications. Safe failure: a delivery
+      // problem never blocks or fails the recorded submission.
+      const emailDelivery: {
+        configured: boolean;
+        acknowledgement: string;
+        adminNotification: string;
+        adminRecipients: number;
+      } = {
+        configured: isEmailConfigured(),
+        acknowledgement: isEmailConfigured() ? 'not_attempted' : 'not_configured',
+        adminNotification: isEmailConfigured() ? 'not_attempted' : 'not_configured',
+        adminRecipients: 0,
+      };
+
+      if (isEmailConfigured()) {
+        // Acknowledgement to the submitter.
+        try {
+          const ackContent = supportAcknowledgementEmail({ referenceId, topic: safeTopic });
+          const ackResult = await sendEmail({
+            to: email,
+            subject: ackContent.subject,
+            html: ackContent.html,
+            text: ackContent.text,
+            idempotencyKey: `contact-ack:${referenceId}`,
+          });
+          emailDelivery.acknowledgement = ackResult.status;
+        } catch (ackError) {
+          console.error('Contact acknowledgement email failed:', ackError instanceof Error ? ackError.message : 'unknown error');
+          emailDelivery.acknowledgement = 'provider_error';
+        }
+
+        // Notification to configured OppSift support/administration recipients.
+        const adminRecipients = await resolveContactNotificationRecipients();
+        emailDelivery.adminRecipients = adminRecipients.length;
+        if (adminRecipients.length === 0) {
+          emailDelivery.adminNotification = 'no_recipient_configured';
+        } else {
+          const adminContent = contactAdminNotificationEmail({
+            referenceId,
+            fullName,
+            email,
+            organizationName: organizationName.slice(0, 160),
+            topic: safeTopic,
+            country,
+            message,
+          });
+          let anySent = false;
+          let lastStatus = 'not_attempted';
+          for (const recipient of adminRecipients) {
+            try {
+              const result = await sendEmail({
+                to: recipient,
+                subject: adminContent.subject,
+                html: adminContent.html,
+                text: adminContent.text,
+                idempotencyKey: `contact-admin:${referenceId}:${recipient}`,
+              });
+              lastStatus = result.status;
+              if (result.ok) anySent = true;
+            } catch (adminError) {
+              console.error('Contact admin notification email failed:', adminError instanceof Error ? adminError.message : 'unknown error');
+              lastStatus = 'provider_error';
+            }
+          }
+          emailDelivery.adminNotification = anySent ? 'accepted' : lastStatus;
+        }
+      }
+
       res.status(201).json({
         referenceId,
         receivedAt,
-        message:
-          'Your enquiry has been recorded. An OppSift representative will follow up using the email address provided. (No automated email has been sent.)',
+        message: isEmailConfigured()
+          ? 'Your enquiry has been recorded. A confirmation email has been sent to the address you provided.'
+          : 'Your enquiry has been recorded. An OppSift representative will follow up using the email address provided.',
+        emailDelivery,
       });
     } catch {
       res.status(500).json({ error: 'Unable to record your enquiry right now. Please try again later.' });

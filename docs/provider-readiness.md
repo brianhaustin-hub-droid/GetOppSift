@@ -15,12 +15,13 @@
 - Supabase Auth SMTP now uses the Resend API key as the SMTP password (fixed 2026-12-25). Sender: no-reply@auth.getoppsift.com.
 - Provider acceptance is not inbox delivery. Status: SMTP credentials corrected; sending domain NOT verified in Resend; no SPF/DKIM/DMARC records published.
 - Real delivery test result: Resend HTTP API accepted a message to the account owner address using onboarding@resend.dev (id 01a2ae2f-5254-7451-b822-1398b6fb70e8). Sending from no-reply@auth.getoppsift.com returns 403 "domain is not verified". Supabase Auth password-reset returns 500 "Error sending recovery email" until the domain is verified.
+- Contact form now sends a best-effort acknowledgement email to the submitter and a notification email to configured administration recipients (CONTACT_NOTIFICATION_EMAIL or registered admins). Safe failure: submission succeeds even if email delivery fails. Idempotency keys prevent duplicate sends on retry.
 - Owner actions:
   1. Log in to Resend (account owner: brianarmand3@gmail.com).
   2. Add domain auth.getoppsift.com (or getoppsift.com) at https://resend.com/domains.
   3. Copy the exact DNS records Resend shows (DKIM, SPF, and any MX) — do not invent values.
   4. Add those records in Cloudflare DNS for getoppsift.com (the current Cloudflare API token lacks DNS edit permission; use the Cloudflare dashboard or a token with DNS edit).
-  5. Add a DMARC TXT record at _dmarc.auth.getoppsift.com (or _dmarc.getoppsift.com): v=DMARC1; p=quarantine; rua=mailto:dmarc@getoppsift.com (adjust reporting address as desired).
+  5. Add a DMARC TXT record in monitoring mode at _dmarc.auth.getoppsift.com (or _dmarc.getoppsift.com): v=DMARC1; p=none; rua=mailto:dmarc@getoppsift.com (adjust reporting address as desired). Do not set p=quarantine or p=reject until SPF, DKIM and alignment are verified.
   6. Wait for Resend to mark the domain Verified.
   7. Re-run password-reset, email-verification, and contact-form tests to a real inbox and confirm receipt.
   8. Confirm DMARC alignment and delivery in an inbox, not only provider acceptance.

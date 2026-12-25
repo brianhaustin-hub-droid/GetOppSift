@@ -181,3 +181,30 @@ export function supportAcknowledgementEmail(params: { referenceId: string; topic
     text: `Thank you for contacting OppSift. Your enquiry has been recorded under reference ${params.referenceId}. A representative will follow up using the email address you provided.`,
   };
 }
+
+export function contactAdminNotificationEmail(params: {
+  referenceId: string;
+  fullName: string;
+  email: string;
+  organizationName: string;
+  topic: string;
+  country: string;
+  message: string;
+}): EmailContent {
+  const subject = `New OppSift contact enquiry: ${params.referenceId}`;
+  const body = `<p>A new contact enquiry was submitted on OppSift.</p>
+<p><strong>Reference:</strong> ${escapeHtml(params.referenceId)}<br>
+<strong>Name:</strong> ${escapeHtml(params.fullName)}<br>
+<strong>Email:</strong> ${escapeHtml(params.email)}<br>
+<strong>Organization:</strong> ${escapeHtml(params.organizationName || '—')}<br>
+<strong>Topic:</strong> ${escapeHtml(params.topic)}<br>
+<strong>Country/region:</strong> ${escapeHtml(params.country)}</p>
+<p><strong>Message:</strong></p>
+<p style="white-space:pre-wrap;">${escapeHtml(params.message)}</p>`;
+  return {
+    subject,
+    html: layout(subject, body),
+    text: `New OppSift contact enquiry ${params.referenceId}\n\nName: ${params.fullName}\nEmail: ${params.email}\nOrganization: ${params.organizationName || '—'}\nTopic: ${params.topic}\nCountry/region: ${params.country}\n\nMessage:\n${params.message}`,
+  };
+}
+
