@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
+  BadgeCheck,
+  Database,
   Check,
   Clock,
   CreditCard,
@@ -301,7 +303,7 @@ export function VerificationOverviewPage() {
 
   return (
     <ContributorShell
-      title="Verification"
+      title="Verification Centre"
       subtitle="Your verification progress and next steps, all in one place."
       breadcrumbs={[
         { label: 'OppSift', href: '/contributor/dashboard' },
@@ -313,8 +315,47 @@ export function VerificationOverviewPage() {
       ) : error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Main Progress Card */}
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <section data-testid="verification-identity-card" className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <BadgeCheck className="w-5 h-5 text-[#7143EC]" />
+                <h3 className="font-display text-lg font-bold text-[#192448]">OppSift Identity Verification</h3>
+              </div>
+              <p className="text-sm text-[#737B91]">Confirm your identity with an accepted document.</p>
+              {idState !== 'not_started' && (
+                <p className="text-xs font-semibold text-[#7143EC]">Information submitted</p>
+              )}
+              <LinkButton to="/contributor/verification/identity" variant="primary" size="sm">
+                {idState === 'not_started' ? 'Open identity verification' : 'Resume identity verification'}
+              </LinkButton>
+            </section>
+
+            <section data-testid="verification-linkedin-card" className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <LinkedInLogo size="sm" />
+                <h3 className="font-display text-lg font-bold text-[#192448]">LinkedIn Profile Verification</h3>
+              </div>
+              <p className="text-sm text-[#737B91]">Connect LinkedIn separately, when available.</p>
+              <LinkButton to="/contributor/verification/linkedin" variant="secondary" size="sm">
+                Manage LinkedIn Verification
+              </LinkButton>
+            </section>
+
+            <section data-testid="verification-data-centre-card" className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Database className="w-5 h-5 text-[#3B63F5]" />
+                <h3 className="font-display text-lg font-bold text-[#192448]">Identity Data Centre</h3>
+              </div>
+              <p className="text-sm text-[#737B91]">Your privacy controls for identity verification.</p>
+              <Link to="/contributor/privacy/identity" className="text-sm font-semibold text-[#3B63F5] hover:underline">
+                Identity Data Centre
+              </Link>
+            </section>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Main Progress Card */}
           <section className="lg:col-span-8 rounded-2xl bg-white border border-[#ECECF5] p-6 sm:p-7 space-y-6">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
@@ -408,6 +449,7 @@ export function VerificationOverviewPage() {
               </ul>
             </section>
           </div>
+        </div>
         </div>
       )}
     </ContributorShell>
@@ -1702,6 +1744,11 @@ export function IdentityVerificationPage() {
                         tone={getIdentityTone(currentState)}
                       />
                     </div>
+                    <div className="pt-1">
+                      <Link to="/contributor/verification" className="text-sm font-semibold text-[#3B63F5] hover:underline">
+                        Back to Verification Centre
+                      </Link>
+                    </div>
 
                     <div className="rounded-xl bg-[#F0EBFF]/60 border border-[#7143EC]/15 px-4 py-3 text-xs text-[#4C5570]">
                       Review target: within 24 hours of successful submission. Complex or unsupported checks may be routed for manual review.
@@ -1873,7 +1920,7 @@ export function IdentityPrivacyCentrePage() {
       ) : error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div data-testid="identity-data-centre" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-8 rounded-2xl bg-white border border-[#ECECF5] p-6 sm:p-7 space-y-6">
             <div className="space-y-1">
               <h2 className="font-display text-lg font-bold text-[#192448]">
