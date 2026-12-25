@@ -39,6 +39,11 @@ export function CompanyQualityPages() {
   const [loading, setLoading] = useState(true);
   const [reviews, setReviews] = useState<CompanyQAReviewItem[]>([]);
   const [selectedNotes, setSelectedNotes] = useState<Record<string, string>>({});
+  const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [reviewFiles, setReviewFiles] = useState<
+    Record<string, Array<{ id: string; originalFilename: string; contentType: string; sizeBytes: number }>>
+  >({});
+  const [loadingFilesFor, setLoadingFilesFor] = useState<string | null>(null);
 
   async function loadReviews() {
     setLoading(true);
@@ -59,6 +64,8 @@ export function CompanyQualityPages() {
     review: CompanyQAReviewItem,
     status: 'approved' | 'revision_requested' | 'rejected' | 'escalated',
   ) {
+    if (decidingId) return;
+    setDecidingId(review.id);
     const notes = selectedNotes[review.id] || `Marked ${status.replace(/_/g, ' ')} during QA review.`;
     const res = await platformApiFetch<{ review: CompanyQAReviewItem }>(
       `/api/v1/companies/quality/${review.id}/decision`,
@@ -72,6 +79,7 @@ export function CompanyQualityPages() {
         },
       },
     );
+    setDecidingId(null);
     if (res.ok && res.data) {
       setReviews((prev) =>
         prev.map((r) => (r.id === review.id ? res.data!.review : r)),
@@ -79,6 +87,33 @@ export function CompanyQualityPages() {
       pushToast({ tone: 'success', title: `Submission marked ${status.replace(/_/g, ' ')}` });
     } else {
       pushToast({ tone: 'error', title: 'QA action blocked', description: res.error?.message });
+    }
+  }
+
+  async function handleLoadFiles(review: CompanyQAReviewItem) {
+    if (!review.projectId || !review.taskId) return;
+    setLoadingFilesFor(review.id);
+    const res = await platformApiFetch<{
+      files: Array<{ id: string; originalFilename: string; contentType: string; sizeBytes: number }>;
+    }>(`/api/v1/companies/projects/${review.projectId}/tasks/${review.taskId}/files`, {
+      token: sessionToken,
+    });
+    setLoadingFilesFor(null);
+    if (res.ok && res.data) {
+      setReviewFiles((prev) => ({ ...prev, [review.id]: res.data!.files }));
+    } else {
+      pushToast({ tone: 'error', title: 'Unable to load deliverable files', description: res.error?.message });
+    }
+  }
+
+  async function handleDownloadFile(fileId: string) {
+    const res = await platformApiFetch<{ url: string }>(`/api/v1/files/${fileId}/download`, {
+      token: sessionToken,
+    });
+    if (res.ok && res.data?.url) {
+      window.open(res.data.url, '_blank', 'noopener,noreferrer');
+    } else {
+      pushToast({ tone: 'error', title: 'Download unavailable', description: res.error?.message });
     }
   }
 
@@ -131,8 +166,49 @@ export function CompanyQualityPages() {
               </div>
 
               <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-4 text-xs text-[#192448]">
-                {r.responseExcerpt}
+                {r.responsePayload && Object.keys(r.responsePayload).length > 0 ? (
+                  <pre className="whitespace-pre-wrap break-words font-mono-data">
+                    {JSON.stringify(r.responsePayload, null, 2)}
+                  </pre>
+                ) : (
+                  r.responseExcerpt
+                )}
               </div>
+
+              {r.projectId && r.taskId && (
+                <div className="space-y-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleLoadFiles(r)}
+                    disabled={loadingFilesFor === r.id}
+                  >
+                    {loadingFilesFor === r.id ? 'Loading files...' : 'View Submitted Files'}
+                  </Button>
+                  {(reviewFiles[r.id] || []).length > 0 && (
+                    <ul className="space-y-1">
+                      {reviewFiles[r.id].map((file) => (
+                        <li
+                          key={file.id}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-[#F8F8FF] border border-[#ECECF5] px-3 py-2 text-xs"
+                        >
+                          <span className="truncate text-[#192448]">{file.originalFilename}</span>
+                          <button
+                            type="button"
+                            className="shrink-0 font-semibold text-[#3B63F5] hover:underline"
+                            onClick={() => handleDownloadFile(file.id)}
+                          >
+                            Download
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {reviewFiles[r.id] && reviewFiles[r.id].length === 0 && (
+                    <div className="text-xs text-[#737B91]">No files were attached to this submission.</div>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 {Object.entries(r.rubricScores).map(([dim, score]) => (
@@ -156,12 +232,18 @@ export function CompanyQualityPages() {
               />
 
               <div className="flex flex-wrap gap-2">
-                <Button variant="primary" size="sm" onClick={() => handleDecision(r, 'approved')}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={decidingId !== null || !['pending_review', 'escalated'].includes(r.status)}
+                  onClick={() => handleDecision(r, 'approved')}
+                >
                   Approve Deliverable
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={decidingId !== null || !['pending_review', 'escalated'].includes(r.status)}
                   onClick={() => handleDecision(r, 'revision_requested')}
                 >
                   Request Revision
@@ -169,6 +251,7 @@ export function CompanyQualityPages() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={decidingId !== null || !['pending_review', 'escalated'].includes(r.status)}
                   onClick={() => handleDecision(r, 'rejected')}
                 >
                   Reject Submission

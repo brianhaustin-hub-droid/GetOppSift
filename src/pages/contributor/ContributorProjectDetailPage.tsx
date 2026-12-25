@@ -55,7 +55,9 @@ export function ContributorProjectDetailPage() {
     }
     if (res.data) {
       setProject(res.data);
-      setActionMsg('Application status updated in preview session.');
+      setActionMsg('Application status updated.');
+      const qRes = await adapter.projects.getQualification(project.id);
+      setQualification(qRes.data || null);
     }
   }
 

@@ -30,6 +30,26 @@ const EXPRESS_PORT = 3000;
 const CANONICAL_HOST = 'getoppsift.com';
 const CANONICAL_REDIRECT_HOSTS = new Set(['www.getoppsift.com']);
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.supabase.co; media-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests",
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+};
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 const expressApp = createOppSiftApiApp([]);
 expressApp.listen(EXPRESS_PORT);
 const expressHandler = httpServerHandler({ port: EXPRESS_PORT });
@@ -67,25 +87,25 @@ export default {
 
     if (isApiPath(url.pathname) || url.pathname === '/sitemap.xml' || (request.method !== 'GET' && request.method !== 'HEAD')) {
       try {
-        return await expressHandler.fetch(request, env, ctx);
+        return withSecurityHeaders(await expressHandler.fetch(request, env, ctx));
       } catch (error) {
         console.error('Worker Express handler failed:', error instanceof Error ? error.message : 'unknown error');
         if (isApiPath(url.pathname)) {
-          return Response.json(
+          return withSecurityHeaders(Response.json(
             { ok: false, error: { code: 'internal_error', message: 'An unexpected server error occurred.' } },
             { status: 500 },
-          );
+          ));
         }
-        return new Response('An unexpected server error occurred.', {
+        return withSecurityHeaders(new Response('An unexpected server error occurred.', {
           status: 500,
           headers: { 'content-type': 'text/plain; charset=utf-8' },
-        });
+        }));
       }
     }
 
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status !== 404) {
-      return assetResponse;
+      return withSecurityHeaders(assetResponse);
     }
 
     // A missing bundle, image or other static file must be a real 404.
@@ -108,9 +128,9 @@ export default {
         headers: { 'content-type': 'text/plain; charset=utf-8' },
       });
     }
-    return new Response(indexResponse.body, {
+    return withSecurityHeaders(new Response(indexResponse.body, {
       status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8' },
-    });
+    }));
   },
 };

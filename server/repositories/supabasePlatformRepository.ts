@@ -470,9 +470,38 @@ export async function updatePortfolio(
     email: '',
   });
   const update: Row = { updated_at: new Date().toISOString() };
-  if (typeof patch.slug === 'string') update.slug = patch.slug;
-  if (typeof patch.visibility === 'string') update.visibility = patch.visibility;
-  if (typeof patch.theme === 'string') update.theme = patch.theme;
+  if (patch.slug !== undefined) {
+    if (typeof patch.slug !== 'string') {
+      throw Object.assign(new Error('Portfolio slug must be text.'), { status: 400, code: 'validation_error' });
+    }
+    const slug = patch.slug.trim().toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length < 3 || slug.length > 80) {
+      throw Object.assign(new Error('Portfolio slug must use lowercase letters, numbers and single hyphens (3-80 characters).'), { status: 400, code: 'validation_error' });
+    }
+    const { data: conflict, error: slugError } = await admin
+      .from('contributor_profiles')
+      .select('user_id')
+      .eq('slug', slug)
+      .neq('user_id', uid)
+      .maybeSingle<Row>();
+    if (slugError) throw slugError;
+    if (conflict) {
+      throw Object.assign(new Error('That custom portfolio slug is already assigned.'), { status: 409, code: 'slug_taken' });
+    }
+    update.slug = slug;
+  }
+  if (patch.visibility !== undefined) {
+    if (!['private', 'unlisted', 'public'].includes(String(patch.visibility))) {
+      throw Object.assign(new Error('Invalid portfolio visibility.'), { status: 400, code: 'validation_error' });
+    }
+    update.visibility = String(patch.visibility);
+  }
+  if (patch.theme !== undefined) {
+    if (typeof patch.theme !== 'string') {
+      throw Object.assign(new Error('Invalid portfolio theme.'), { status: 400, code: 'validation_error' });
+    }
+    update.theme = patch.theme;
+  }
   if (typeof patch.allowCompanyEnquiries === 'boolean') update.allow_company_enquiries = patch.allowCompanyEnquiries;
   if (typeof patch.fullName === 'string') update.full_name = patch.fullName;
   if (typeof patch.headline === 'string') update.headline = patch.headline;
@@ -1151,6 +1180,16 @@ export async function respondProjectInvitation(
   if (ue) throw ue;
   const project = await getProjectById(String(existing.project_id));
   if (project) {
+    const nowIso = new Date().toISOString();
+    await admin.from('project_assignments').upsert(
+      {
+        project_id: existing.project_id,
+        contributor_id: uid,
+        status: action === 'accept' ? 'qualified' : 'withdrawn',
+        accepted_at: action === 'accept' ? nowIso : null,
+      },
+      { onConflict: 'project_id,contributor_id' },
+    );
     const invitationsForProject = await listProjectInvitations(uid);
     const invitation = invitationsForProject.find((i) => i.id === invitationId);
     await createOrganizationNotification(project.organizationId, {
@@ -1325,6 +1364,12 @@ export async function completeTraining(
       { onConflict: 'project_id,contributor_id' },
     );
   if (error) throw error;
+  await adminClient()
+    .from('project_assignments')
+    .update({ status: 'active', updated_at: new Date().toISOString() })
+    .eq('project_id', projectId)
+    .eq('contributor_id', uid)
+    .in('status', ['qualified', 'training_required', 'invited', 'applied', 'under_review', 'qualification_required']);
   return getProjectTraining(uid, projectId);
 }
 
@@ -1437,20 +1482,37 @@ export async function getContributorTask(
 
 export async function acceptTask(uid: string, taskId: string): Promise<TaskAssignment> {
   const admin = adminClient();
-  const { data, error } = await admin
+  const { data: existing, error } = await admin
     .from('task_assignments')
-    .update({ status: 'accepted', accepted_at: new Date().toISOString() })
+    .select('*, tasks(id, title, status)')
     .eq('task_id', taskId)
     .eq('contributor_id', uid)
-    .in('status', ['available', 'accepted'])
-    .select('*')
     .maybeSingle<Row>();
   if (error) throw error;
-  if (!data) {
+  if (!existing) {
     const e = new Error('Task assignment not found for this contributor.');
     (e as Error & { status?: number }).status = 404;
     throw e;
   }
+  const task = existing.tasks as Row | Row[] | undefined;
+  const taskRow = Array.isArray(task) ? task[0] : task;
+  if (!taskRow || String(taskRow.status || '') !== 'published') {
+    throw Object.assign(new Error('This task is no longer available to accept.'), { status: 409, code: 'invalid_transition' });
+  }
+  if (String(existing.status) === 'accepted') return mapAssignment(existing);
+  if (String(existing.status) !== 'available') {
+    throw Object.assign(new Error('This task assignment can no longer be accepted.'), { status: 409, code: 'invalid_transition' });
+  }
+  const { data, error: ue } = await admin
+    .from('task_assignments')
+    .update({ status: 'accepted', accepted_at: new Date().toISOString() })
+    .eq('id', existing.id)
+    .eq('contributor_id', uid)
+    .eq('status', 'available')
+    .select('*')
+    .maybeSingle<Row>();
+  if (ue) throw ue;
+  if (!data) throw Object.assign(new Error('This task assignment can no longer be accepted.'), { status: 409, code: 'invalid_transition' });
   return mapAssignment(data);
 }
 
@@ -1498,7 +1560,7 @@ export async function saveTaskSubmission(
   const admin = adminClient();
   const { data: assignment, error } = await admin
     .from('task_assignments')
-    .select('*, tasks(id, title, project_id, is_practice_exercise, company_projects(id,title,organization_id))')
+    .select('*, tasks(id, title, project_id, status, is_practice_exercise, compensation_model, compensation_rate, currency, company_projects(id,title,organization_id))')
     .eq('task_id', taskId)
     .eq('contributor_id', uid)
     .maybeSingle<Row>();
@@ -1513,16 +1575,24 @@ export async function saveTaskSubmission(
   const project = taskRow?.company_projects as Row | Row[] | undefined;
   const projectRow = Array.isArray(project) ? project[0] : project;
   if (!taskRow || !projectRow) throw new Error('Task data unavailable.');
+  if (String(taskRow.status || '') === 'archived') {
+    throw Object.assign(new Error('Archived tasks cannot receive work.'), { status: 409, code: 'invalid_transition' });
+  }
+  const assignmentStatus = String(assignment.status || 'available');
+  if (assignmentStatus === 'available') {
+    throw Object.assign(new Error('Accept this task before saving or submitting work.'), { status: 409, code: 'task_not_accepted' });
+  }
+  if (!['accepted', 'in_progress', 'revision_required'].includes(assignmentStatus)) {
+    throw Object.assign(new Error('This submission is awaiting review or already approved and cannot be edited.'), { status: 409, code: 'invalid_transition' });
+  }
   const { data: existing } = await admin
     .from('task_submissions')
     .select('*')
     .eq('task_id', taskId)
     .eq('contributor_id', uid)
     .maybeSingle<Row>();
-  if (existing && existing.status === 'submitted') {
-    const e = new Error('Submission is awaiting review and cannot be edited.');
-    (e as Error & { status?: number }).status = 409;
-    throw e;
+  if (existing && !['draft', 'revision_required'].includes(String(existing.status))) {
+    throw Object.assign(new Error('This submission is awaiting review or already approved and cannot be edited.'), { status: 409, code: 'invalid_transition' });
   }
   const now = new Date().toISOString();
   const status = submit ? 'submitted' : 'draft';
@@ -1542,6 +1612,13 @@ export async function saveTaskSubmission(
     : admin.from('task_submissions').insert(submissionFields);
   const { data, error: se } = await submissionQuery.select('*').single<Row>();
   if (se) throw se;
+  if (!submit && assignmentStatus === 'accepted') {
+    await admin
+      .from('task_assignments')
+      .update({ status: 'in_progress' })
+      .eq('task_id', taskId)
+      .eq('contributor_id', uid);
+  }
   if (submit) {
     // Link any uploaded deliverable files for this task to the submission version.
     await admin
@@ -1555,17 +1632,51 @@ export async function saveTaskSubmission(
       .update({ status: 'awaiting_review' })
       .eq('task_id', taskId)
       .eq('contributor_id', uid);
-    await admin.from('qa_reviews').insert({
-      project_id: projectRow.id,
-      submission_id: data.id,
-      project_title: String(projectRow.title),
-      task_title: String(taskRow.title),
-      submission_reference: reference,
-      contributor_id: uid,
-      contributor_name: '',
-      status: 'pending_review',
-      response_excerpt: JSON.stringify(payload).slice(0, 500),
-    });
+    const { data: contributorRow } = await admin
+      .from('app_users')
+      .select('display_name')
+      .eq('id', uid)
+      .maybeSingle<Row>();
+    const contributorName = String(contributorRow?.display_name || 'Contributor');
+    const excerpt = JSON.stringify(payload).slice(0, 500);
+    const { data: existingReview, error: reviewLookupError } = await admin
+      .from('qa_reviews')
+      .select('id')
+      .eq('submission_id', data.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle<Row>();
+    if (reviewLookupError) throw reviewLookupError;
+    if (existingReview) {
+      const { error: reviewUpdateError } = await admin
+        .from('qa_reviews')
+        .update({
+          project_title: String(projectRow.title),
+          task_title: String(taskRow.title),
+          submission_reference: reference,
+          contributor_name: contributorName,
+          status: 'pending_review',
+          reviewer_id: null,
+          reviewer_notes: '',
+          rubric_scores: {},
+          response_excerpt: excerpt,
+        })
+        .eq('id', existingReview.id);
+      if (reviewUpdateError) throw reviewUpdateError;
+    } else {
+      const { error: reviewInsertError } = await admin.from('qa_reviews').insert({
+        project_id: projectRow.id,
+        submission_id: data.id,
+        project_title: String(projectRow.title),
+        task_title: String(taskRow.title),
+        submission_reference: reference,
+        contributor_id: uid,
+        contributor_name: contributorName,
+        status: 'pending_review',
+        response_excerpt: excerpt,
+      });
+      if (reviewInsertError) throw reviewInsertError;
+    }
     await admin.from('notifications').insert({
       recipient_user_id: uid,
       category: 'task',
@@ -2878,7 +2989,7 @@ export async function getCompanyWorkspace(orgId: string): Promise<{
   if (projectIds.length === 0) return { batches: [], qaReviews: [], tasks: [], assignments: [], submissions: [] };
   const [{ data: batches }, { data: reviews }, { data: taskRows }, { data: submissionRows }] = await Promise.all([
     admin.from('task_batches').select('*').in('project_id', projectIds).order('created_at', { ascending: false }),
-    admin.from('qa_reviews').select('*, task_submissions(submitted_at, contributor_id)').in('project_id', projectIds).order('created_at', { ascending: false }),
+    admin.from('qa_reviews').select('*, task_submissions(submitted_at, contributor_id, response_payload, task_id)').in('project_id', projectIds).order('created_at', { ascending: false }),
     admin.from('tasks').select('id, project_id, batch_id, title, status, required_skills').in('project_id', projectIds).order('created_at', { ascending: false }),
     admin.from('task_submissions').select('id, task_id, project_id, contributor_id, submission_reference, status, updated_at').in('project_id', projectIds).order('updated_at', { ascending: false }),
   ]);
@@ -2927,6 +3038,8 @@ export async function getCompanyWorkspace(orgId: string): Promise<{
       const sub = Array.isArray(s) ? s[0] : s;
       return {
         id: String(r.id),
+        submissionId: r.submission_id ? String(r.submission_id) : null,
+        taskId: sub?.task_id ? String(sub.task_id) : null,
         projectId: String(r.project_id),
         projectTitle: String(r.project_title || projectMap.get(String(r.project_id)) || 'Project'),
         taskTitle: String(r.task_title || 'Task'),
@@ -2940,6 +3053,7 @@ export async function getCompanyWorkspace(orgId: string): Promise<{
         reviewerUid: r.reviewer_id ? String(r.reviewer_id) : null,
         reviewerNotes: String(r.reviewer_notes || ''),
         responseExcerpt: String(r.response_excerpt || ''),
+        responsePayload: obj(sub?.response_payload, {}),
       };
     }),
   };
@@ -2963,6 +3077,9 @@ export async function decideQaReview(
   if (String(review.contributor_id) === reviewerUid) {
     throw Object.assign(new Error('Contributors cannot approve or finalize their own submissions.'), { status: 403, code: 'self_approval_forbidden' });
   }
+  if (!['pending_review', 'escalated'].includes(String(review.status))) {
+    throw Object.assign(new Error('A QA decision has already been recorded for this submission. Reopen is not permitted.'), { status: 409, code: 'invalid_transition' });
+  }
   const { data: updated, error: ue } = await admin
     .from('qa_reviews')
     .update({
@@ -2972,6 +3089,7 @@ export async function decideQaReview(
       reviewer_id: reviewerUid,
     })
     .eq('id', reviewId)
+    .eq('status', String(review.status))
     .select('*')
     .single<Row>();
   if (ue) throw ue;
@@ -2986,7 +3104,7 @@ export async function decideQaReview(
             : 'awaiting_review';
     const { data: sub } = await admin
       .from('task_submissions')
-      .select('task_id, contributor_id')
+      .select('task_id, contributor_id, project_id, is_practice_exercise')
       .eq('id', review.submission_id)
       .maybeSingle<Row>();
     await admin
@@ -3007,6 +3125,39 @@ export async function decideQaReview(
         detail: `Review decision recorded for submission ${review.submission_reference}.`,
         action_href: '/contributor/submissions',
       });
+      if (input.status === 'approved') {
+        // Approval records an approved task-based earning entry only when the task
+        // carries an explicit non-zero rate. It does not mark funds as paid.
+        const { data: taskRow } = await admin
+          .from('tasks')
+          .select('compensation_model, compensation_rate, currency, is_practice_exercise')
+          .eq('id', sub.task_id)
+          .maybeSingle<Row>();
+        const rate = Number(taskRow?.compensation_rate || 0);
+        const isTaskBased = String(taskRow?.compensation_model || '') === 'task_based';
+        if (taskRow && isTaskBased && rate > 0 && !taskRow.is_practice_exercise) {
+          const { data: existingEarning, error: earningLookupError } = await admin
+            .from('earnings')
+            .select('id')
+            .eq('source_type', 'task_submission')
+            .eq('source_reference_id', String(review.submission_id))
+            .maybeSingle<Row>();
+          if (earningLookupError) throw earningLookupError;
+          if (!existingEarning) {
+            const { error: earningInsertError } = await admin.from('earnings').insert({
+              contributor_id: sub.contributor_id,
+              project_id: sub.project_id,
+              source_type: 'task_submission',
+              source_reference_id: String(review.submission_id),
+              compensation_type: 'task_based',
+              amount: Number(rate.toFixed(2)),
+              currency: String(taskRow.currency || 'USD'),
+              status: 'approved',
+            });
+            if (earningInsertError) throw earningInsertError;
+          }
+        }
+      }
     }
   }
   await createOrganizationNotification(project.organizationId, {

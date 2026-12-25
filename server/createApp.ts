@@ -31,6 +31,7 @@ const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function createOppSiftBaseApp(sharedCatalog: Opportunity[] = []) {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
   app.use(requestContextMiddleware);

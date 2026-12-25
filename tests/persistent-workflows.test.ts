@@ -473,6 +473,16 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     });
     assert.equal(publishedPortfolio.status, 200);
     assert.equal(publishedPortfolio.json.portfolio.allowCompanyEnquiries, true);
+    // Regression: profile screens call /portfolios/me; Supabase sessions must use persistent storage.
+    const myPortfolio = await api(contributorA, '/api/v1/portfolios/me');
+    assert.equal(myPortfolio.status, 200);
+    assert.equal(myPortfolio.json.portfolio.visibility, 'public');
+    const myPortfolioAliasUpdate = await api(contributorA, '/api/v1/portfolios/me', {
+      method: 'PUT',
+      body: { headline: 'Persistent profile test via alias', visibility: 'public' },
+    });
+    assert.equal(myPortfolioAliasUpdate.status, 200);
+    assert.equal(myPortfolioAliasUpdate.json.portfolio.headline, 'Persistent profile test via alias');
 
     const talent = await api(companyA, `/api/v1/companies/talent?projectId=${ids.projectId}`);
     assert.equal(talent.status, 200);
@@ -496,6 +506,8 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     assert.equal(acceptedInvite.json.invitation.status, 'accepted');
     const contributorProjects = await api(contributorA, '/api/v1/contributor/projects');
     assert.ok(contributorProjects.json.projects.some((p: any) => p.id === ids.projectId));
+    const acceptedProject = contributorProjects.json.projects.find((p: any) => p.id === ids.projectId);
+    assert.equal(acceptedProject.status, 'qualified');
 
     // Prepare synthetic task assignment for contributor A.
     const { data: batch } = await admin
@@ -517,6 +529,8 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
         compensation_rate: 30,
         currency: 'USD',
         quality_criteria: ['Accuracy'],
+        status: 'published',
+        published_at: new Date().toISOString(),
       })
       .select('*')
       .single();
@@ -540,6 +554,13 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
       body: { responsePayload: { text: 'unauthorized' } },
     });
     assert.equal(otherSubmit.status, 403);
+
+    // Regression: a contributor cannot save or submit before accepting the task.
+    const beforeAccept = await api(contributorA, `/api/v1/contributor/tasks/${ids.taskId}/draft`, {
+      method: 'PUT',
+      body: { responsePayload: { text: 'Pre-accept draft' } },
+    });
+    assert.equal(beforeAccept.status, 409);
 
     const accepted = await api(contributorA, `/api/v1/contributor/tasks/${ids.taskId}/accept`, { method: 'POST' });
     assert.equal(accepted.status, 200);
@@ -593,8 +614,13 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     assert.equal(resubmitted.json.submission.status, 'submitted');
 
     const workspaceAfterRevision = await api(companyA, '/api/v1/companies/workspace');
-    const nextReview = workspaceAfterRevision.json.qaReviews.find((r: any) => r.projectId === ids.projectId && r.status === 'pending_review');
+    const projectReviewsAfterRevision = workspaceAfterRevision.json.qaReviews.filter((r: any) => r.projectId === ids.projectId);
+    // Regression: a resubmission reuses the same QA review instead of duplicating queue items.
+    assert.equal(projectReviewsAfterRevision.length, 1);
+    const nextReview = projectReviewsAfterRevision.find((r: any) => r.status === 'pending_review');
     assert.ok(nextReview);
+    assert.equal(nextReview.id, review.id);
+    assert.equal(nextReview.responsePayload.text, 'Synthetic revised final response');
     const crossOrgDecision = await api(companyB, `/api/v1/companies/quality/${nextReview.id}/decision`, {
       method: 'POST',
       body: { status: 'approved', reviewerNotes: 'Cross-tenant approval attempt', rubricScores: { accuracy: 5 } },
@@ -606,6 +632,20 @@ describe('Part 7 Chunk 4 — persistent Supabase workflows (live, opt-in)', { sk
     });
     assert.equal(decision.status, 200);
     assert.equal(decision.json.review.status, 'approved');
+
+    // Regression: a decided QA review cannot be overwritten by a second decision.
+    const duplicateDecision = await api(companyA, `/api/v1/companies/quality/${nextReview.id}/decision`, {
+      method: 'POST',
+      body: { status: 'revision_requested', reviewerNotes: 'Attempt to reopen', rubricScores: { accuracy: 1 } },
+    });
+    assert.equal(duplicateDecision.status, 409);
+
+    // Regression: an approved submission is read-only and cannot be overwritten.
+    const resubmitAfterApproval = await api(contributorA, `/api/v1/contributor/tasks/${ids.taskId}/submit`, {
+      method: 'POST',
+      body: { responsePayload: { text: 'Overwrite approved work' } },
+    });
+    assert.equal(resubmitAfterApproval.status, 409);
 
     const approvedSubmissions = await api(contributorA, '/api/v1/contributor/submissions');
     const approvedSubmission = approvedSubmissions.json.submissions.find((s: any) => s.taskId === ids.taskId);

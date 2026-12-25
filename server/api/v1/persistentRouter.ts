@@ -321,7 +321,7 @@ export function createPersistentSupabaseRouter() {
     }
   });
 
-  router.get('/contributor/portfolio', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const getMyPortfolio = async (req: AuthenticatedRequest, res: Response) => {
     try {
       const portfolio = await getPortfolio(req.auth!.uid, {
         displayName: req.auth!.displayName,
@@ -332,16 +332,23 @@ export function createPersistentSupabaseRouter() {
     } catch (error) {
       sendError(req, res, error);
     }
-  });
+  };
 
-  router.put('/contributor/portfolio', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const updateMyPortfolio = async (req: AuthenticatedRequest, res: Response) => {
     try {
       const portfolio = await updatePortfolio(req.auth!.uid, req.body as Record<string, unknown>);
       res.json({ ok: true, requestId: req.requestId, portfolio });
     } catch (error) {
       sendError(req, res, error);
     }
-  });
+  };
+
+  // The contributor portfolio screens use /portfolios/me. Persist both aliases
+  // for Supabase sessions instead of falling through to the preview memory store.
+  router.get('/portfolios/me', requireAuth, getMyPortfolio);
+  router.put('/portfolios/me', requireAuth, updateMyPortfolio);
+  router.get('/contributor/portfolio', requireAuth, getMyPortfolio);
+  router.put('/contributor/portfolio', requireAuth, updateMyPortfolio);
 
   router.get('/contributor/verification/identity', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
@@ -1401,7 +1408,7 @@ export function createPersistentSupabaseRouter() {
       try {
         // verify assignment ownership
         const admin = (await import('../../repositories/supabasePlatformRepository')).adminClient();
-        const { data: assignment } = await admin.from('task_assignments').select('task_id, contributor_id, tasks(project_id, company_projects(organization_id))').eq('task_id', req.params.taskId).eq('contributor_id', req.auth!.uid).maybeSingle();
+        const { data: assignment } = await admin.from('task_assignments').select('task_id, contributor_id, status, tasks(project_id, status, company_projects(organization_id))').eq('task_id', req.params.taskId).eq('contributor_id', req.auth!.uid).maybeSingle();
         if (!assignment) {
           res.status(403).json({ ok: false, requestId: req.requestId, error: { code: 'forbidden', message: 'Task is not assigned to this contributor.' } });
           return;
@@ -1409,6 +1416,20 @@ export function createPersistentSupabaseRouter() {
         const task = (assignment as any).tasks;
         const project = Array.isArray(task?.company_projects) ? task.company_projects[0] : task?.company_projects;
         const orgId = project?.organization_id || null;
+        const assignmentStatus = String((assignment as any).status || 'available');
+        if (assignmentStatus === 'available') {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'task_not_accepted', message: 'Accept this task before uploading deliverable files.' } });
+          return;
+        }
+        if (!['accepted', 'in_progress', 'revision_required'].includes(assignmentStatus) || String(task?.status || '') === 'archived') {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Files cannot be uploaded while the submission is awaiting review or already approved.' } });
+          return;
+        }
+        const { data: latestSubmission } = await admin.from('task_submissions').select('status').eq('task_id', req.params.taskId).eq('contributor_id', req.auth!.uid).maybeSingle();
+        if (latestSubmission && !['draft', 'revision_required'].includes(String(latestSubmission.status))) {
+          res.status(409).json({ ok: false, requestId: req.requestId, error: { code: 'invalid_transition', message: 'Files cannot be uploaded while the submission is awaiting review or already approved.' } });
+          return;
+        }
         const body = req.body as Record<string, unknown>;
         const filename = typeof body?.filename === 'string' ? body.filename : '';
         const contentType = typeof body?.contentType === 'string' ? body.contentType : '';
@@ -1477,8 +1498,8 @@ export function createPersistentSupabaseRouter() {
           return;
         }
         const files = await listFilesForTask(req.params.taskId);
-        // filter to files whose org matches
-        const filtered = files.filter((f) => !f.organizationId || f.organizationId === req.auth!.organizationId);
+        // Only files linked to a submitted deliverable, and belonging to this tenant, are visible to the company.
+        const filtered = files.filter((f) => Boolean(f.submissionId) && (!f.organizationId || f.organizationId === req.auth!.organizationId));
         res.json({ ok: true, requestId: req.requestId, files: filtered, storage: { configured: isStorageConfigured() } });
       } catch (error) {
         sendError(req, res, error);

@@ -436,6 +436,8 @@ export interface CompanyTaskBatch {
 
 export interface CompanyQAReviewItem {
   id: string;
+  submissionId?: string | null;
+  taskId?: string | null;
   projectId: string;
   projectTitle: string;
   taskTitle: string;
@@ -449,6 +451,7 @@ export interface CompanyQAReviewItem {
   reviewerUid: string | null;
   reviewerNotes: string;
   responseExcerpt: string;
+  responsePayload?: Record<string, unknown>;
   isPreviewRecord?: boolean;
 }
 

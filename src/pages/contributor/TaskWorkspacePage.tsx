@@ -3,9 +3,11 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Paperclip,
   Save,
   Send,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../components/buttons/Button';
@@ -14,23 +16,53 @@ import { TaskFormatWorkspace } from '../../components/contributor/TaskFormatWork
 import { LoadingState } from '../../components/feedback/FeedbackStates';
 import { TASK_FORMAT_LABELS } from '../../data/contributorConstants';
 import { useContributorSession } from '../../hooks/useContributorSession';
+import { usePlatformSession } from '../../hooks/usePlatformSession';
+import { platformApiFetch } from '../../services/platformApi';
 import { Task, TaskAssignment, TaskSubmission } from '../../types/contributorPlatform';
+
+interface TaskFileRecord {
+  id: string;
+  originalFilename: string;
+  contentType: string;
+  sizeBytes: number;
+}
 
 export function TaskWorkspacePage() {
   const { taskId = '' } = useParams();
   const navigate = useNavigate();
   const { adapter } = useContributorSession();
+  const { sessionToken } = usePlatformSession();
 
   const [loading, setLoading] = useState(true);
   const [task, setTask] = useState<Task | null>(null);
   const [assignment, setAssignment] = useState<TaskAssignment | null>(null);
   const [submission, setSubmission] = useState<TaskSubmission | null>(null);
   const [responsePayload, setResponsePayload] = useState<Record<string, unknown>>({});
+  const [files, setFiles] = useState<TaskFileRecord[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [accepting, setAccepting] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'work' | 'instructions' | 'summary'>('work');
   const [saveLabel, setSaveLabel] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const canUseFiles = !adapter.isPreviewSession && Boolean(sessionToken) && Boolean(taskId);
+
+  const loadTaskFiles = useCallback(async () => {
+    if (!canUseFiles) return;
+    setFilesLoading(true);
+    const res = await platformApiFetch<{ files: TaskFileRecord[] }>(
+      `/api/v1/contributor/tasks/${taskId}/files`,
+      { token: sessionToken },
+    );
+    setFilesLoading(false);
+    if (res.ok && res.data) setFiles(res.data.files || []);
+  }, [canUseFiles, sessionToken, taskId]);
+
+  useEffect(() => {
+    if (canUseFiles) void loadTaskFiles();
+  }, [canUseFiles, loadTaskFiles]);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +94,84 @@ export function TaskWorkspacePage() {
       cancelled = true;
     };
   }, [adapter, taskId]);
+
+  const assignmentStatus = assignment?.status || 'available';
+  const isAccepted = ['accepted', 'in_progress', 'revision_required'].includes(assignmentStatus);
+  const isEditable =
+    isAccepted &&
+    (!submission || ['draft', 'revision_required'].includes(submission.status));
+
+  async function handleAcceptTask() {
+    if (!task) return;
+    setAccepting(true);
+    setError(null);
+    const res = await adapter.tasks.acceptTask(task.id);
+    setAccepting(false);
+    if (res.ok && res.data) {
+      setAssignment(res.data);
+    } else {
+      setError(res.error?.message || 'Unable to accept task.');
+    }
+  }
+
+  async function handleUploadFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !task) return;
+    if (!canUseFiles) {
+      setError('File uploads require a signed-in production account.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Files must be 10 MB or smaller.');
+      return;
+    }
+    setUploadingFile(true);
+    setError(null);
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Unable to read the selected file.'));
+      reader.readAsDataURL(file);
+    }).catch((err: Error) => {
+      setError(err.message);
+      return '';
+    });
+    if (!dataUrl) {
+      setUploadingFile(false);
+      return;
+    }
+    const dataBase64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+    const res = await platformApiFetch(
+      `/api/v1/contributor/tasks/${task.id}/files`,
+      {
+        method: 'POST',
+        token: sessionToken,
+        body: {
+          filename: file.name,
+          contentType: file.type || 'application/octet-stream',
+          dataBase64,
+        },
+      },
+    );
+    setUploadingFile(false);
+    if (res.ok) {
+      await loadTaskFiles();
+    } else {
+      setError(res.error?.message || 'Unable to upload deliverable file.');
+    }
+  }
+
+  async function handleDownloadFile(fileId: string) {
+    const res = await platformApiFetch<{ url: string }>(`/api/v1/files/${fileId}/download`, {
+      token: sessionToken,
+    });
+    if (res.ok && res.data?.url) {
+      window.open(res.data.url, '_blank', 'noopener,noreferrer');
+    } else {
+      setError(res.error?.message || 'Unable to generate download link.');
+    }
+  }
 
   const handleSaveDraft = useCallback(async () => {
     if (!task) return;
@@ -146,11 +256,16 @@ export function TaskWorkspacePage() {
             {saveLabel && (
               <span className="inline text-xs text-[#737B91]">{saveLabel}</span>
             )}
-            <Button variant="secondary" size="sm" onClick={handleSaveDraft}>
+            {assignmentStatus === 'available' && (
+              <Button variant="primary" size="sm" onClick={handleAcceptTask} disabled={accepting}>
+                {accepting ? 'Accepting...' : 'Accept Task'}
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={handleSaveDraft} disabled={!isEditable}>
               <Save className="w-3.5 h-3.5" />
               Save Draft
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setConfirmOpen(true)}>
+            <Button variant="primary" size="sm" onClick={() => setConfirmOpen(true)} disabled={!isEditable || submitting}>
               <Send className="w-3.5 h-3.5" />
               Submit Task
             </Button>
@@ -249,6 +364,59 @@ export function TaskWorkspacePage() {
               onChange={setResponsePayload}
             />
           </div>
+          {canUseFiles && (
+            <div className="rounded-2xl bg-white border border-[#ECECF5] p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#192448]">
+                  <Paperclip className="w-4 h-4 text-[#7143EC]" />
+                  Deliverable Files
+                </div>
+                <label
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold ${
+                    isEditable && !uploadingFile
+                      ? 'bg-[#4055F5] text-white cursor-pointer'
+                      : 'bg-[#ECECF5] text-[#737B91] cursor-not-allowed'
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingFile ? 'Uploading...' : 'Upload File'}
+                  <input
+                    type="file"
+                    className="sr-only"
+                    disabled={!isEditable || uploadingFile}
+                    onChange={handleUploadFile}
+                    accept=".txt,.csv,.json,.jsonl,.pdf,.doc,.docx,.xlsx,.png,.jpg,.jpeg,.zip"
+                  />
+                </label>
+              </div>
+              <p className="text-xs text-[#737B91]">
+                Files are stored privately and attached to your submission when you submit. Maximum size: 10 MB.
+              </p>
+              {filesLoading ? (
+                <div className="text-xs text-[#737B91]">Loading files...</div>
+              ) : files.length === 0 ? (
+                <div className="text-xs text-[#737B91]">No deliverable files uploaded yet.</div>
+              ) : (
+                <ul className="space-y-1.5">
+                  {files.map((file) => (
+                    <li
+                      key={file.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F8FF] border border-[#ECECF5] px-3 py-2 text-xs"
+                    >
+                      <span className="truncate text-[#192448]">{file.originalFilename}</span>
+                      <button
+                        type="button"
+                        className="shrink-0 font-semibold text-[#3B63F5] hover:underline"
+                        onClick={() => handleDownloadFile(file.id)}
+                      >
+                        Download
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {error && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800">
               {error}
@@ -299,7 +467,11 @@ export function TaskWorkspacePage() {
             </div>
 
             <div className="rounded-xl bg-[#F8F8FF] border border-[#ECECF5] p-3 text-[11px] text-[#737B91]">
-              Submitting records your work as awaiting review. Approval and compensation eligibility require reviewer sign-off.
+              {assignmentStatus === 'available'
+                ? 'Accept this task before saving or submitting work.'
+                : !isEditable
+                  ? 'This submission is awaiting review or already approved and is read-only.'
+                  : 'Submitting records your work as awaiting review. Approval and compensation eligibility require reviewer sign-off.'}
             </div>
           </div>
         </aside>

@@ -234,6 +234,15 @@ export async function assignTask(orgId: string, taskId: string, uid: string, con
   if (existing.status !== 'published') throw fail('Only published tasks can be assigned.', 409, 'invalid_transition');
   const { data: user } = await admin.from('app_users').select('id,account_type,display_name').eq('id', contributorId).maybeSingle<Row>();
   if (!user || user.account_type !== 'contributor') throw fail('Contributor account not found.', 404, 'contributor_not_found');
+  const { data: current } = await admin
+    .from('task_assignments')
+    .select('*')
+    .eq('task_id', taskId)
+    .eq('contributor_id', contributorId)
+    .maybeSingle<Row>();
+  if (current && String(current.status) !== 'available') {
+    throw fail('This task is already assigned to that contributor and has progress or a decision recorded.', 409, 'duplicate_assignment');
+  }
   const { data, error: ie } = await admin
     .from('task_assignments')
     .upsert({ task_id: taskId, contributor_id: contributorId, status: 'available' }, { onConflict: 'task_id,contributor_id' })
@@ -248,6 +257,16 @@ export async function assignTask(orgId: string, taskId: string, uid: string, con
     href: '/company/tasks',
     eventKey: `task-assigned:${String(data.id)}`,
   });
+  if (!current) {
+    await admin.from('notifications').insert({
+      recipient_user_id: contributorId,
+      category: 'task',
+      title: 'New task assigned',
+      summary: `${project.organizationName} assigned "${String(existing.title)}" to you.`,
+      detail: 'Review the task instructions and accept it before starting work.',
+      action_href: '/contributor/tasks',
+    });
+  }
   return { id: String(data.id), taskId, contributorId, status: String(data.status), updatedAt: iso(data.updated_at) };
 }
 
