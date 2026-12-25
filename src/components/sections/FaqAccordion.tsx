@@ -74,14 +74,14 @@ export function FaqAccordion() {
           <div
             role="tablist"
             aria-label="FAQ audience selector"
-            className="inline-flex p-1 rounded-xl bg-white border border-[#ECECF5] shadow-xs"
+            className="inline-flex max-w-full p-1 rounded-xl bg-white border border-[#ECECF5] shadow-xs"
           >
             <button
               type="button"
               role="tab"
               aria-selected={audience === 'contributors'}
               onClick={() => setAudience('contributors')}
-              className={`px-5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-2.5 rounded-lg text-xs sm:px-5 sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 audience === 'contributors'
                   ? 'oppsift-primary-gradient text-white shadow-xs'
                   : 'text-[#737B91] hover:text-[#18213F]'
@@ -94,7 +94,7 @@ export function FaqAccordion() {
               role="tab"
               aria-selected={audience === 'companies'}
               onClick={() => setAudience('companies')}
-              className={`px-5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-2.5 rounded-lg text-xs sm:px-5 sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 audience === 'companies'
                   ? 'oppsift-primary-gradient text-white shadow-xs'
                   : 'text-[#737B91] hover:text-[#18213F]'
